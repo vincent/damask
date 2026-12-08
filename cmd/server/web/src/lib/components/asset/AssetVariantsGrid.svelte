@@ -12,6 +12,7 @@
     deleteVariant: (variantId: string) => void
     promoteVariant: (variant: Variant) => void
     thumbnailUpdated: () => void
+    variantSwapped: () => void
     rerunVariant: () => void
     reuseVariant: (variant: Variant) => void
   }
@@ -26,6 +27,7 @@
     deleteVariant,
     promoteVariant,
     thumbnailUpdated,
+    variantSwapped,
     rerunVariant,
     reuseVariant,
   }: Props = $props()
@@ -44,6 +46,7 @@
       onDelete={() => deleteVariant(v.id)}
       onPromote={() => promoteVariant(v)}
       onThumbnailUpdated={thumbnailUpdated}
+      onSwapped={variantSwapped}
       onRerun={rerunVariant}
       onReuse={() => reuseVariant(v)}
     />

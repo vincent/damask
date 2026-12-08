@@ -592,6 +592,31 @@ func (s *Server) handlePromoteVariant(c fiber.Ctx) error {
 	})
 }
 
+// handleSwapVariant handles POST /api/v1/assets/:id/variants/:vid/swap
+//
+// @Summary Swap a variant in as the asset file
+// @Description Appends the variant's file as a new current version of the asset. The previous file stays in version history and existing variants are kept.
+// @Tags Variants
+// @Security BearerAuth
+// @Param id path string true "Asset ID"
+// @Param vid path string true "Variant ID"
+// @Success 204 "Swapped"
+// @Failure 401 {object} ErrorResponse "Not authenticated"
+// @Failure 404 {object} ErrorResponse "Asset or variant not found"
+// @Failure 409 {object} ErrorResponse "Variant not ready, from a previous version, or identical to the current file"
+// @Router /api/v1/assets/{id}/variants/{vid}/swap [post].
+func (s *Server) handleSwapVariant(c fiber.Ctx) error {
+	claims := auth.GetClaims(c)
+	if err := s.variants.SwapAsVersion(c.Context(), service.SwapVariantParams{
+		WorkspaceID: claims.WorkspaceID,
+		AssetID:     c.Params("id"),
+		VariantID:   c.Params("vid"),
+	}); err != nil {
+		return ErrorStatusResponse(c, err)
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
 // handleSetVariantThumbnail handles POST /api/v1/assets/:id/variants/:vid/set-thumbnail
 //
 // @Summary Set a variant as the asset thumbnail

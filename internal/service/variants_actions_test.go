@@ -41,6 +41,10 @@ func (promoteActionsStub) SetAsThumbnail(context.Context, setVariantThumbnailDBP
 	return nil
 }
 
+func (promoteActionsStub) SwapAsVersion(context.Context, swapVariantDBParams) error {
+	return nil
+}
+
 func (promoteActionsStub) MarkVariantPending(context.Context, string, string, *string) error {
 	return nil
 }
