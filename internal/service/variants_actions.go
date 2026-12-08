@@ -459,30 +459,12 @@ func (s *variantService) SwapAsVersion(ctx context.Context, p SwapVariantParams)
 	width, height := promotedDimensions(asset, variant)
 	newVersionID := uuid.NewString()
 
-	// The new version owns its own copy of the files so deleting the variant
-	// (which removes its storage objects) can never break the asset.
-	versionKey := fmt.Sprintf("%s/%s/swapped/%s%s", p.WorkspaceID, asset.ID, newVersionID, filepath.Ext(variant.StorageKey))
-	copied := []string{versionKey}
-	if copyErr := copyStorageObject(ctx, s.storage, variant.StorageKey, versionKey); copyErr != nil {
-		return copyErr
-	}
-	var thumbKey *string
-	if variant.ThumbnailKey != nil {
-		tk := fmt.Sprintf("%s/%s/swapped/%s-thumb%s", p.WorkspaceID, asset.ID, newVersionID, filepath.Ext(*variant.ThumbnailKey))
-		if copyErr := copyStorageObject(ctx, s.storage, *variant.ThumbnailKey, tk); copyErr != nil {
-			s.deleteStorageObjects(ctx, copied)
-			return copyErr
-		}
-		copied = append(copied, tk)
-		thumbKey = &tk
+	versionKey, thumbKey, copied, err := s.copyVariantFilesForSwap(ctx, p.WorkspaceID, asset.ID, newVersionID, variant)
+	if err != nil {
+		return err
 	}
 
 	actor := auth.ActorFromCtx(ctx)
-	label := strings.ReplaceAll(variant.Type, "_", " ")
-	if variant.Title != nil && strings.TrimSpace(*variant.Title) != "" {
-		label = strings.TrimSpace(*variant.Title)
-	}
-
 	if swapErr := s.actions.SwapAsVersion(ctx, swapVariantDBParams{
 		AssetID:              asset.ID,
 		WorkspaceID:          p.WorkspaceID,
@@ -495,7 +477,7 @@ func (s *variantService) SwapAsVersion(ctx context.Context, p SwapVariantParams)
 		Height:               height,
 		ThumbnailKey:         thumbKey,
 		ThumbnailContentType: coalesceString(variant.ThumbnailContentType, "image/jpeg"),
-		Comment:              "Swapped in from variant: " + label,
+		Comment:              "Swapped in from variant: " + swapVariantLabel(variant),
 		CreatedBy:            actor.UserID,
 	}); swapErr != nil {
 		s.deleteStorageObjects(ctx, copied)
@@ -503,18 +485,7 @@ func (s *variantService) SwapAsVersion(ctx context.Context, p SwapVariantParams)
 	}
 
 	if variant.ThumbnailKey == nil {
-		thumbPayload, _ := json.Marshal(jobspec.VersionThumbnailJobPayload{
-			AssetID:     asset.ID,
-			VersionID:   newVersionID,
-			WorkspaceID: p.WorkspaceID,
-			StorageKey:  versionKey,
-			MimeType:    mimeType,
-		})
-		if _, enqErr := s.queue.Enqueue(
-			ctx, p.WorkspaceID, queue.JobTypeVersionThumbnail, string(thumbPayload),
-		); enqErr != nil {
-			slog.WarnContext(ctx, "enqueue thumbnail for swapped variant", keyAssetID, asset.ID, "error", enqErr)
-		}
+		s.enqueueSwapThumbnail(ctx, p.WorkspaceID, asset.ID, newVersionID, versionKey, mimeType)
 	}
 
 	s.audit.WriteAsset(ctx, audit.AssetEvent{
@@ -727,6 +698,54 @@ func hashStorageObject(ctx context.Context, stor interface {
 		return "", copyErr
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// copyVariantFilesForSwap gives the new version its own copy of the variant's
+// file and thumbnail, so deleting the variant (which removes its storage
+// objects) can never break the asset. On error nothing is left behind.
+func (s *variantService) copyVariantFilesForSwap(
+	ctx context.Context,
+	workspaceID, assetID, versionID string,
+	variant repository.Variant,
+) (versionKey string, thumbKey *string, copied []string, err error) {
+	prefix := fmt.Sprintf("%s/%s/swapped/%s", workspaceID, assetID, versionID)
+	versionKey = prefix + filepath.Ext(variant.StorageKey)
+	if err = copyStorageObject(ctx, s.storage, variant.StorageKey, versionKey); err != nil {
+		return "", nil, nil, err
+	}
+	copied = []string{versionKey}
+	if variant.ThumbnailKey == nil {
+		return versionKey, nil, copied, nil
+	}
+	tk := prefix + "-thumb" + filepath.Ext(*variant.ThumbnailKey)
+	if err = copyStorageObject(ctx, s.storage, *variant.ThumbnailKey, tk); err != nil {
+		s.deleteStorageObjects(ctx, copied)
+		return "", nil, nil, err
+	}
+	return versionKey, &tk, append(copied, tk), nil
+}
+
+func swapVariantLabel(variant repository.Variant) string {
+	if variant.Title != nil && strings.TrimSpace(*variant.Title) != "" {
+		return strings.TrimSpace(*variant.Title)
+	}
+	return strings.ReplaceAll(variant.Type, "_", " ")
+}
+
+func (s *variantService) enqueueSwapThumbnail(
+	ctx context.Context,
+	workspaceID, assetID, versionID, storageKey, mimeType string,
+) {
+	payload, _ := json.Marshal(jobspec.VersionThumbnailJobPayload{
+		AssetID:     assetID,
+		VersionID:   versionID,
+		WorkspaceID: workspaceID,
+		StorageKey:  storageKey,
+		MimeType:    mimeType,
+	})
+	if _, err := s.queue.Enqueue(ctx, workspaceID, queue.JobTypeVersionThumbnail, string(payload)); err != nil {
+		slog.WarnContext(ctx, "enqueue thumbnail for swapped variant", keyAssetID, assetID, "error", err)
+	}
 }
 
 func copyStorageObject(ctx context.Context, stor storage.Storage, from, to string) error {

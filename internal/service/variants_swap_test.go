@@ -18,6 +18,7 @@ import (
 
 type swapActionsStub struct {
 	promoteActionsStub
+
 	currentHash string
 	swapped     []swapVariantDBParams
 }
@@ -89,7 +90,7 @@ func TestVariantService_SwapAsVersion_Success(t *testing.T) {
 		t.Fatalf("expected 1 swap, got %d", len(actions.swapped))
 	}
 	got := actions.swapped[0]
-	if got.AssetID != "ast_1" || !strings.HasPrefix(got.StorageKey, "ws_1/ast_1/swapped/") || got.StorageKey == "variants/derived.jpg" || got.Size != 42 {
+	if got.AssetID != "ast_1" || got.Size != 42 || !strings.HasPrefix(got.StorageKey, "ws_1/ast_1/swapped/") {
 		t.Fatalf("unexpected swap params: %+v", got)
 	}
 	if got.ThumbnailKey == nil || *got.ThumbnailKey == thumbKey {

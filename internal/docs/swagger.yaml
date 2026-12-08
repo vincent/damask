@@ -3780,6 +3780,42 @@ paths:
       summary: Set a variant as the asset thumbnail
       tags:
       - Variants
+  /api/v1/assets/{id}/variants/{vid}/swap:
+    post:
+      description: Appends the variant's file as a new current version of the asset.
+        The previous file stays in version history and existing variants are kept.
+      parameters:
+      - description: Asset ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Variant ID
+        in: path
+        name: vid
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Swapped
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Asset or variant not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: Variant not ready, from a previous version, or identical to
+            the current file
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Swap a variant in as the asset file
+      tags:
+      - Variants
   /api/v1/assets/{id}/variants/automate:
     post:
       consumes:
