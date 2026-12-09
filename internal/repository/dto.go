@@ -33,6 +33,7 @@ type Project struct {
 	Color          *string
 	CoverAssetID   *string
 	CoverVersionID *string
+	Guidelines     *string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }

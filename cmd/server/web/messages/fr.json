@@ -1272,5 +1272,16 @@
   "embed_revoke_success": "Lien public révoqué",
   "embed_revoke_failed": "Impossible de révoquer le lien public",
   "embed_create_failed": "Impossible de créer le lien public",
-  "embed_copy_failed": "Impossible de copier le lien"
+  "embed_copy_failed": "Impossible de copier le lien",
+  "project_tab_details": "Détails",
+  "project_tab_guidelines": "Directives",
+  "project_guidelines_intro": "Décrivez le projet et les règles que ses ressources doivent suivre. Ce texte est ajouté avant le prompt lors des retouches d'image par IA.",
+  "project_guidelines_description_label": "Description du projet",
+  "project_guidelines_description_placeholder": "De quoi parle ce projet ?",
+  "project_guidelines_label": "Directives",
+  "project_guidelines_placeholder": "p. ex. Style d'illustration à plat, palette de la marque uniquement (#0F172A, #38BDF8), pas de texte dans les images, sujet centré.",
+  "project_guidelines_saved": "Directives enregistrées",
+  "project_guidelines_save_failed": "Impossible d'enregistrer les directives",
+  "image_with_prompt_use_guidelines": "Appliquer les directives de {name}",
+  "image_with_prompt_use_guidelines_hint": "Ajoute la description et les directives du projet avant votre prompt."
 }

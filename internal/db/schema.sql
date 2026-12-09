@@ -61,7 +61,8 @@ CREATE TABLE projects (
     cover_asset_id   TEXT,
     cover_version_id TEXT,
     created_at       DATETIME NOT NULL DEFAULT (datetime('now')),
-    updated_at       DATETIME NOT NULL DEFAULT (datetime('now'))
+    updated_at       DATETIME NOT NULL DEFAULT (datetime('now')),
+    guidelines       TEXT
 );
 
 CREATE TABLE folders (

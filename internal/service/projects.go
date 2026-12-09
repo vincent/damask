@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
@@ -13,6 +14,10 @@ import (
 
 	"github.com/google/uuid"
 )
+
+// MaxProjectGuidelinesLen caps the project guidelines text (in characters).
+// The text is prepended to AI image-edit prompts, which providers bound tightly.
+const MaxProjectGuidelinesLen = 1000
 
 // ProjectDTO is the output of ProjectService methods.
 type ProjectDTO struct {
@@ -23,6 +28,7 @@ type ProjectDTO struct {
 	Color          *string
 	CoverAssetID   *string
 	CoverVersionID *string
+	Guidelines     *string
 	AssetCount     int64
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
@@ -50,6 +56,7 @@ type UpdateProjectParams struct {
 	Description  *string
 	Color        *string
 	CoverAssetID *string
+	Guidelines   *string
 }
 
 func (p *UpdateProjectParams) Validate() error {
@@ -57,6 +64,12 @@ func (p *UpdateProjectParams) Validate() error {
 		*p.Name = strings.TrimSpace(*p.Name)
 		if *p.Name == "" {
 			return fmt.Errorf("name cannot be empty: %w", apperr.ErrInvalidInput)
+		}
+	}
+	if p.Guidelines != nil {
+		*p.Guidelines = strings.TrimSpace(*p.Guidelines)
+		if utf8.RuneCountInString(*p.Guidelines) > MaxProjectGuidelinesLen {
+			return fmt.Errorf("guidelines too long (max %d characters): %w", MaxProjectGuidelinesLen, apperr.ErrInvalidInput)
 		}
 	}
 	return nil
@@ -157,6 +170,9 @@ func (s *projectService) Update(
 	if p.CoverAssetID != nil {
 		existing.CoverAssetID = p.CoverAssetID
 	}
+	if p.Guidelines != nil {
+		existing.Guidelines = p.Guidelines
+	}
 	updated, err := s.projects.Update(ctx, existing)
 	if err != nil {
 		return nil, err
@@ -210,6 +226,7 @@ func toProjectDTO(p repository.Project, assetCount int64) *ProjectDTO {
 		Color:          p.Color,
 		CoverAssetID:   p.CoverAssetID,
 		CoverVersionID: p.CoverVersionID,
+		Guidelines:     p.Guidelines,
 		AssetCount:     assetCount,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,

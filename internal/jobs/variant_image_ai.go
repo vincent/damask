@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"strings"
 
 	"damask/server/internal/ai"
+	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/telemetry"
 	"damask/server/internal/transform"
 
@@ -18,6 +21,91 @@ type aiVariantParams struct {
 	Model    string `json:"model"`
 	Prompt   string `json:"prompt"`
 	Provider string `json:"provider"`
+	// UseProjectGuidelines opts a single edit out of the project's description
+	// and guidelines. nil (omitted) means "use them".
+	UseProjectGuidelines *bool `json:"use_project_guidelines,omitempty"`
+	// ProjectContext is the pre-prompt resolved server-side by
+	// withProjectContext just before the transformer is built. It is never
+	// persisted and any client-supplied value is overwritten.
+	ProjectContext string `json:"project_context,omitempty"`
+}
+
+const (
+	paramUseProjectGuidelines = "use_project_guidelines"
+	paramProjectContext       = "project_context"
+)
+
+// buildProjectContext renders a project's description and guidelines as a
+// pre-prompt, or "" when both are blank.
+func buildProjectContext(description, guidelines *string) string {
+	var b strings.Builder
+	if d := trimPtr(description); d != "" {
+		b.WriteString("Project description: " + d + "\n")
+	}
+	if g := trimPtr(guidelines); g != "" {
+		b.WriteString("Project guidelines: " + g + "\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func trimPtr(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return strings.TrimSpace(*s)
+}
+
+// withProjectContext returns params with "project_context" set to the
+// pre-prompt built from the asset's project, so the AI transformer can prepend
+// it to the user's prompt. The stored variant params are untouched (callers
+// pass the result only to the builder). Lookup problems are non-fatal: the edit
+// proceeds without project context. Assets without a project, or requests with
+// use_project_guidelines=false, get none.
+func (s *JobServer) withProjectContext(
+	ctx context.Context,
+	workspaceID, assetID string,
+	params json.RawMessage,
+) json.RawMessage {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(params, &m); err != nil || m == nil {
+		return params
+	}
+	delete(m, paramProjectContext)
+
+	marshal := func() json.RawMessage {
+		out, err := json.Marshal(m)
+		if err != nil {
+			return params
+		}
+		return out
+	}
+
+	if raw, ok := m[paramUseProjectGuidelines]; ok {
+		var use bool
+		if json.Unmarshal(raw, &use) == nil && !use {
+			return marshal()
+		}
+	}
+
+	asset, err := s.queries.GetAssetByID(ctx, dbgen.GetAssetByIDParams{ID: assetID, WorkspaceID: workspaceID})
+	if err != nil || asset.ProjectID == nil {
+		return marshal()
+	}
+	project, err := s.queries.GetProjectByID(ctx, dbgen.GetProjectByIDParams{ID: *asset.ProjectID, WorkspaceID: workspaceID})
+	if err != nil {
+		slog.WarnContext(ctx, "project context lookup failed", "asset_id", assetID, "error", err)
+		return marshal()
+	}
+	pc := buildProjectContext(project.Description, project.Guidelines)
+	if pc == "" {
+		return marshal()
+	}
+	encoded, err := json.Marshal(pc)
+	if err != nil {
+		return marshal()
+	}
+	m[paramProjectContext] = encoded
+	return marshal()
 }
 
 // imageBgRemoveBuild is the variantBuildFn for background removal.
@@ -76,6 +164,9 @@ func (s *JobServer) imageWithPromptTransformer(workspaceID string, params json.R
 			attribute.String("damask.variant_type", "image_with_prompt"),
 		)
 		_, prompt := transform.StripLeadingDescription(p.Prompt)
+		if pc := strings.TrimSpace(p.ProjectContext); pc != "" {
+			prompt = pc + "\n\n" + prompt
+		}
 		result, err := s.runAIProviderJob(ctx, workspaceID, sourceKey, p.Provider, ai.CapImageToImage,
 			func(provider ai.Provider, imageData []byte) ([]byte, error) {
 				return provider.Transform(ctx, imageData, prompt, p.Model)

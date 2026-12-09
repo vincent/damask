@@ -676,8 +676,9 @@ func prepareImageRouterBgRemoveParams(raw json.RawMessage, defaultModel string) 
 
 func prepareImageRouterPromptParams(raw json.RawMessage, defaultModel string) (json.RawMessage, error) {
 	var params struct {
-		Prompt string `json:"prompt"`
-		Model  string `json:"model"`
+		Prompt               string `json:"prompt"`
+		Model                string `json:"model"`
+		UseProjectGuidelines *bool  `json:"use_project_guidelines,omitempty"`
 	}
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, invalidVariantInputError("invalid image prompt params")

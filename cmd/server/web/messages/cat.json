@@ -1272,5 +1272,16 @@
   "embed_revoke_success": "Enllaç públic revocat",
   "embed_revoke_failed": "No s'ha pogut revocar l'enllaç públic",
   "embed_create_failed": "No s'ha pogut crear l'enllaç públic",
-  "embed_copy_failed": "No s'ha pogut copiar l'enllaç"
+  "embed_copy_failed": "No s'ha pogut copiar l'enllaç",
+  "project_tab_details": "Detalls",
+  "project_tab_guidelines": "Directrius",
+  "project_guidelines_intro": "Descriu el projecte i les regles que han de seguir els seus recursos. Aquest text s'afegeix abans del prompt en les edicions d'imatge amb IA.",
+  "project_guidelines_description_label": "Descripció del projecte",
+  "project_guidelines_description_placeholder": "De què va aquest projecte?",
+  "project_guidelines_label": "Directrius",
+  "project_guidelines_placeholder": "p. ex. Estil d'il·lustració plana, només la paleta de la marca (#0F172A, #38BDF8), sense text a les imatges, subjecte centrat.",
+  "project_guidelines_saved": "Directrius desades",
+  "project_guidelines_save_failed": "No s'han pogut desar les directrius",
+  "image_with_prompt_use_guidelines": "Aplica les directrius de {name}",
+  "image_with_prompt_use_guidelines_hint": "Afegeix la descripció i les directrius del projecte abans del teu prompt."
 }

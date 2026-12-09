@@ -20,6 +20,7 @@ SET name           = COALESCE(sqlc.narg('name'), name),
     description    = COALESCE(sqlc.narg('description'), description),
     color          = COALESCE(sqlc.narg('color'), color),
     cover_asset_id = COALESCE(sqlc.narg('cover_asset_id'), cover_asset_id),
+    guidelines     = COALESCE(sqlc.narg('guidelines'), guidelines),
     updated_at     = datetime('now')
 WHERE id = sqlc.arg('id') AND workspace_id = sqlc.arg('workspace_id')
 RETURNING *;

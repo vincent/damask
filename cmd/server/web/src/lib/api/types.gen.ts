@@ -2329,7 +2329,7 @@ export interface paths {
         };
       };
     };
-    /** Updates the project's name, description, color, or cover asset. All fields are optional — only the fields present in the request body are updated; omitted fields retain their current values. */
+    /** Updates the project's name, description, guidelines (max 1000 characters, prepended to AI image-edit prompts), color, or cover asset. All fields are optional — only the fields present in the request body are updated; omitted fields retain their current values. */
     readonly put: {
       readonly parameters: {
         readonly path: {
@@ -4584,6 +4584,7 @@ export interface definitions {
     readonly cover_version_id?: string;
     readonly created_at: string;
     readonly description?: string;
+    readonly guidelines?: string;
     readonly id: string;
     readonly name: string;
     readonly updated_at: string;
@@ -4742,6 +4743,7 @@ export interface definitions {
     readonly color: string;
     readonly cover_asset_id: string;
     readonly description: string;
+    readonly guidelines: string;
     readonly name: string;
   };
   readonly "api.UpdateShareRequest": {
