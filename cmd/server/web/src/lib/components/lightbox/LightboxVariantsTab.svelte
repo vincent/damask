@@ -38,6 +38,7 @@
     isAudio: boolean
     loadVariants: () => void
     onThumbnailUpdated: () => void
+    onVariantSwapped: () => void
     onNavigate: (tab: PanelTab) => void
     onDraftStarted: (nonce: string) => void
     // Bindable state relayed to sibling LightboxPreviewPane via Lightbox
@@ -59,6 +60,7 @@
     isVideo,
     isAudio,
     onThumbnailUpdated,
+    onVariantSwapped,
     onNavigate,
     loadVariants,
     onDraftStarted: _onDraftStarted,
@@ -369,6 +371,7 @@
           deleteVariant={handleDeleteVariant}
           promoteVariant={openPromoteVariant}
           thumbnailUpdated={onThumbnailUpdated}
+          variantSwapped={onVariantSwapped}
           rerunVariant={loadVariants}
           reuseVariant={handleReuse}
         />

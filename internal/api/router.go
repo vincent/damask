@@ -517,6 +517,11 @@ func NewRouter(
 		s.handlePromoteVariant,
 	)
 	api.Post(
+		"/assets/:id/variants/:vid/swap",
+		auth.RequireRole(getRoleFn, auth.Editor),
+		s.handleSwapVariant,
+	)
+	api.Post(
 		"/assets/:id/variants/:vid/set-thumbnail",
 		auth.RequireRole(getRoleFn, auth.Editor),
 		s.handleSetVariantThumbnail,

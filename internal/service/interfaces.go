@@ -105,6 +105,12 @@ type PromoteVariantResult struct {
 	NewAssetURL string
 }
 
+type SwapVariantParams struct {
+	WorkspaceID string
+	AssetID     string
+	VariantID   string
+}
+
 type RerunVariantParams struct {
 	WorkspaceID string
 	AssetID     string
@@ -153,6 +159,8 @@ type VariantService interface {
 	Delete(ctx context.Context, workspaceID, assetID, variantID string) error
 	Promote(ctx context.Context, p PromoteVariantParams) (PromoteVariantResult, error)
 	SetAsThumbnail(ctx context.Context, workspaceID, assetID, variantID string) error
+	// SwapAsVersion makes the variant's file the asset's new current version.
+	SwapAsVersion(ctx context.Context, p SwapVariantParams) error
 	Rerun(ctx context.Context, p RerunVariantParams) error
 	// GetParamHistory returns distinct previous transform_params for the given workspace and
 	// variant type, ordered most-recent first, capped at 10.

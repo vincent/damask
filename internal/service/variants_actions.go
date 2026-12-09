@@ -21,6 +21,7 @@ import (
 	"damask/server/internal/jobspec"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	"damask/server/internal/storage"
 
 	"github.com/google/uuid"
 )
@@ -33,6 +34,7 @@ var rerunnableTypes = map[string]bool{
 type VariantActionsStore interface {
 	Promote(ctx context.Context, p promoteVariantDBParams) (promoteVariantDBResult, error)
 	SetAsThumbnail(ctx context.Context, p setVariantThumbnailDBParams) error
+	SwapAsVersion(ctx context.Context, p swapVariantDBParams) error
 	MarkVariantPending(ctx context.Context, workspaceID, variantID string, transformParams *string) error
 	GetVersion(ctx context.Context, versionID string) (variantSourceVersion, error)
 	SetVariantStatus(ctx context.Context, variantID, workspaceID, status string) error
@@ -71,14 +73,31 @@ type setVariantThumbnailDBParams struct {
 	ThumbnailContentType string
 }
 
+type swapVariantDBParams struct {
+	AssetID              string
+	WorkspaceID          string
+	NewVersionID         string
+	StorageKey           string
+	ContentHash          string
+	MimeType             string
+	Size                 int64
+	Width                *int64
+	Height               *int64
+	ThumbnailKey         *string
+	ThumbnailContentType string
+	Comment              string
+	CreatedBy            *string
+}
+
 type sqlVariantActionsStore struct {
 	db *sql.DB
 }
 
 type variantSourceVersion struct {
-	VersionNum int64
-	StorageKey string
-	MimeType   string
+	VersionNum  int64
+	StorageKey  string
+	MimeType    string
+	ContentHash string
 }
 
 func NewSQLVariantActionsStore(db *sql.DB) VariantActionsStore {
@@ -194,6 +213,52 @@ func (s *sqlVariantActionsStore) SetAsThumbnail(ctx context.Context, p setVarian
 	return tx.Commit()
 }
 
+// SwapAsVersion appends a new version whose file is the variant's output and
+// makes it current. Existing variants are left untouched.
+func (s *sqlVariantActionsStore) SwapAsVersion(ctx context.Context, p swapVariantDBParams) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // Rollback is best-effort after read-only queries or commit.
+
+	var comment *string
+	if p.Comment != "" {
+		comment = &p.Comment
+	}
+
+	if _, execErr := tx.ExecContext(
+		ctx, `UPDATE asset_versions SET is_current = 0 WHERE asset_id = ?`, p.AssetID,
+	); execErr != nil {
+		return execErr
+	}
+	if _, execErr := tx.ExecContext(ctx, `
+		INSERT INTO asset_versions (
+			id, asset_id, workspace_id, version_num, storage_key, content_hash,
+			mime_type, size, width, height, thumbnail_key, thumbnail_content_type,
+			comment, created_by, is_current, created_at
+		) VALUES (
+			?, ?, ?, (SELECT COALESCE(MAX(version_num), 0) + 1 FROM asset_versions WHERE asset_id = ?),
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, datetime('now'))`,
+		p.NewVersionID, p.AssetID, p.WorkspaceID, p.AssetID,
+		p.StorageKey, p.ContentHash, p.MimeType, p.Size, p.Width, p.Height,
+		p.ThumbnailKey, p.ThumbnailContentType, comment, p.CreatedBy,
+	); execErr != nil {
+		return execErr
+	}
+	if _, execErr := tx.ExecContext(ctx, `
+		UPDATE assets SET current_version_id = ?, storage_key = ?, mime_type = ?, size = ?,
+		       width = ?, height = ?, thumbnail_key = ?, thumbnail_content_type = ?,
+		       updated_at = datetime('now')
+		WHERE id = ? AND workspace_id = ?`,
+		p.NewVersionID, p.StorageKey, p.MimeType, p.Size, p.Width, p.Height,
+		p.ThumbnailKey, p.ThumbnailContentType, p.AssetID, p.WorkspaceID,
+	); execErr != nil {
+		return execErr
+	}
+	return tx.Commit()
+}
+
 func (s *sqlVariantActionsStore) MarkVariantPending(
 	ctx context.Context,
 	workspaceID, variantID string,
@@ -215,8 +280,10 @@ func (s *sqlVariantActionsStore) MarkVariantPending(
 
 func (s *sqlVariantActionsStore) GetVersion(ctx context.Context, versionID string) (variantSourceVersion, error) {
 	var version variantSourceVersion
-	err := s.db.QueryRowContext(ctx, `SELECT version_num, storage_key, mime_type FROM asset_versions WHERE id = ?`, versionID).
-		Scan(&version.VersionNum, &version.StorageKey, &version.MimeType)
+	var hash sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT version_num, storage_key, mime_type, content_hash FROM asset_versions WHERE id = ?`, versionID).
+		Scan(&version.VersionNum, &version.StorageKey, &version.MimeType, &hash)
+	version.ContentHash = hash.String
 	if errors.Is(err, sql.ErrNoRows) {
 		return variantSourceVersion{}, apperr.ErrNotFound
 	}
@@ -352,6 +419,84 @@ func (s *variantService) Promote(ctx context.Context, p PromoteVariantParams) (P
 		NewAssetID:  result.NewAssetID,
 		NewAssetURL: fmt.Sprintf("/library?asset=%s", result.NewAssetID),
 	}, nil
+}
+
+// SwapAsVersion replaces the asset's current file with the variant's output
+// by appending it as a new current version. Other variants are kept as-is.
+func (s *variantService) SwapAsVersion(ctx context.Context, p SwapVariantParams) error {
+	if s.actions == nil || s.storage == nil || s.queue == nil {
+		return fmt.Errorf("variant swap unavailable: %w", apperr.ErrConflict)
+	}
+
+	asset, err := s.assets.GetByID(ctx, p.WorkspaceID, p.AssetID)
+	if err != nil {
+		return err
+	}
+	variant, err := s.variants.GetByID(ctx, p.WorkspaceID, p.VariantID)
+	if err != nil {
+		return err
+	}
+	if asset.CurrentVersionID == nil || variant.AssetVersionID != *asset.CurrentVersionID {
+		return fmt.Errorf("cannot swap a variant from a previous version: %w", apperr.ErrConflict)
+	}
+	if strings.TrimSpace(variant.StorageKey) == "" {
+		return fmt.Errorf("variant output is not ready: %w", apperr.ErrConflict)
+	}
+
+	contentHash, err := hashStorageObject(ctx, s.storage, variant.StorageKey)
+	if err != nil {
+		return err
+	}
+	current, err := s.actions.GetVersion(ctx, *asset.CurrentVersionID)
+	if err != nil {
+		return err
+	}
+	if current.ContentHash == contentHash {
+		return fmt.Errorf("variant is identical to the current version: %w", apperr.ErrConflict)
+	}
+
+	mimeType := inferMimeTypeFromKey(variant.StorageKey)
+	width, height := promotedDimensions(asset, variant)
+	newVersionID := uuid.NewString()
+
+	versionKey, thumbKey, copied, err := s.copyVariantFilesForSwap(ctx, p.WorkspaceID, asset.ID, newVersionID, variant)
+	if err != nil {
+		return err
+	}
+
+	actor := auth.ActorFromCtx(ctx)
+	if swapErr := s.actions.SwapAsVersion(ctx, swapVariantDBParams{
+		AssetID:              asset.ID,
+		WorkspaceID:          p.WorkspaceID,
+		NewVersionID:         newVersionID,
+		StorageKey:           versionKey,
+		ContentHash:          contentHash,
+		MimeType:             mimeType,
+		Size:                 derefInt64(variant.Size),
+		Width:                width,
+		Height:               height,
+		ThumbnailKey:         thumbKey,
+		ThumbnailContentType: coalesceString(variant.ThumbnailContentType, "image/jpeg"),
+		Comment:              "Swapped in from variant: " + swapVariantLabel(variant),
+		CreatedBy:            actor.UserID,
+	}); swapErr != nil {
+		s.deleteStorageObjects(ctx, copied)
+		return swapErr
+	}
+
+	if variant.ThumbnailKey == nil {
+		s.enqueueSwapThumbnail(ctx, p.WorkspaceID, asset.ID, newVersionID, versionKey, mimeType)
+	}
+
+	s.audit.WriteAsset(ctx, audit.AssetEvent{
+		WorkspaceID: p.WorkspaceID,
+		AssetID:     asset.ID,
+		UserID:      actor.UserID,
+		ActorType:   actor.Type,
+		EventType:   audit.EventAssetVariantSwapped,
+		Payload:     audit.AssetVariantSwappedPayload{V: 1, VariantID: variant.ID, VersionID: newVersionID},
+	})
+	return nil
 }
 
 func (s *variantService) SetAsThumbnail(ctx context.Context, workspaceID, assetID, variantID string) error {
@@ -553,6 +698,71 @@ func hashStorageObject(ctx context.Context, stor interface {
 		return "", copyErr
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// copyVariantFilesForSwap gives the new version its own copy of the variant's
+// file and thumbnail, so deleting the variant (which removes its storage
+// objects) can never break the asset. On error nothing is left behind.
+func (s *variantService) copyVariantFilesForSwap(
+	ctx context.Context,
+	workspaceID, assetID, versionID string,
+	variant repository.Variant,
+) (versionKey string, thumbKey *string, copied []string, err error) {
+	prefix := fmt.Sprintf("%s/%s/swapped/%s", workspaceID, assetID, versionID)
+	versionKey = prefix + filepath.Ext(variant.StorageKey)
+	if err = copyStorageObject(ctx, s.storage, variant.StorageKey, versionKey); err != nil {
+		return "", nil, nil, err
+	}
+	copied = []string{versionKey}
+	if variant.ThumbnailKey == nil {
+		return versionKey, nil, copied, nil
+	}
+	tk := prefix + "-thumb" + filepath.Ext(*variant.ThumbnailKey)
+	if err = copyStorageObject(ctx, s.storage, *variant.ThumbnailKey, tk); err != nil {
+		s.deleteStorageObjects(ctx, copied)
+		return "", nil, nil, err
+	}
+	return versionKey, &tk, append(copied, tk), nil
+}
+
+func swapVariantLabel(variant repository.Variant) string {
+	if variant.Title != nil && strings.TrimSpace(*variant.Title) != "" {
+		return strings.TrimSpace(*variant.Title)
+	}
+	return strings.ReplaceAll(variant.Type, "_", " ")
+}
+
+func (s *variantService) enqueueSwapThumbnail(
+	ctx context.Context,
+	workspaceID, assetID, versionID, storageKey, mimeType string,
+) {
+	payload, _ := json.Marshal(jobspec.VersionThumbnailJobPayload{
+		AssetID:     assetID,
+		VersionID:   versionID,
+		WorkspaceID: workspaceID,
+		StorageKey:  storageKey,
+		MimeType:    mimeType,
+	})
+	if _, err := s.queue.Enqueue(ctx, workspaceID, queue.JobTypeVersionThumbnail, string(payload)); err != nil {
+		slog.WarnContext(ctx, "enqueue thumbnail for swapped variant", keyAssetID, assetID, "error", err)
+	}
+}
+
+func copyStorageObject(ctx context.Context, stor storage.Storage, from, to string) error {
+	rc, err := stor.Get(ctx, from)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	return stor.Put(ctx, to, rc)
+}
+
+func (s *variantService) deleteStorageObjects(ctx context.Context, keys []string) {
+	for _, k := range keys {
+		if err := s.storage.Delete(ctx, k); err != nil {
+			slog.WarnContext(ctx, "cleanup swapped storage object", "key", k, "error", err)
+		}
+	}
 }
 
 func derefInt64(v *int64) int64 {

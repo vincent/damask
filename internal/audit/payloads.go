@@ -21,6 +21,7 @@ const (
 	EventAssetVariantDownloaded       = "asset_variant_downloaded"
 	EventAssetVariantDeleted          = "asset_variant_deleted"
 	EventAssetVariantPromoted         = "asset_variant_promoted"
+	EventAssetVariantSwapped          = "asset_variant_swapped"
 	EventAssetThumbnailSetFromVariant = "asset_thumbnail_set_from_variant"
 	EventAssetVariantRerun            = "asset_variant_rerun"
 )
@@ -151,6 +152,12 @@ type AssetVariantPromotedPayload struct {
 	V          int    `json:"v"`
 	VariantID  string `json:"variant_id"`
 	NewAssetID string `json:"new_asset_id"`
+}
+
+type AssetVariantSwappedPayload struct {
+	V         int    `json:"v"`
+	VariantID string `json:"variant_id"`
+	VersionID string `json:"version_id"`
 }
 
 type AssetThumbnailSetFromVariantPayload struct {

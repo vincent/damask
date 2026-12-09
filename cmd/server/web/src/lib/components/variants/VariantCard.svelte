@@ -33,6 +33,7 @@
     onDelete: () => void
     onPromote: () => void
     onThumbnailUpdated: () => void
+    onSwapped: () => void
     onRerun: () => void
     onReuse: (variant: Variant) => void
   }
@@ -48,6 +49,7 @@
     onDelete,
     onPromote,
     onThumbnailUpdated,
+    onSwapped,
     onRerun,
     onReuse,
   }: Props = $props()
@@ -64,6 +66,7 @@
   let titleBusy = $state(false)
   let shareBusy = $state(false)
   let showDeleteConfirm = $state(false)
+  let showSwapConfirm = $state(false)
   let ignoreTitleBlur = $state(false)
 
   const MAX_POLL = 30
@@ -124,6 +127,19 @@
     } catch (e: unknown) {
       toastStore.show(
         e instanceof Error ? e.message : 'Failed to update thumbnail.',
+        'error'
+      )
+    }
+  }
+
+  async function swapAsAssetFile() {
+    try {
+      await variantApi.swap(assetId, variant.id)
+      toastStore.show(m.variant_swap_success(), 'success')
+      onSwapped()
+    } catch (e: unknown) {
+      toastStore.show(
+        e instanceof Error ? e.message : m.variant_swap_failed(),
         'error'
       )
     }
@@ -262,6 +278,15 @@
         >
           Create new asset
         </button>
+        <button
+          type="button"
+          onclick={() => {
+            menuOpen = false
+            showSwapConfirm = true
+          }}
+        >
+          {m.variant_swap_action()}
+        </button>
         {#if variant.type !== 'manual'}
           <button
             type="button"
@@ -393,6 +418,17 @@
   onConfirm={onDelete}
   onCancel={() => {
     showDeleteConfirm = false
+  }}
+/>
+
+<ConfirmModal
+  bind:open={showSwapConfirm}
+  title={m.variant_swap_confirm_title()}
+  message={m.variant_swap_confirm_message()}
+  confirmLabel={m.variant_swap_action()}
+  onConfirm={swapAsAssetFile}
+  onCancel={() => {
+    showSwapConfirm = false
   }}
 />
 

@@ -38,6 +38,7 @@ var eventRenderers = map[string]func(json.RawMessage) string{
 	EventAssetVariantDownloaded:       renderAssetVariantDownloaded,
 	EventAssetVariantDeleted:          renderAssetVariantDeleted,
 	EventAssetVariantPromoted:         renderAssetVariantPromoted,
+	EventAssetVariantSwapped:          renderAssetVariantSwapped,
 	EventAssetThumbnailSetFromVariant: func(_ json.RawMessage) string { return "set asset thumbnail from variant" },
 	EventAssetVariantRerun:            func(_ json.RawMessage) string { return "re-ran variant" },
 	EventProjectCreated:               renderProjectCreated,
@@ -191,6 +192,10 @@ func renderAssetVariantPromoted(payload json.RawMessage) string {
 		return ""
 	}
 	return fmt.Sprintf("promoted variant to asset %s", p.NewAssetID)
+}
+
+func renderAssetVariantSwapped(_ json.RawMessage) string {
+	return "swapped a variant in as the asset file"
 }
 
 func renderProjectCreated(payload json.RawMessage) string {
