@@ -247,6 +247,15 @@
     onAssetUpdated?.(updated)
   }
 
+  async function onVariantSwapped() {
+    if (!asset) return
+    try {
+      onVersionChanged(await assetApi.get(asset.id))
+    } catch {
+      // fall through; detail reload below still refreshes variants
+    }
+  }
+
   function onThumbnailUpdated() {
     asset = { ...asset!, thumbnail_key: 'updated' }
     onAssetUpdated?.(asset!)
@@ -371,6 +380,7 @@
           {onReuse}
           onReuseParams={applyReuseParams}
           {onThumbnailUpdated}
+          {onVariantSwapped}
           onNavigate={(tab) => (activeTab = tab)}
           {onDraftStarted}
           {loadVariants}

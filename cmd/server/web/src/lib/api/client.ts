@@ -423,6 +423,12 @@ export const variantApi = {
       }
     ),
 
+  /** POST /api/v1/assets/:id/variants/:vid/swap (editor+) — make the variant file the asset's new current version. */
+  swap: (assetId: string, variantId: string) =>
+    apiFetch<void>(`/api/v1/assets/${assetId}/variants/${variantId}/swap`, {
+      method: 'POST',
+    }),
+
   /** POST /api/v1/assets/:id/variants/:vid/set-thumbnail (editor+) — set the variant file as the asset thumbnail source. */
   setThumbnail: (assetId: string, variantId: string) =>
     apiFetch<SetVariantThumbnailResponse>(

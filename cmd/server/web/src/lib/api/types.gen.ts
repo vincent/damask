@@ -1347,6 +1347,35 @@ export interface paths {
       };
     };
   };
+  readonly "/api/v1/assets/{id}/variants/{vid}/swap": {
+    /** Appends the variant's file as a new current version of the asset. The previous file stays in version history and existing variants are kept. */
+    readonly post: {
+      readonly parameters: {
+        readonly path: {
+          /** Asset ID */
+          readonly id: string;
+          /** Variant ID */
+          readonly vid: string;
+        };
+      };
+      readonly responses: {
+        /** Swapped */
+        readonly 204: never;
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Asset or variant not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Variant not ready, from a previous version, or identical to the current file */
+        readonly 409: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
   readonly "/api/v1/assets/{id}/versions": {
     /** Returns all versions of an asset in reverse chronological order. Each version includes its <code>version_num</code>, MIME type, dimensions, file size, optional comment, and the number of variants derived from it (<code>variant_count</code>). The current version has <code>is_current: true</code>. */
     readonly get: {

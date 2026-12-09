@@ -134,6 +134,7 @@ type MockVariantService struct {
 	DeleteFn         func(ctx context.Context, workspaceID, assetID, variantID string) error
 	PromoteFn        func(ctx context.Context, p service.PromoteVariantParams) (service.PromoteVariantResult, error)
 	SetAsThumbnailFn func(ctx context.Context, workspaceID, assetID, variantID string) error
+	SwapFn           func(ctx context.Context, p service.SwapVariantParams) error
 	RerunFn          func(ctx context.Context, p service.RerunVariantParams) error
 	GetParamHistFn   func(ctx context.Context, workspaceID, variantType string) ([]service.ParamHistoryEntry, error)
 }
@@ -238,6 +239,13 @@ func (m *MockVariantService) Promote(
 func (m *MockVariantService) SetAsThumbnail(ctx context.Context, workspaceID, assetID, variantID string) error {
 	if m.SetAsThumbnailFn != nil {
 		return m.SetAsThumbnailFn(ctx, workspaceID, assetID, variantID)
+	}
+	return nil
+}
+
+func (m *MockVariantService) SwapAsVersion(ctx context.Context, p service.SwapVariantParams) error {
+	if m.SwapFn != nil {
+		return m.SwapFn(ctx, p)
 	}
 	return nil
 }
