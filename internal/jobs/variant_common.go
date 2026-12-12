@@ -115,7 +115,11 @@ func (s *JobServer) runVariantJob(ctx context.Context, job dbgen.Job, p jobspec.
 		return fmt.Errorf("unknown variant job type: %s", job.Type)
 	}
 
-	trf, err := entry.build(ctx, job.Type, p.MimeType, p.WorkspaceID, p.Params)
+	buildParams := p.Params
+	if job.Type == queue.JobTypeImageWithPrompt {
+		buildParams = s.withProjectContext(ctx, p.WorkspaceID, p.AssetID, p.Params)
+	}
+	trf, err := entry.build(ctx, job.Type, p.MimeType, p.WorkspaceID, buildParams)
 	if err != nil {
 		return err
 	}
@@ -192,7 +196,11 @@ func (s *JobServer) rebuildVariant(
 	if !ok {
 		return fmt.Errorf("unknown variant type for rebuild: %s", variantType)
 	}
-	trf, err := entry.build(ctx, variantType, ver.MimeType, ver.WorkspaceID, json.RawMessage(paramsJSON))
+	buildParams := json.RawMessage(paramsJSON)
+	if variantType == queue.JobTypeImageWithPrompt {
+		buildParams = s.withProjectContext(ctx, ver.WorkspaceID, ver.AssetID, buildParams)
+	}
+	trf, err := entry.build(ctx, variantType, ver.MimeType, ver.WorkspaceID, buildParams)
 	if err != nil {
 		return err
 	}

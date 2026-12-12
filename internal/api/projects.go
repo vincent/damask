@@ -17,6 +17,7 @@ type ProjectResponse struct {
 	Color          *string   `json:"color,omitempty"`
 	CoverAssetID   *string   `json:"cover_asset_id,omitempty"`
 	CoverVersionID *string   `json:"cover_version_id,omitempty"`
+	Guidelines     *string   `json:"guidelines,omitempty"`
 	AssetCount     int64     `json:"asset_count"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -31,6 +32,7 @@ func projectDTOToResponse(d *service.ProjectDTO) ProjectResponse {
 		Color:          d.Color,
 		CoverAssetID:   d.CoverAssetID,
 		CoverVersionID: d.CoverVersionID,
+		Guidelines:     d.Guidelines,
 		AssetCount:     d.AssetCount,
 		CreatedAt:      d.CreatedAt,
 		UpdatedAt:      d.UpdatedAt,
@@ -120,7 +122,7 @@ func (s *Server) handleGetProject(c fiber.Ctx) error {
 // handleUpdateProject updates a project's metadata.
 //
 // @Summary Update a project
-// @Description Updates the project's name, description, color, or cover asset. All fields are optional — only the fields present in the request body are updated; omitted fields retain their current values.
+// @Description Updates the project's name, description, guidelines (max 1000 characters, prepended to AI image-edit prompts), color, or cover asset. All fields are optional — only the fields present in the request body are updated; omitted fields retain their current values.
 // @Tags Projects
 // @Accept json
 // @Produce json
@@ -146,6 +148,7 @@ func (s *Server) handleUpdateProject(c fiber.Ctx) error {
 		Description:  body.Description,
 		Color:        body.Color,
 		CoverAssetID: body.CoverAssetID,
+		Guidelines:   body.Guidelines,
 	})
 	if err != nil {
 		return ErrorStatusResponse(c, err)

@@ -89,7 +89,11 @@ func (s *JobServer) jobCreateVariantDraft(ctx context.Context, job dbgen.Job) er
 		return nil
 	}
 
-	trf, buildErr := s.draftTransformer(ctx, p.WorkspaceID, p.Type, p.Params)
+	draftParams := p.Params
+	if p.Type == queue.JobTypeImageWithPrompt {
+		draftParams = s.withProjectContext(ctx, p.WorkspaceID, p.AssetID, p.Params)
+	}
+	trf, buildErr := s.draftTransformer(ctx, p.WorkspaceID, p.Type, draftParams)
 	if buildErr != nil {
 		publishErr(buildErr.Error())
 		return nil
