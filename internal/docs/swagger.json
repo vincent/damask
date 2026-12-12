@@ -8662,9 +8662,6 @@
                 "description": {
                     "type": "string"
                 },
-                "guidelines": {
-                    "type": "string"
-                },
                 "id": {
                     "type": "string"
                 },
@@ -9775,6 +9772,9 @@
                     "type": "string"
                 },
                 "description": {
+                    "type": "string"
+                },
+                "guidelines": {
                     "type": "string"
                 },
                 "id": {

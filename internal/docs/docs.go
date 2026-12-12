@@ -8673,9 +8673,6 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
-                "guidelines": {
-                    "type": "string"
-                },
                 "id": {
                     "type": "string"
                 },
@@ -9786,6 +9783,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "description": {
+                    "type": "string"
+                },
+                "guidelines": {
                     "type": "string"
                 },
                 "id": {

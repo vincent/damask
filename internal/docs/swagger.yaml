@@ -407,8 +407,6 @@ definitions:
         type: string
       description:
         type: string
-      guidelines:
-        type: string
       id:
         type: string
       name:
@@ -1177,6 +1175,8 @@ definitions:
       created_at:
         type: string
       description:
+        type: string
+      guidelines:
         type: string
       id:
         type: string
@@ -5452,9 +5452,10 @@ paths:
     put:
       consumes:
       - application/json
-      description: Updates the project's name, description, guidelines (max 1000 characters, prepended to AI image-edit prompts), color, or cover asset.
-        All fields are optional — only the fields present in the request body are
-        updated; omitted fields retain their current values.
+      description: Updates the project's name, description, guidelines (max 1000 characters,
+        prepended to AI image-edit prompts), color, or cover asset. All fields are
+        optional — only the fields present in the request body are updated; omitted
+        fields retain their current values.
       parameters:
       - description: Project ID
         in: path
