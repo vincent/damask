@@ -405,6 +405,7 @@ func projectToDbgen(p repository.Project) dbgen.Project {
 		Color:          p.Color,
 		CoverAssetID:   p.CoverAssetID,
 		CoverVersionID: p.CoverVersionID,
+		Guidelines:     p.Guidelines,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
 	}

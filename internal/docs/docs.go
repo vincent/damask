@@ -4693,7 +4693,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates the project's name, description, color, or cover asset. All fields are optional — only the fields present in the request body are updated; omitted fields retain their current values.",
+                "description": "Updates the project's name, description, guidelines (max 1000 characters, prepended to AI image-edit prompts), color, or cover asset. All fields are optional — only the fields present in the request body are updated; omitted fields retain their current values.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9785,6 +9785,9 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "guidelines": {
+                    "type": "string"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -10360,6 +10363,7 @@ const docTemplate = `{
                 "color",
                 "cover_asset_id",
                 "description",
+                "guidelines",
                 "name"
             ],
             "properties": {
@@ -10370,6 +10374,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "description": {
+                    "type": "string"
+                },
+                "guidelines": {
                     "type": "string"
                 },
                 "name": {

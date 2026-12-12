@@ -299,6 +299,7 @@ type Project struct {
 	CoverVersionID *string   `json:"cover_version_id"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	Guidelines     *string   `json:"guidelines"`
 }
 
 type ProjectEvent struct {

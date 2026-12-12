@@ -1273,5 +1273,16 @@
   "embed_revoke_success": "Public link revoked",
   "embed_revoke_failed": "Could not revoke public link",
   "embed_create_failed": "Could not create public link",
-  "embed_copy_failed": "Could not copy link"
+  "embed_copy_failed": "Could not copy link",
+  "project_tab_details": "Details",
+  "project_tab_guidelines": "Guidelines",
+  "project_guidelines_intro": "Describe the project and the rules its assets should follow. This text is added in front of the prompt on AI image edits.",
+  "project_guidelines_description_label": "Project description",
+  "project_guidelines_description_placeholder": "What is this project about?",
+  "project_guidelines_label": "Guidelines",
+  "project_guidelines_placeholder": "e.g. Flat illustration style, brand palette only (#0F172A, #38BDF8), no text in images, keep the subject centered.",
+  "project_guidelines_saved": "Guidelines saved",
+  "project_guidelines_save_failed": "Could not save guidelines",
+  "image_with_prompt_use_guidelines": "Apply guidelines from {name}",
+  "image_with_prompt_use_guidelines_hint": "Adds the project description and guidelines before your prompt."
 }

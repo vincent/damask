@@ -50,6 +50,7 @@ func (r *projectRepo) List(ctx context.Context, workspaceID string) ([]repositor
 				Color:          row.Color,
 				CoverAssetID:   row.CoverAssetID,
 				CoverVersionID: row.CoverVersionID,
+				Guidelines:     row.Guidelines,
 				CreatedAt:      row.CreatedAt,
 				UpdatedAt:      row.UpdatedAt,
 			},
@@ -82,6 +83,7 @@ func (r *projectRepo) Update(ctx context.Context, p repository.Project) (reposit
 		Description:  p.Description,
 		Color:        p.Color,
 		CoverAssetID: p.CoverAssetID,
+		Guidelines:   p.Guidelines,
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -115,6 +117,7 @@ func toProject(p dbgen.Project) repository.Project {
 		Color:          p.Color,
 		CoverAssetID:   p.CoverAssetID,
 		CoverVersionID: p.CoverVersionID,
+		Guidelines:     p.Guidelines,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
 	}

@@ -9,6 +9,7 @@
   import AIModelSelect from './AIModelSelect.svelte'
   import VariantDraftSession from './VariantDraftSession.svelte'
   import type { AIProvider, ProviderId } from '$lib/api/ai_providers'
+  import { projectsStore } from '$lib/stores/projects.svelte'
 
   interface Props {
     asset: Asset
@@ -36,6 +37,17 @@
   let provider = $state<ProviderId>(
     untrack(() => (initialParams?.provider as ProviderId) ?? 'imagerouter')
   )
+  let useGuidelines = $state(
+    untrack(() => (initialParams?.use_project_guidelines as boolean) ?? true)
+  )
+  const assetProject = $derived(
+    asset.project_id
+      ? projectsStore.projects.find((p) => p.id === asset.project_id)
+      : undefined
+  )
+  const hasProjectContext = $derived(
+    !!(assetProject?.guidelines?.trim() || assetProject?.description?.trim())
+  )
   let modelsMulti = $state<string[]>([])
   let defaultModelId = $state('')
   let configured = $state(true)
@@ -59,6 +71,7 @@
           prompt: prompt.trim(),
           provider: provider,
           model: target,
+          use_project_guidelines: useGuidelines,
         })
         if (onDraftStarted) {
           onDraftStarted(res.draft_key)
@@ -122,6 +135,27 @@
       allowMulti={true}
       onloaded={handleModelsLoaded}
     />
+
+    {#if hasProjectContext}
+      <label
+        class="flex items-start gap-2 text-sm text-[var(--text-secondary)]"
+      >
+        <input
+          type="checkbox"
+          bind:checked={useGuidelines}
+          disabled={submitting}
+          class="mt-0.5"
+        />
+        <span>
+          {m.image_with_prompt_use_guidelines({
+            name: assetProject?.name ?? '',
+          })}
+          <span class="form-note block">
+            {m.image_with_prompt_use_guidelines_hint()}
+          </span>
+        </span>
+      </label>
+    {/if}
 
     <p class="form-note">{m.image_with_prompt_output_note()}</p>
 

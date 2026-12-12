@@ -23,6 +23,7 @@ export const projectApi = {
     data: {
       name?: string
       description?: string
+      guidelines?: string
       color?: string
       cover_asset_id?: string
     }

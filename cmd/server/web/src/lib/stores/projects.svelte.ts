@@ -50,6 +50,8 @@ export const projectsStore = {
     id: string,
     data: {
       name?: string
+      description?: string
+      guidelines?: string
       cover_asset_id?: string
     }
   ) {
