@@ -103,7 +103,7 @@
 - **Mail server:** Bundled SMTP server (port 2525) forward emails directly into asset ingress
 - **Real-time:** SSE event stream for live thumbnail updates
 
-> **Single-node only.** Damask currently uses SQLite and an in-process job queue: running multiple instances behind a load balancer is not supported and will cause data corruption.
+> **Single-node only.** Designed to run as one reliable instance on a modest VPS or local machine; multi-node is on the roadmap.
 
 ## Getting Started with Docker (recommended)
 
