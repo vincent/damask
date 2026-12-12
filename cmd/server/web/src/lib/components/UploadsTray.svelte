@@ -28,11 +28,16 @@
 </script>
 
 {#if uploadsStore.items.length > 0}
-  <div class="fixed right-1 bottom-4 z-50 transform">
+  <div
+    role="region"
+    class="fixed right-1 bottom-4 z-50 transform"
+    onmouseenter={() => uploadsStore.setHovered(true)}
+    onmouseleave={() => uploadsStore.setHovered(false)}
+  >
     <div class="w-[300px] rounded-lg bg-white p-4 shadow-lg dark:bg-gray-800">
       <h3 class="text-md mb-2 font-semibold text-gray-400">{m.uploads()}</h3>
       <ul
-        class="max-h-60 divide-y divide-gray-200 overflow-y-auto dark:divide-gray-700"
+        class="max-h-[min(24rem,70vh)] divide-y divide-gray-200 overflow-y-auto dark:divide-gray-700"
       >
         {#each uploadsStore.items as item (item.id)}
           <li class="py-2">

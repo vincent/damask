@@ -11,7 +11,7 @@
   const LIGHT = {
     color1: '#8899bb',
     color2: '#7b8eb8',
-    color3: '#dde4f0',
+    color3: '#fff',
     color4: '#c8d4e8',
   }
 

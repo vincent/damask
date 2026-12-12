@@ -28,13 +28,13 @@
 
 <div
   role="status"
-  class="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm dark:border-amber-800 dark:bg-amber-900/20"
+  class="flex flex-col items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-800/60 dark:bg-amber-900/20"
 >
   <DuplicateBadge
     isDeletedVersion={duplicate.is_deleted_version}
     storageAvailable={duplicate.storage_available}
   />
-  <span class="flex-1 text-amber-800 dark:text-amber-300">
+  <p class="leading-snug break-words text-amber-900 dark:text-amber-100">
     {duplicate.is_deleted_version
       ? m.duplicate_banner_matches_deleted({
           filename: duplicate.original_filename,
@@ -42,29 +42,32 @@
       : m.duplicate_banner_matches_existing({
           filename: duplicate.original_filename,
         })}
-  </span>
+  </p>
 
   {#if duplicate.storage_available}
     <a
       href="/library/assets/{duplicate.asset_id}"
-      class="font-medium text-amber-800 underline hover:no-underline dark:text-amber-300"
+      class="rounded-sm font-medium text-amber-900 underline underline-offset-2 hover:no-underline focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:outline-none dark:text-amber-100"
     >
       {m.duplicate_banner_view_existing()}
     </a>
   {/if}
 
-  <Button variant="secondary" size="sm" onclick={onKeepBoth}>
-    {m.duplicate_banner_keep_both()}
-  </Button>
-  <Button
-    variant="danger"
-    size="sm"
-    disabled={deleting}
-    loading={deleting}
-    onclick={() => (showConfirm = true)}
-  >
-    {m.duplicate_banner_delete_copy()}
-  </Button>
+  <div class="mt-0.5 flex flex-wrap items-center gap-2">
+    <Button variant="secondary" size="sm" onclick={onKeepBoth}>
+      {m.duplicate_banner_keep_both()}
+    </Button>
+    <Button
+      variant="ghost"
+      size="sm"
+      class="text-red-700! hover:bg-red-100! dark:text-red-300! dark:hover:bg-red-900/30!"
+      disabled={deleting}
+      loading={deleting}
+      onclick={() => (showConfirm = true)}
+    >
+      {m.duplicate_banner_delete_copy()}
+    </Button>
+  </div>
 </div>
 
 {#if showConfirm}

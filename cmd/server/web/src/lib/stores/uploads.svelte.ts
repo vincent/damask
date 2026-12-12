@@ -11,6 +11,16 @@ export interface UploadItem {
 }
 
 let timer: number | null = null
+let hovered = false
+
+function scheduleClear() {
+  if (timer) clearTimeout(timer)
+  timer = null
+  if (hovered || items.length === 0) return
+  if (items.every((i) => i.status === 'done')) {
+    timer = +setTimeout(() => uploadsStore.clear(), 10_000)
+  }
+}
 let items = $state<UploadItem[]>([])
 // IDs of assets completed in this session — used for the required-fields nudge
 let recentlyUploadedIds = $state(new SvelteSet<string>())
@@ -38,9 +48,13 @@ export const uploadsStore = {
         patch.asset.id,
       ])
     }
-    if (items.every((i) => i.status === 'done')) {
-      timer = +setTimeout(() => uploadsStore.clear(), 10_000)
-    }
+    scheduleClear()
+  },
+
+  // Pause auto-dismiss while the pointer is over the tray
+  setHovered(value: boolean) {
+    hovered = value
+    scheduleClear()
   },
 
   remove(id: string) {
