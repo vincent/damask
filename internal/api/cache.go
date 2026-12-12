@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -33,6 +35,9 @@ func setCacheHeaders(c fiber.Ctx, etag string, lastMod time.Time, immutable bool
 			c.Status(fiber.StatusNotModified)
 			return true
 		}
+		// Per RFC 7232 §3.3, If-Modified-Since is ignored when If-None-Match is
+		// present, so a mismatched ETag must not fall through to a date-based 304.
+		return false
 	}
 
 	// Fallback: date-based conditional check.
@@ -59,4 +64,16 @@ func parseVersionTime(ctx context.Context, s string) time.Time {
 	}
 	slog.WarnContext(ctx, "parseVersionTime: unrecognized format", "value", s)
 	return time.Time{}
+}
+
+// contentETag derives a stable ETag from the parts identifying a stored
+// object's content (e.g. storage key and size). It changes whenever the file is
+// replaced, even when the owning record's ID is reused.
+func contentETag(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write([]byte(p))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32]
 }

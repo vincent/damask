@@ -765,7 +765,14 @@ func (s *Server) handleGetVariantFile(c fiber.Ctx) error {
 		return ErrorStatusResponse(c, err)
 	}
 
-	if setCacheHeaders(c, variant.ID, variant.CreatedAt, true) {
+	// ETag derives from the stored file, not the variant ID: re-runs rewrite the
+	// file under the same ID. Not immutable, so browsers revalidate.
+	var fileSize int64
+	if variant.Size != nil {
+		fileSize = *variant.Size
+	}
+	etag := contentETag(variant.ID, variant.StorageKey, strconv.FormatInt(fileSize, 10))
+	if setCacheHeaders(c, etag, variant.CreatedAt, false) {
 		return nil
 	}
 
@@ -942,6 +949,10 @@ func (s *Server) handleGetVariantThumb(c fiber.Ctx) error {
 
 	if variant.ThumbnailKey == nil {
 		return c.Status(fiber.StatusAccepted).JSON(fiber.Map{apiStatusKey: "processing"})
+	}
+
+	if setCacheHeaders(c, contentETag(variant.ID, *variant.ThumbnailKey), variant.CreatedAt, false) {
+		return nil
 	}
 
 	_, getSpan := apptelemetry.StartSpan(c.Context(), "api.variants.thumbnail_storage_get",

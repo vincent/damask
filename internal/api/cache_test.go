@@ -181,9 +181,8 @@ func TestCaching_VariantFile_HeadersPresent(t *testing.T) {
 
 	etag, lastMod := assertCacheHeaders(t, resp, "variant file")
 
-	cc := resp.Header.Get("Cache-Control")
-	if !strings.Contains(cc, "immutable") {
-		t.Errorf("variant file: Cache-Control must contain 'immutable', got %q", cc)
+	if cc := resp.Header.Get("Cache-Control"); strings.Contains(cc, "immutable") {
+		t.Errorf("variant file: Cache-Control must not be immutable (content can be replaced), got %q", cc)
 	}
 
 	// 304 on ETag
@@ -474,3 +473,51 @@ func TestCaching_ShareAssetThumb_HeadersPresent(t *testing.T) {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// A variant whose file is replaced under the same ID (e.g. re-run) must get a
+// new ETag, and a stale If-None-Match must not be answered with 304 — even when
+// If-Modified-Since would otherwise match.
+func TestCaching_VariantFile_ETagChangesWhenFileReplaced(t *testing.T) {
+	env, owner := th.SetupWithOwner(t)
+	asset := th.UploadAsset(t, env, owner.Cookie)
+	variantID := insertVariantFile(t, env, asset.ID, owner.WorkspaceID)
+	url := "/api/v1/assets/" + asset.ID + "/variants/" + variantID + "/file"
+
+	resp, err := env.App.Test(th.AuthRequest(http.MethodGet, url, nil, owner.Cookie), fiber.TestConfig{Timeout: 5000})
+	if err != nil {
+		t.Fatalf("first request: %v", err)
+	}
+	oldETag, lastMod := assertCacheHeaders(t, resp, "variant file")
+
+	var key string
+	if err := env.Database.QueryRow(`SELECT storage_key FROM variants WHERE id = ?`, variantID).Scan(&key); err != nil {
+		t.Fatalf("lookup key: %v", err)
+	}
+	rc, err := env.Storage.Get(t.Context(), key)
+	if err != nil {
+		t.Fatalf("read variant: %v", err)
+	}
+	newKey := key + ".rerun.jpg"
+	if err := env.Storage.Put(t.Context(), newKey, rc); err != nil {
+		rc.Close() //nolint:errcheck
+		t.Fatalf("put new file: %v", err)
+	}
+	rc.Close() //nolint:errcheck
+	if _, err := env.Database.Exec(`UPDATE variants SET storage_key = ?, size = 2048 WHERE id = ?`, newKey, variantID); err != nil {
+		t.Fatalf("update variant: %v", err)
+	}
+
+	req := th.AuthRequest(http.MethodGet, url, nil, owner.Cookie)
+	req.Header.Set("If-None-Match", oldETag)
+	req.Header.Set("If-Modified-Since", lastMod)
+	resp, err = env.App.Test(req, fiber.TestConfig{Timeout: 5000})
+	if err != nil {
+		t.Fatalf("second request: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 after file replaced, got %d", resp.StatusCode)
+	}
+	if newETag := resp.Header.Get("ETag"); newETag == oldETag {
+		t.Errorf("ETag must change when the variant file is replaced, still %q", newETag)
+	}
+}
