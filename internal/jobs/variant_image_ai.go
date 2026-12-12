@@ -91,7 +91,10 @@ func (s *JobServer) withProjectContext(
 	if err != nil || asset.ProjectID == nil {
 		return marshal()
 	}
-	project, err := s.queries.GetProjectByID(ctx, dbgen.GetProjectByIDParams{ID: *asset.ProjectID, WorkspaceID: workspaceID})
+	project, err := s.queries.GetProjectByID(ctx, dbgen.GetProjectByIDParams{
+		ID:          *asset.ProjectID,
+		WorkspaceID: workspaceID,
+	})
 	if err != nil {
 		slog.WarnContext(ctx, "project context lookup failed", "asset_id", assetID, "error", err)
 		return marshal()

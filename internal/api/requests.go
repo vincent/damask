@@ -326,7 +326,8 @@ func (r *UpdateProjectRequest) Valid(_ context.Context) map[string]string {
 			r.Name = &trimmed
 		}
 	}
-	if r.Guidelines != nil && utf8.RuneCountInString(strings.TrimSpace(*r.Guidelines)) > service.MaxProjectGuidelinesLen {
+	if r.Guidelines != nil &&
+		utf8.RuneCountInString(strings.TrimSpace(*r.Guidelines)) > service.MaxProjectGuidelinesLen {
 		p["guidelines"] = fmt.Sprintf("must be at most %d characters", service.MaxProjectGuidelinesLen)
 	}
 	return p

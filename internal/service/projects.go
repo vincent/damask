@@ -69,7 +69,11 @@ func (p *UpdateProjectParams) Validate() error {
 	if p.Guidelines != nil {
 		*p.Guidelines = strings.TrimSpace(*p.Guidelines)
 		if utf8.RuneCountInString(*p.Guidelines) > MaxProjectGuidelinesLen {
-			return fmt.Errorf("guidelines too long (max %d characters): %w", MaxProjectGuidelinesLen, apperr.ErrInvalidInput)
+			return fmt.Errorf(
+				"guidelines too long (max %d characters): %w",
+				MaxProjectGuidelinesLen,
+				apperr.ErrInvalidInput,
+			)
 		}
 	}
 	return nil
