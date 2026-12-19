@@ -878,6 +878,7 @@
   "hp_diag_pill_bg_remove": "bg remove",
   "errors_system_tag_protected": "This operation is not allowed on system tags",
   "errors_no_watermark_asset": "No asset tagged _watermark found in this workspace",
+  "errors_invalid_resolution": "Unknown video resolution. Choose one of the available presets.",
   "upload_files": "Upload files",
   "bulk_action_edit_fields": "Edit fields",
   "bulk_metadata_modal_title": "Edit {count} assets",

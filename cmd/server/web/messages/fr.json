@@ -231,6 +231,7 @@
   "enter_password": "Veuillez saisir le mot de passe.",
   "error": "erreur",
   "errors_no_watermark_asset": "Aucun fichier portant le tag _watermark n'a été trouvé dans cet espace de travail",
+  "errors_invalid_resolution": "Résolution vidéo inconnue. Choisissez l'un des préréglages disponibles.",
   "errors_system_tag_protected": "Cette opération n'est pas autorisée sur les tags système",
   "example_client_name": "ex. Nom du client",
   "example_client_uploads": "ex. Envois client",
