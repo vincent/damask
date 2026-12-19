@@ -237,6 +237,9 @@ type variantParamPreparer func(
 var variantParamPreparers = map[string]variantParamPreparer{
 	queue.JobTypeImageWatermark: (*variantService).prepareImageWatermarkParams,
 	queue.JobTypeVideoWatermark: (*variantService).prepareVideoWatermarkParams,
+	queue.JobTypeVideoTranscode: func(_ *variantService, _ context.Context, _ PrepareCreateVariantParams, raw json.RawMessage) (json.RawMessage, error) {
+		return prepareVideoTranscodeParams(raw)
+	},
 	queue.JobTypeImageBgRemove: func(_ *variantService, _ context.Context, p PrepareCreateVariantParams, raw json.RawMessage) (json.RawMessage, error) {
 		return prepareImageRouterBgRemoveParams(raw, p.DefaultBgRemoveModel)
 	},
@@ -303,6 +306,19 @@ func (s *variantService) prepareImageWatermarkParams(
 	return marshalRaw(params), nil
 }
 
+// prepareVideoTranscodeParams rejects unknown resolution presets instead of
+// silently leaving the video unscaled.
+func prepareVideoTranscodeParams(raw json.RawMessage) (json.RawMessage, error) {
+	var params transform.TranscodeParams
+	if err := json.Unmarshal(raw, &params); err != nil {
+		return nil, invalidVariantInputError("invalid transcode params")
+	}
+	if !transform.ValidVideoResolution(params.Resolution) {
+		return nil, invalidVariantInputError("invalid_resolution")
+	}
+	return marshalRaw(params), nil
+}
+
 func (s *variantService) prepareVideoWatermarkParams(
 	ctx context.Context,
 	p PrepareCreateVariantParams,
@@ -311,6 +327,9 @@ func (s *variantService) prepareVideoWatermarkParams(
 	var params transform.VideoWatermarkParams
 	if err := json.Unmarshal(raw, &params); err != nil {
 		return nil, invalidVariantInputError("invalid watermark params")
+	}
+	if !transform.ValidVideoResolution(params.Resolution) {
+		return nil, invalidVariantInputError("invalid_resolution")
 	}
 	params.WatermarkAssetID = ""
 	params.Normalize()

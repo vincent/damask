@@ -231,6 +231,7 @@
   "enter_password": "Por favor, introduce la contraseña.",
   "error": "error",
   "errors_no_watermark_asset": "No se encontró ningún archivo etiquetado como _watermark en este espacio de trabajo",
+  "errors_invalid_resolution": "Resolución de vídeo desconocida. Elige uno de los ajustes preestablecidos disponibles.",
   "errors_system_tag_protected": "Esta operación no está permitida en etiquetas del sistema",
   "example_client_name": "ej. Nombre del cliente",
   "example_client_uploads": "ej. Bandeja de entrada de clientes",

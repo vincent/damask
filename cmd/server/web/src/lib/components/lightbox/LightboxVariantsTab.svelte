@@ -243,7 +243,12 @@
       onNavigate('variants')
     } catch (e: unknown) {
       pendingVariantAssetId = null
-      createError = e instanceof Error ? e.message : m.variant_create_failed()
+      createError =
+        e instanceof Error
+          ? e.message === 'invalid_resolution'
+            ? m.errors_invalid_resolution()
+            : e.message
+          : m.variant_create_failed()
       toastStore.show(createError, 'error')
     } finally {
       creating = false

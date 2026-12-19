@@ -29,7 +29,7 @@ type VideoThumbnailParams struct {
 // TranscodeParams defines parameters for video transcoding.
 type TranscodeParams struct {
 	Format     string `json:"format"`     // mp4 | webm
-	Resolution string `json:"resolution"` // 1080p | 720p | 480p | "" (unchanged)
+	Resolution string `json:"resolution"` // see resolutionPresets; "" = unchanged
 	StripAudio bool   `json:"strip_audio"`
 }
 
@@ -37,7 +37,7 @@ type VideoWatermarkParams struct {
 	WatermarkAssetID string  `json:"watermark_asset_id"`
 	Opacity          float64 `json:"opacity"`
 	Format           string  `json:"format"`     // mp4 | webm
-	Resolution       string  `json:"resolution"` // 1080p | 720p | 480p | "" (unchanged)
+	Resolution       string  `json:"resolution"` // see resolutionPresets; "" = unchanged
 	StripAudio       bool    `json:"strip_audio"`
 }
 
@@ -400,9 +400,9 @@ func videoWatermarkCodecArgs(format string, stripAudio bool) []string {
 }
 
 func ffmpegOutputFilters(format, resolution string) string {
-	filters := make([]string, 0, 2) //nolint:mnd // max of 2 filters: scale and/or pad.
-	if scale := ffmpegResolutionScale(resolution); scale != "" {
-		filters = append(filters, "scale="+scale)
+	filters := make([]string, 0, 2) //nolint:mnd // resolution chain and/or even-dimension trim.
+	if f := ffmpegResolutionFilters(resolution); f != "" {
+		filters = append(filters, f)
 	}
 
 	switch strings.ToLower(strings.TrimSpace(format)) {
@@ -415,24 +415,46 @@ func ffmpegOutputFilters(format, resolution string) string {
 	return strings.Join(filters, ",")
 }
 
-// ffmpegResolutionScale returns the ffmpeg scale filter value for a named resolution.
-func ffmpegResolutionScale(res string) string {
-	switch res {
-	case "1080p":
-		return "-2:1080"
-	case "720p":
-		return "-2:720"
-	case "480p":
-		return "-2:480"
-	case "tiktok", "instagram", "youtube_shorts":
-		return "1080:1920"
-	case "youtube_standard":
-		return "1920:1080"
-	case "facebook":
-		return "1080:1080"
-	case "linkedin":
-		return "1920:1080"
-	default:
+// resolutionPreset describes a named output resolution. Height-only presets
+// (width 0) keep the source aspect ratio. Fixed-frame presets fit the source
+// inside the target frame and pad the remainder, so video is never stretched.
+type resolutionPreset struct {
+	width, height int
+}
+
+var resolutionPresets = map[string]resolutionPreset{
+	"1080p":            {0, 1080},
+	"720p":             {0, 720},
+	"480p":             {0, 480},
+	"tiktok":           {1080, 1920},
+	"instagram":        {1080, 1920},
+	"youtube_shorts":   {1080, 1920},
+	"youtube_standard": {1920, 1080},
+	"linkedin":         {1920, 1080},
+	"facebook":         {1080, 1080},
+}
+
+// ValidVideoResolution reports whether res is empty (unchanged) or a known preset.
+func ValidVideoResolution(res string) bool {
+	if res == "" {
+		return true
+	}
+	_, ok := resolutionPresets[res]
+	return ok
+}
+
+// ffmpegResolutionFilters returns the ffmpeg filter chain for a named
+// resolution, or "" when res is empty or unknown.
+func ffmpegResolutionFilters(res string) string {
+	p, ok := resolutionPresets[res]
+	if !ok {
 		return ""
 	}
+	if p.width == 0 {
+		return fmt.Sprintf("scale=-2:%d", p.height)
+	}
+	return fmt.Sprintf(
+		"scale=%[1]d:%[2]d:force_original_aspect_ratio=decrease,pad=%[1]d:%[2]d:(ow-iw)/2:(oh-ih)/2",
+		p.width, p.height,
+	)
 }
