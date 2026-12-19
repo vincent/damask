@@ -240,9 +240,10 @@ func validateOutputFormat(variantType string, raw json.RawMessage) error {
 	var p struct {
 		Format *json.RawMessage `json:"format"`
 	}
-	// Malformed JSON is reported by the type-specific preparer, so only a
-	// successfully decoded, present "format" key is checked here.
-	if json.Unmarshal(raw, &p) != nil || p.Format == nil {
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return invalidVariantInputError("invalid params")
+	}
+	if p.Format == nil {
 		return nil
 	}
 	var format string

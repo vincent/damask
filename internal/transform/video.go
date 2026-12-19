@@ -429,6 +429,8 @@ type ResolutionPreset struct {
 }
 
 // videoResolutionPresets lists the presets in display order.
+//
+//nolint:mnd // preset table: the pixel sizes are the data.
 var videoResolutionPresets = []ResolutionPreset{
 	{ID: "1080p", Height: 1080, NominalWidth: 1920},
 	{ID: "720p", Height: 720, NominalWidth: 1280},
