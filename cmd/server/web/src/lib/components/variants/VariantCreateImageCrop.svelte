@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
   import { untrack } from 'svelte'
   import Button from '$lib/components/ui/Button.svelte'
   import { authStore } from '$lib/stores/auth.svelte'
@@ -16,8 +17,8 @@
 
   const kind = 'image_crop'
 
-  let cropFormat = $state<'jpeg' | 'png'>(
-    untrack(() => (initialParams?.format as 'jpeg' | 'png') ?? 'png')
+  let cropFormat = $state<string>(
+    untrack(() => (initialParams?.format as string) ?? 'png')
   )
 
   let img = $state<HTMLImageElement>()
@@ -335,13 +336,13 @@
   <div>
     <label for="crop-format" class="field-label">{m.format()}</label>
     <div id="crop-format" class="flex gap-2">
-      {#each ['jpeg', 'png'] as fmt}
+      {#each variantCapabilities.formatsFor(kind) as fmt (fmt.id)}
         <button
           type="button"
-          class="toggle-btn flex-1 {cropFormat === fmt ? 'active' : ''}"
+          class="toggle-btn flex-1 {cropFormat === fmt.id ? 'active' : ''}"
           onclick={() => {
-            cropFormat = fmt as typeof cropFormat
-          }}>{fmt.toUpperCase()}</button
+            cropFormat = fmt.id
+          }}>{fmt.label}</button
         >
       {/each}
     </div>

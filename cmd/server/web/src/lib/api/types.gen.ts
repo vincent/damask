@@ -1064,7 +1064,7 @@ export interface paths {
         };
       };
     };
-    /** Enqueues a background job to generate a transformed variant of the asset's current version. Supported types and their required params: <ul> <li><strong>image_resize</strong> — <code>{"width": N, "height": N, "fit": "contain|cover|fill"}</code></li> <li><strong>image_convert</strong> — <code>{"format": "jpeg|png|webp|avif"}</code> (WebP output is lossless; quality only affects JPEG)</li> <li><strong>image_crop</strong> — <code>{"x": N, "y": N, "width": N, "height": N}</code></li> <li><strong>image_watermark</strong> — <code>{"opacity": 0.5}</code></li> <li><strong>image_smart_crop</strong> — <code>{"width": N, "height": N}</code> (AI-assisted)</li> <li><strong>image_bg_remove</strong> — <code>{"model": "bria/remove-background"}</code></li> <li><strong>image_with_prompt</strong> — <code>{"prompt": "...", "model": "black-forest-labs/FLUX.1-fill-dev"}</code></li> <li><strong>video_transcode</strong> — <code>{"format": "mp4", "codec": "h264"}</code></li> <li><strong>video_watermark</strong> — <code>{"opacity": 0.5, "format": "mp4"}</code></li> <li><strong>video_capture_image</strong> — <code>{"time_sec": N}</code></li> <li><strong>custom_ffmpeg</strong> — <code>{"command": "ffmpeg -i {input} ... {output}"}</code> (any MIME type; output format auto-detected via ffprobe)</li> </ul> Returns a job ID immediately; poll <code>GET /api/v1/assets/:id/variants</code> to check completion. Returns 409 if a variant rebuild is already in progress. */
+    /** Enqueues a background job to generate a transformed variant of the asset's current version. Supported types and their required params: <ul> <li><strong>image_resize</strong> — <code>{"width": N, "height": N, "fit": "contain|cover|fill"}</code></li> <li><strong>image_convert</strong> — <code>{"format": "jpeg|png|webp|tiff"}</code> (WebP output is lossless; quality only affects JPEG)</li> <li><strong>image_crop</strong> — <code>{"x": N, "y": N, "width": N, "height": N}</code></li> <li><strong>image_watermark</strong> — <code>{"opacity": 0.5}</code></li> <li><strong>image_smart_crop</strong> — <code>{"width": N, "height": N}</code> (AI-assisted)</li> <li><strong>image_bg_remove</strong> — <code>{"model": "bria/remove-background"}</code></li> <li><strong>image_with_prompt</strong> — <code>{"prompt": "...", "model": "black-forest-labs/FLUX.1-fill-dev"}</code></li> <li><strong>video_transcode</strong> — <code>{"format": "mp4|webm", "resolution": "720p"}</code></li> <li><strong>video_watermark</strong> — <code>{"opacity": 0.5, "format": "mp4"}</code></li> <li><strong>video_capture_image</strong> — <code>{"time_sec": N}</code></li> <li><strong>custom_ffmpeg</strong> — <code>{"command": "ffmpeg -i {input} ... {output}"}</code> (any MIME type; output format auto-detected via ffprobe)</li> </ul> Allowed <code>format</code> values per type are listed by <code>GET /api/v1/variants/capabilities</code>; other values return 422 <code>invalid_format</code>. Returns a job ID immediately; poll <code>GET /api/v1/assets/:id/variants</code> to check completion. Returns 409 if a variant rebuild is already in progress. */
     readonly post: {
       readonly parameters: {
         readonly path: {
@@ -2915,6 +2915,21 @@ export interface paths {
         /** type query param is required */
         readonly 400: {
           readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/variants/capabilities": {
+    /** Returns the output format registry, the formats each variant type accepts, and the named video resolution presets. This is the single source of truth the UI renders its format and resolution pickers from. */
+    readonly get: {
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: definitions["api.VariantCapabilitiesResponse"];
         };
         /** Not authenticated */
         readonly 401: {
@@ -4779,6 +4794,14 @@ export interface definitions {
     readonly error: string;
     readonly fields: { readonly [key: string]: string };
   };
+  readonly "api.VariantCapabilitiesResponse": {
+    /** @description Formats lists every output format the server can encode, in display order. */
+    readonly formats: readonly definitions["transform.OutputFormat"][];
+    /** @description VariantFormats maps each variant type with a "format" param to its allowed format IDs. */
+    readonly variant_formats: { readonly [key: string]: readonly string[] };
+    /** @description VideoResolutions lists the named video resolution presets, in display order. */
+    readonly video_resolutions: readonly definitions["transform.ResolutionPreset"][];
+  };
   readonly "api.VariantParamHistoryResponse": {
     readonly entries: readonly definitions["api.ParamHistoryEntryResponse"][];
   };
@@ -5009,6 +5032,21 @@ export interface definitions {
     readonly name: string;
     readonly scope: string;
     readonly workflow_url: string;
+  };
+  readonly "transform.OutputFormat": {
+    readonly ext: string;
+    readonly id: string;
+    readonly kind: string;
+    readonly label: string;
+    readonly lossless: boolean;
+    readonly mime: string;
+    readonly supports_quality: boolean;
+  };
+  readonly "transform.ResolutionPreset": {
+    readonly height: number;
+    readonly id: string;
+    readonly nominal_width: number;
+    readonly width: number;
   };
 }
 

@@ -345,6 +345,34 @@ func (s *Server) handleResolveWatermarkAsset(c fiber.Ctx) error {
 	return c.JSON(systemTagAssetToWatermarkResponse(wm, scope))
 }
 
+// VariantCapabilitiesResponse is the response for GET /api/v1/variants/capabilities.
+type VariantCapabilitiesResponse struct {
+	// Formats lists every output format the server can encode, in display order.
+	Formats []transform.OutputFormat `json:"formats"`
+	// VariantFormats maps each variant type with a "format" param to its allowed format IDs.
+	VariantFormats map[string][]string `json:"variant_formats"`
+	// VideoResolutions lists the named video resolution presets, in display order.
+	VideoResolutions []transform.ResolutionPreset `json:"video_resolutions"`
+}
+
+// handleVariantCapabilities handles GET /api/v1/variants/capabilities.
+//
+// @Summary List variant output capabilities
+// @Description Returns the output format registry, the formats each variant type accepts, and the named video resolution presets. This is the single source of truth the UI renders its format and resolution pickers from.
+// @Tags Variants
+// @Produce json
+// @Security BearerAuth
+// @Success 200 {object} VariantCapabilitiesResponse
+// @Failure 401 {object} ErrorResponse "Not authenticated"
+// @Router /api/v1/variants/capabilities [get].
+func (s *Server) handleVariantCapabilities(c fiber.Ctx) error {
+	return c.JSON(VariantCapabilitiesResponse{
+		Formats:          transform.OutputFormats(),
+		VariantFormats:   transform.VariantFormatIDs(),
+		VideoResolutions: transform.VideoResolutionPresets(),
+	})
+}
+
 // ValidateCommandResponse is the response for GET /api/v1/variants/validate-command.
 type ValidateCommandResponse struct {
 	Valid  bool   `json:"valid"`
@@ -446,7 +474,7 @@ func (s *Server) handleGetVariantParamHistory(c fiber.Ctx) error {
 // handleCreateVariant enqueues a transform job to produce a new variant.
 //
 // @Summary Create a variant
-// @Description Enqueues a background job to generate a transformed variant of the asset's current version. Supported types and their required params: <ul> <li><strong>image_resize</strong> — <code>{"width": N, "height": N, "fit": "contain|cover|fill"}</code></li> <li><strong>image_convert</strong> — <code>{"format": "jpeg|png|webp|avif"}</code> (WebP output is lossless; quality only affects JPEG)</li> <li><strong>image_crop</strong> — <code>{"x": N, "y": N, "width": N, "height": N}</code></li> <li><strong>image_watermark</strong> — <code>{"opacity": 0.5}</code></li> <li><strong>image_smart_crop</strong> — <code>{"width": N, "height": N}</code> (AI-assisted)</li> <li><strong>image_bg_remove</strong> — <code>{"model": "bria/remove-background"}</code></li> <li><strong>image_with_prompt</strong> — <code>{"prompt": "...", "model": "black-forest-labs/FLUX.1-fill-dev"}</code></li> <li><strong>video_transcode</strong> — <code>{"format": "mp4", "codec": "h264"}</code></li> <li><strong>video_watermark</strong> — <code>{"opacity": 0.5, "format": "mp4"}</code></li> <li><strong>video_capture_image</strong> — <code>{"time_sec": N}</code></li> <li><strong>custom_ffmpeg</strong> — <code>{"command": "ffmpeg -i {input} ... {output}"}</code> (any MIME type; output format auto-detected via ffprobe)</li> </ul> Returns a job ID immediately; poll <code>GET /api/v1/assets/:id/variants</code> to check completion. Returns 409 if a variant rebuild is already in progress.
+// @Description Enqueues a background job to generate a transformed variant of the asset's current version. Supported types and their required params: <ul> <li><strong>image_resize</strong> — <code>{"width": N, "height": N, "fit": "contain|cover|fill"}</code></li> <li><strong>image_convert</strong> — <code>{"format": "jpeg|png|webp|tiff"}</code> (WebP output is lossless; quality only affects JPEG)</li> <li><strong>image_crop</strong> — <code>{"x": N, "y": N, "width": N, "height": N}</code></li> <li><strong>image_watermark</strong> — <code>{"opacity": 0.5}</code></li> <li><strong>image_smart_crop</strong> — <code>{"width": N, "height": N}</code> (AI-assisted)</li> <li><strong>image_bg_remove</strong> — <code>{"model": "bria/remove-background"}</code></li> <li><strong>image_with_prompt</strong> — <code>{"prompt": "...", "model": "black-forest-labs/FLUX.1-fill-dev"}</code></li> <li><strong>video_transcode</strong> — <code>{"format": "mp4|webm", "resolution": "720p"}</code></li> <li><strong>video_watermark</strong> — <code>{"opacity": 0.5, "format": "mp4"}</code></li> <li><strong>video_capture_image</strong> — <code>{"time_sec": N}</code></li> <li><strong>custom_ffmpeg</strong> — <code>{"command": "ffmpeg -i {input} ... {output}"}</code> (any MIME type; output format auto-detected via ffprobe)</li> </ul> Allowed <code>format</code> values per type are listed by <code>GET /api/v1/variants/capabilities</code>; other values return 422 <code>invalid_format</code>. Returns a job ID immediately; poll <code>GET /api/v1/assets/:id/variants</code> to check completion. Returns 409 if a variant rebuild is already in progress.
 // @Tags Variants
 // @Accept json
 // @Produce json

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
   import { untrack } from 'svelte'
   import { authStore } from '$lib/stores/auth.svelte'
   import Button from '$lib/components/ui/Button.svelte'
@@ -21,10 +22,8 @@
 
   const kind = 'image_convert'
 
-  let convertFormat = $state<'jpeg' | 'png' | 'tiff' | 'webp'>(
-    untrack(
-      () => (initialParams?.format as 'jpeg' | 'png' | 'tiff' | 'webp') ?? 'png'
-    )
+  let convertFormat = $state<string>(
+    untrack(() => (initialParams?.format as string) ?? 'png')
   )
   let convertQuality = $state(
     untrack(() => (initialParams?.quality as number) ?? 90)
@@ -37,13 +36,13 @@
       >{m.output_format()}</label
     >
     <div class="flex gap-2">
-      {#each ['jpeg', 'png', 'webp', 'tiff'] as fmt}
+      {#each variantCapabilities.formatsFor(kind) as fmt (fmt.id)}
         <button
           type="button"
-          class="toggle-btn flex-1 {convertFormat === fmt ? 'active' : ''}"
+          class="toggle-btn flex-1 {convertFormat === fmt.id ? 'active' : ''}"
           onclick={() => {
-            convertFormat = fmt as typeof convertFormat
-          }}>{fmt.toUpperCase()}</button
+            convertFormat = fmt.id
+          }}>{fmt.label}</button
         >
       {/each}
     </div>

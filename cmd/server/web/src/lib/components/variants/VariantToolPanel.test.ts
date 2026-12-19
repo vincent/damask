@@ -19,6 +19,18 @@ vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
 }))
 
+vi.mock('$lib/api', async (importOriginal) => {
+  const { capabilitiesFixture } =
+    await import('../../../test/variantCapabilitiesFixture')
+  return {
+    ...(await importOriginal<typeof import('$lib/api')>()),
+    variantApi: {
+      capabilities: vi.fn().mockResolvedValue(capabilitiesFixture),
+      previewUrl: () => '',
+    },
+  }
+})
+
 const asset: Asset = {
   id: 'asset-1',
   workspace_id: 'workspace-1',
@@ -90,9 +102,9 @@ describe('VariantToolPanel', () => {
     ).toBeInTheDocument()
   })
 
-  it('renders the VariantsTool component', () => {
+  it('renders the VariantsTool component', async () => {
     renderPanel({ tool: 'image_resize' })
-    expect(screen.getByLabelText('Width (px)')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Width (px)')).toBeInTheDocument()
   })
 
   it('close button click fires onClose', async () => {

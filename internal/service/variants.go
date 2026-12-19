@@ -202,6 +202,10 @@ func (s *variantService) PrepareCreate(
 		return PreparedCreateVariant{}, invalidVariantInputError("imagerouter_not_configured")
 	}
 
+	if err := validateOutputFormat(p.Type, params); err != nil {
+		return PreparedCreateVariant{}, err
+	}
+
 	meta := func(typ string, prm json.RawMessage) PreparedCreateVariant {
 		return PreparedCreateVariant{Type: typ, Params: prm, Title: p.Title, IsShared: p.IsShared}
 	}
@@ -220,6 +224,37 @@ func (s *variantService) PrepareCreate(
 	}
 
 	return meta(p.Type, normalized), nil
+}
+
+// normalizeAudioSourceFormat is the audio_normalize sentinel meaning "keep
+// the source asset's audio format".
+const normalizeAudioSourceFormat = "source"
+
+// validateOutputFormat rejects a "format" param that is not in the output
+// format registry for variantType. An absent or empty format means the
+// type's default and is accepted.
+func validateOutputFormat(variantType string, raw json.RawMessage) error {
+	if !transform.HasFormatParam(variantType) {
+		return nil
+	}
+	var p struct {
+		Format *json.RawMessage `json:"format"`
+	}
+	// Malformed JSON is reported by the type-specific preparer, so only a
+	// successfully decoded, present "format" key is checked here.
+	if json.Unmarshal(raw, &p) != nil || p.Format == nil {
+		return nil
+	}
+	var format string
+	if err := json.Unmarshal(*p.Format, &format); err != nil {
+		return invalidVariantInputError("invalid_format")
+	}
+	if format == "" ||
+		(variantType == queue.JobTypeNormalizeAudio && format == normalizeAudioSourceFormat) ||
+		transform.AllowedFormat(variantType, format) {
+		return nil
+	}
+	return invalidVariantInputError("invalid_format")
 }
 
 // variantParamPreparer normalizes and validates the raw request params for
@@ -296,6 +331,7 @@ func (s *variantService) prepareImageWatermarkParams(
 		return nil, invalidVariantInputError("invalid watermark params")
 	}
 	params.WatermarkAssetID = ""
+	params.Format = transform.CanonicalFormat(params.Format)
 	params.Normalize()
 
 	wm, err := s.resolveSystemTagAsset(ctx, p.WorkspaceID, p.AssetID, systemtags.Watermark)
@@ -316,6 +352,8 @@ func prepareVideoTranscodeParams(raw json.RawMessage) (json.RawMessage, error) {
 	if !transform.ValidVideoResolution(params.Resolution) {
 		return nil, invalidVariantInputError("invalid_resolution")
 	}
+	// The encoder matches canonical IDs only (e.g. "webm", not "WebM").
+	params.Format = transform.CanonicalFormat(params.Format)
 	return marshalRaw(params), nil
 }
 
@@ -332,6 +370,7 @@ func (s *variantService) prepareVideoWatermarkParams(
 		return nil, invalidVariantInputError("invalid_resolution")
 	}
 	params.WatermarkAssetID = ""
+	params.Format = transform.CanonicalFormat(params.Format)
 	params.Normalize()
 
 	wm, err := s.resolveSystemTagAsset(ctx, p.WorkspaceID, p.AssetID, systemtags.Watermark)
@@ -618,7 +657,7 @@ func prepareAudioVariantParams(variantType, mimeType string, raw json.RawMessage
 		if p.Bitrate == "" {
 			p.Bitrate = defaultAudioBitrate
 		}
-		if err := validateAudioBitrateAndFormat(p, "aac", "mp3", "opus", "flac"); err != nil {
+		if err := validateAudioBitrateAndFormat(variantType, p); err != nil {
 			return nil, err
 		}
 	case queue.JobTypeTranscodeAudio:
@@ -631,7 +670,7 @@ func prepareAudioVariantParams(variantType, mimeType string, raw json.RawMessage
 		if p.Bitrate == "" {
 			p.Bitrate = defaultAudioBitrate
 		}
-		if err := validateAudioBitrateAndFormat(p, "mp3", "aac", "opus", "ogg", "flac", "wav"); err != nil {
+		if err := validateAudioBitrateAndFormat(variantType, p); err != nil {
 			return nil, err
 		}
 	case queue.JobTypeNormalizeAudio:
@@ -639,9 +678,9 @@ func prepareAudioVariantParams(variantType, mimeType string, raw json.RawMessage
 			return nil, invalidVariantInputError("invalid audio params")
 		}
 		if p.OutputFormat == "" {
-			p.OutputFormat = "source"
+			p.OutputFormat = normalizeAudioSourceFormat
 		}
-		if p.OutputFormat == "source" {
+		if p.OutputFormat == normalizeAudioSourceFormat {
 			p.OutputFormat = transform.AudioFormatFromMimeType(mimeType)
 		}
 		if p.TargetLUFS == 0 {
@@ -650,7 +689,7 @@ func prepareAudioVariantParams(variantType, mimeType string, raw json.RawMessage
 		if p.TargetLUFS < transform.MinLUFS || p.TargetLUFS > transform.MaxLUFS {
 			return nil, invalidVariantInputError("target_lufs must be between -70 and 0")
 		}
-		if err := validateAudioBitrateAndFormat(p, "mp3", "aac", "wav", "ogg", "flac"); err != nil {
+		if err := validateAudioBitrateAndFormat(variantType, p); err != nil {
 			return nil, err
 		}
 	default:
@@ -659,12 +698,12 @@ func prepareAudioVariantParams(variantType, mimeType string, raw json.RawMessage
 	return marshalRaw(p), nil
 }
 
-func validateAudioBitrateAndFormat(p transform.AudioParams, allowedFormats ...string) error {
+func validateAudioBitrateAndFormat(variantType string, p transform.AudioParams) error {
 	if p.Bitrate != "" && !isAllowedAudioBitrate(p.Bitrate) {
 		return invalidVariantInputError("unsupported audio bitrate")
 	}
-	if !isAllowedAudioFormat(p.OutputFormat, allowedFormats...) {
-		return invalidVariantInputError("unsupported audio format")
+	if !transform.AllowedFormat(variantType, p.OutputFormat) {
+		return invalidVariantInputError("invalid_format")
 	}
 	return nil
 }
@@ -714,15 +753,6 @@ func prepareImageRouterPromptParams(raw json.RawMessage, defaultModel string) (j
 		return nil, invalidVariantInputError("model is required")
 	}
 	return marshalRaw(params), nil
-}
-
-func isAllowedAudioFormat(format string, allowed ...string) bool {
-	for _, a := range allowed {
-		if strings.EqualFold(format, a) {
-			return true
-		}
-	}
-	return false
 }
 
 func isAllowedAudioBitrate(bitrate string) bool {

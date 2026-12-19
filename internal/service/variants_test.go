@@ -1012,3 +1012,70 @@ func TestVariantService_GetParamHistory_LongCommandRoundTrips(t *testing.T) {
 		t.Errorf("command was truncated or modified in transit")
 	}
 }
+
+func TestVariantService_PrepareCreate_OutputFormat(t *testing.T) {
+	tests := []struct {
+		name    string
+		typ     string
+		mime    string
+		params  string
+		wantErr bool
+	}{
+		{"image resize webp", queue.JobTypeImageResize, "image/png", `{"width":100,"format":"webp"}`, false},
+		{"image crop tiff", queue.JobTypeImageCrop, "image/png", `{"width":10,"height":10,"format":"tiff"}`, false},
+		{"image convert jpg alias", queue.JobTypeImageConvert, "image/png", `{"format":"jpg"}`, false},
+		{"image convert upper case", queue.JobTypeImageConvert, "image/png", `{"format":"PNG"}`, false},
+		{"image convert default", queue.JobTypeImageConvert, "image/png", `{}`, false},
+		{"image convert avif", queue.JobTypeImageConvert, "image/png", `{"format":"avif"}`, true},
+		{"image resize video format", queue.JobTypeImageResize, "image/png", `{"format":"mp4"}`, true},
+		{"image convert non-string", queue.JobTypeImageConvert, "image/png", `{"format":3}`, true},
+		{"video transcode webm", queue.JobTypeVideoTranscode, "video/mp4", `{"format":"webm"}`, false},
+		{"video transcode mov", queue.JobTypeVideoTranscode, "video/mp4", `{"format":"mov"}`, true},
+		{"video transcode image format", queue.JobTypeVideoTranscode, "video/mp4", `{"format":"png"}`, true},
+		{"extract audio wav", queue.JobTypeExtractAudio, "video/mp4", `{"format":"wav"}`, true},
+		{"transcode audio ogg", queue.JobTypeTranscodeAudio, "audio/mpeg", `{"format":"ogg"}`, false},
+		{"transcode audio mp4", queue.JobTypeTranscodeAudio, "audio/mpeg", `{"format":"mp4"}`, true},
+		{"normalize audio source", queue.JobTypeNormalizeAudio, "audio/mpeg", `{"format":"source"}`, false},
+		{"normalize audio flac", queue.JobTypeNormalizeAudio, "audio/mpeg", `{"format":"flac"}`, false},
+		{"normalize audio opus", queue.JobTypeNormalizeAudio, "audio/mpeg", `{"format":"opus"}`, true},
+		{"transcode audio source", queue.JobTypeTranscodeAudio, "audio/mpeg", `{"format":"source"}`, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _, _ := newVariantSvc(t)
+			_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
+				Type:          tc.typ,
+				Params:        json.RawMessage(tc.params),
+				AssetMimeType: tc.mime,
+			})
+			if !tc.wantErr {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, apperr.ErrInvalidInput) || err.Error() != "invalid_format" {
+				t.Fatalf("expected invalid_format, got %v", err)
+			}
+		})
+	}
+}
+
+func TestVariantService_PrepareCreate_VideoFormatCanonicalized(t *testing.T) {
+	svc, _, _ := newVariantSvc(t)
+	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
+		Type:          queue.JobTypeVideoTranscode,
+		Params:        json.RawMessage(`{"format":"WebM"}`),
+		AssetMimeType: "video/mp4",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var params transform.TranscodeParams
+	if decodeErr := json.Unmarshal(prepared.Params, &params); decodeErr != nil {
+		t.Fatalf("decode params: %v", decodeErr)
+	}
+	if params.Format != transform.FormatWebM {
+		t.Fatalf("format = %q, want %q", params.Format, transform.FormatWebM)
+	}
+}

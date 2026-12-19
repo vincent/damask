@@ -314,20 +314,23 @@ func (t *transformer) ImagePreview(src io.Reader, p PreviewParams) ([]byte, stri
 }
 
 // encodeImage encodes an image to the given format and returns the bytes + content-type.
+// Formats are validated against the registry (AllowedFormat) when a variant is
+// created; unknown values reaching here (e.g. params stored before validation
+// existed, replayed by a rebuild) still fall back to JPEG so rebuilds keep working.
 func encodeImage(img image.Image, format string, quality int) ([]byte, string, error) {
 	var buf bytes.Buffer
 	var contentType string
-	switch strings.ToLower(format) {
+	switch CanonicalFormat(format) {
 	case FormatPNG:
 		if err := imaging.Encode(&buf, img, imaging.PNG); err != nil {
 			return nil, "", fmt.Errorf("encode png: %w", err)
 		}
 		contentType = MimeImagePNG
-	case "tiff":
+	case FormatTIFF:
 		if err := imaging.Encode(&buf, img, imaging.TIFF); err != nil {
 			return nil, "", fmt.Errorf("encode tiff: %w", err)
 		}
-		contentType = "image/tiff"
+		contentType = MimeImageTIFF
 	case FormatWebP:
 		if err := nativewebp.Encode(&buf, img, &nativewebp.Options{
 			CompressionLevel: nativewebp.BestCompression,

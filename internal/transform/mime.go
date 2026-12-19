@@ -137,27 +137,20 @@ func MimeToExt(ct string) string {
 	return ".bin"
 }
 
-// FormatExtension maps a format name to a file extension.
+// FormatExtension maps a format name to a file extension using the output
+// format registry. Unknown formats map to ".jpg", the default image format.
 func FormatExtension(format string) string {
-	switch strings.ToLower(format) {
-	case FormatWebM:
-		return ".webm"
-	case FormatMP4:
-		return ".mp4"
-	case FormatPNG:
-		return ".png"
-	case FormatWebP:
-		return ".webp"
-	case "tiff":
-		return ".tiff"
-	default:
-		return ".jpg"
+	if f, ok := LookupFormat(format); ok {
+		return f.Ext
 	}
+	return ".jpg"
 }
 
+// FormatVideoMimeType returns the MIME type of a video output format,
+// defaulting to MP4 for empty or non-video formats.
 func FormatVideoMimeType(format string) string {
-	if format == FormatWebM {
-		return MimeVideoWebM
+	if f, ok := LookupFormat(format); ok && f.Kind == FormatKindVideo {
+		return f.Mime
 	}
 	return MimeVideoMP4
 }

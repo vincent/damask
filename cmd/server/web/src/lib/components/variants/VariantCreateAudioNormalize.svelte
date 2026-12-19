@@ -5,6 +5,7 @@
   import Button from '$lib/components/ui/Button.svelte'
   import VariantFormatSelect from './VariantFormatSelect.svelte'
   import { m } from '$lib/paraglide/messages'
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
 
   interface Props {
     asset: Asset
@@ -21,12 +22,12 @@
   }: Props = $props()
 
   const kind = 'audio_normalize'
-  const formats = [
+  const formats = $derived([
     { value: 'source', label: m.audio_format_source() },
-    { value: 'mp3', label: 'MP3' },
-    { value: 'aac', label: 'AAC' },
-    { value: 'wav', label: 'WAV' },
-  ]
+    ...variantCapabilities
+      .formatsFor(kind)
+      .map((f) => ({ value: f.id, label: f.label })),
+  ])
   const targets = [
     { value: -14, label: m.audio_target_streaming() },
     { value: -16, label: m.audio_target_general() },
