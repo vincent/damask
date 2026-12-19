@@ -177,7 +177,7 @@ func TestVideoTranscode_PresetDimensions(t *testing.T) {
 			if err != nil {
 				t.Fatalf("output resolution: %v", err)
 			}
-			if int64(res.Width) != tc.wantW || int64(res.Height) != tc.wantH {
+			if res.Width != tc.wantW || res.Height != tc.wantH {
 				t.Fatalf("got %dx%d, want %dx%d", res.Width, res.Height, tc.wantW, tc.wantH)
 			}
 		})
