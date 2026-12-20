@@ -1,9 +1,15 @@
+import type { Recipe } from '$lib/api'
+import { summarizeRecipe } from '$lib/recipes/recipeSchema'
 /** Maps a variant type + its transform_params to a short human-readable label for the history dropdown. */
 export function formatParamSummary(
   type: string,
   params: Record<string, unknown>
 ): string {
   switch (type) {
+    case 'recipe':
+      return Array.isArray(params.steps)
+        ? summarizeRecipe(params as unknown as Recipe)
+        : '?'
     case 'image_with_prompt': {
       const prompt = String(params.prompt ?? '')
       const desc = leadingDescription(prompt)

@@ -17,6 +17,7 @@
   import VariantCreateAudioTranscode from './VariantCreateAudioTranscode.svelte'
   import VariantCreateAudioNormalize from './VariantCreateAudioNormalize.svelte'
   import VariantCreateCustomFFmpeg from './VariantCreateCustomFFmpeg.svelte'
+  import VariantCreateRecipe from './VariantCreateRecipe.svelte'
 
   export type VariantTab =
     | 'all'
@@ -34,6 +35,7 @@
     | 'audio_transcode'
     | 'audio_normalize'
     | 'custom_ffmpeg'
+    | 'recipe'
     | 'trigger_workflow'
 
   interface Props {
@@ -68,6 +70,7 @@
     'video_extract',
     'audio_transcode',
     'audio_normalize',
+    'recipe',
   ])
   const usesRegistry = $derived(REGISTRY_TOOLS.has(tool))
 
@@ -180,6 +183,8 @@
     {sessionActive}
     {initialParams}
   />
+{:else if tool === 'recipe'}
+  <VariantCreateRecipe {asset} {creating} {handleCreate} {initialParams} />
 {/if}
 
 <style>

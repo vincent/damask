@@ -39,6 +39,10 @@ export const variantCapabilities = {
   get status() {
     return status
   },
+  /** Every output format in the registry, in display order. Empty until loaded. */
+  get formats(): readonly OutputFormat[] {
+    return data?.formats ?? []
+  },
   get resolutions(): readonly ResolutionPreset[] {
     return data?.video_resolutions ?? []
   },

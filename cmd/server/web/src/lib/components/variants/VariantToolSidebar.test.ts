@@ -62,14 +62,15 @@ function renderSidebar(
 describe('VariantToolSidebar', () => {
   it('renders one button per image tool for image MIME', () => {
     renderSidebar()
-    // 7 image tools + trigger_workflow (showFor: all)
-    expect(screen.getAllByRole('button')).toHaveLength(8)
+    // 7 image tools + recipe + custom_ffmpeg and trigger_workflow (showFor: all)
+    expect(screen.getAllByRole('button')).toHaveLength(10)
+    expect(screen.getByRole('button', { name: 'Recipe' })).toBeInTheDocument()
   })
 
   it('renders fewer buttons for audio MIME', () => {
     renderSidebar({ asset: assetWithMime('audio/mpeg') })
-    // 2 audio tools + trigger_workflow
-    expect(screen.getAllByRole('button')).toHaveLength(3)
+    // 2 audio tools + recipe + custom_ffmpeg + trigger_workflow
+    expect(screen.getAllByRole('button')).toHaveLength(5)
     expect(
       screen.getByRole('button', { name: 'Transcode Audio' })
     ).toBeInTheDocument()
@@ -78,10 +79,13 @@ describe('VariantToolSidebar', () => {
     ).toBeInTheDocument()
   })
 
-  it('renders only trigger_workflow button for non-media MIME', () => {
+  it('renders only the generic tools for non-media MIME', () => {
     renderSidebar({ asset: assetWithMime('application/pdf') })
-    // trigger_workflow shows for all MIME types
-    expect(screen.getAllByRole('button')).toHaveLength(1)
+    // custom_ffmpeg and trigger_workflow show for all MIME types; no recipe
+    expect(screen.getAllByRole('button')).toHaveLength(2)
+    expect(
+      screen.queryByRole('button', { name: 'Recipe' })
+    ).not.toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Run workflow' })
     ).toBeInTheDocument()

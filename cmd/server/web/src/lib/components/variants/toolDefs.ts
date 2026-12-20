@@ -2,6 +2,7 @@ import { isAudio, isImage, isVideo } from '$lib/utils/mime'
 import {
   AudioLines,
   Camera,
+  ChefHat,
   Crop,
   EraserIcon,
   Film,
@@ -119,6 +120,13 @@ export const ALL_VARIANT_TOOLS: VariantToolDef[] = [
     showFor: isAudio,
   },
   {
+    key: 'recipe',
+    label: 'variant_tool_recipe',
+    sublabel: 'variant_tool_recipe_sub',
+    icon: ChefHat,
+    showFor: (mime) => isImage(mime) || isVideo(mime) || isAudio(mime),
+  },
+  {
     key: 'custom_ffmpeg',
     label: 'variant_tool_custom_ffmpeg',
     sublabel: 'variant_tool_custom_ffmpeg_sub',
@@ -151,4 +159,5 @@ export const PARAM_HISTORY_TOOLS = new Set<VariantTab>([
   'audio_transcode',
   'audio_normalize',
   'custom_ffmpeg',
+  'recipe',
 ])
