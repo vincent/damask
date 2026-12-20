@@ -88,10 +88,11 @@ func New(queries *dbgen.Queries, workers int) *Queue {
 		notify:   make(chan struct{}, workers),
 		done:     make(chan struct{}),
 		semGroups: []semGroup{
-			// Video transcode/watermark share one semaphore.
+			// Video transcode/watermark and recipes (which may transcode
+			// video) share one semaphore.
 			{
 				sem:   make(chan struct{}, transcodeSemaphoreLimit),
-				types: []string{JobTypeVideoTranscode, JobTypeVideoWatermark},
+				types: []string{JobTypeVideoTranscode, JobTypeVideoWatermark, JobTypeRecipe},
 			},
 			// custom_ffmpeg runs user-supplied commands and gets its own
 			// semaphore so a slow/hanging one can't starve the real
@@ -518,6 +519,7 @@ const (
 	JobTypeTranscodeAudio    = jobspec.JobTypeTranscodeAudio
 	JobTypeNormalizeAudio    = jobspec.JobTypeNormalizeAudio
 	JobTypeCustomFFmpeg      = jobspec.JobTypeCustomFFmpeg
+	JobTypeRecipe            = jobspec.JobTypeRecipe
 
 	JobTypeIngestPoll  = jobspec.JobTypeIngestPoll
 	JobTypeIngestFetch = jobspec.JobTypeIngestFetch

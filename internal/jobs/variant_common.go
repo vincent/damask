@@ -82,6 +82,13 @@ func (s *JobServer) variantRegistry() map[string]variantEntry {
 		queue.JobTypeTranscodeAudio: {build: s.audioBuild, canonicalJSON: audioCanonical},
 		queue.JobTypeNormalizeAudio: {build: s.audioBuild, canonicalJSON: audioCanonical},
 
+		// Declarative recipe — image, video or audio depending on the source.
+		queue.JobTypeRecipe: {
+			build:           s.recipeBuild,
+			canonicalJSON:   recipeCanonical,
+			useFullFinalize: true,
+		},
+
 		// Custom ffmpeg command — works on any MIME type.
 		queue.JobTypeCustomFFmpeg: {
 			build:         s.customFFmpegBuild,

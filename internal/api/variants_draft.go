@@ -66,6 +66,24 @@ func (s *Server) handleGenerateDraft(c fiber.Ctx) error {
 		return nil
 	}
 
+	// Recipe drafts are validated and canonicalized like a real create (this
+	// also resolves the watermark asset), because committing the draft stores
+	// its params as the variant's params.
+	params := body.Params
+	if body.Type == queue.JobTypeRecipe {
+		prepared, prepErr := s.variants.PrepareCreate(c.Context(), service.PrepareCreateVariantParams{
+			WorkspaceID:   claims.WorkspaceID,
+			AssetID:       assetID,
+			Type:          body.Type,
+			Params:        body.Params,
+			AssetMimeType: asset.MimeType,
+		})
+		if prepErr != nil {
+			return ErrorStatusResponse(c, prepErr)
+		}
+		params = prepared.Params
+	}
+
 	nonce, err := generateNonce()
 	if err != nil {
 		return errRes(c, fiber.StatusInternalServerError, "could not generate nonce")
@@ -77,7 +95,7 @@ func (s *Server) handleGenerateDraft(c fiber.Ctx) error {
 		UserID:      claims.UserID,
 		AssetID:     assetID,
 		Type:        body.Type,
-		Params:      body.Params,
+		Params:      params,
 	})
 
 	if _, err = s.queue.Enqueue(

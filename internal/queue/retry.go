@@ -74,6 +74,7 @@ var maxAttemptsByType = map[string]int64{
 	JobTypeTranscodeAudio:    localMaxAttempts,
 	JobTypeNormalizeAudio:    localMaxAttempts,
 	JobTypeCustomFFmpeg:      localMaxAttempts,
+	JobTypeRecipe:            localMaxAttempts,
 	JobTypeStackMerge:        localMaxAttempts,
 	JobTypeOCRTextTrack:      localMaxAttempts,
 }
@@ -96,6 +97,7 @@ var timeoutByType = map[string]time.Duration{
 	JobTypeVideoTranscode:  transcodeJobTimeout,
 	JobTypeVideoWatermark:  transcodeJobTimeout,
 	JobTypeCustomFFmpeg:    transcodeJobTimeout,
+	JobTypeRecipe:          transcodeJobTimeout,
 	JobTypeExtractAudio:    transcodeJobTimeout,
 	JobTypeTranscodeAudio:  transcodeJobTimeout,
 	JobTypeNormalizeAudio:  transcodeJobTimeout,

@@ -1079,3 +1079,104 @@ func TestVariantService_PrepareCreate_VideoFormatCanonicalized(t *testing.T) {
 		t.Fatalf("format = %q, want %q", params.Format, transform.FormatWebM)
 	}
 }
+
+// --- Recipe ---
+
+func TestVariantService_PrepareCreate_RecipeCanonicalizes(t *testing.T) {
+	svc, _, _ := newVariantSvc(t)
+	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
+		Type: queue.JobTypeRecipe,
+		Params: json.RawMessage(
+			`{"version":1,"steps":[{"op":"fit","width":640},{"op":"encode","format":"JPG"}]}`,
+		),
+		AssetMimeType: "image/png",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := `{"version":1,"steps":[{"op":"fit","mode":"contain","width":640},{"op":"encode","format":"jpeg","quality":85}]}`
+	if string(prepared.Params) != want {
+		t.Fatalf("params = %s, want %s", prepared.Params, want)
+	}
+}
+
+func TestVariantService_PrepareCreate_RecipeInvalid(t *testing.T) {
+	tests := []struct {
+		name, mime, params, wantMsg string
+	}{
+		{"malformed", "image/png", `{"version":1,"steps":[],"x":1}`, "invalid_recipe: malformed"},
+		{
+			"video output from image",
+			"image/png",
+			`{"version":1,"steps":[{"op":"encode","format":"mp4"}]}`,
+			"invalid_recipe: steps[0].format: incompatible_format",
+		},
+		{"document source", "application/pdf",
+			`{"version":1,"steps":[{"op":"encode","format":"png"}]}`, "invalid_recipe: unsupported_source"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _, _ := newVariantSvc(t)
+			_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
+				Type:          queue.JobTypeRecipe,
+				Params:        json.RawMessage(tc.params),
+				AssetMimeType: tc.mime,
+			})
+			if !errors.Is(err, apperr.ErrInvalidInput) || err.Error() != tc.wantMsg {
+				t.Fatalf("got %v, want invalid input %q", err, tc.wantMsg)
+			}
+		})
+	}
+}
+
+func TestVariantService_PrepareCreate_RecipeWatermarkResolvedServerSide(t *testing.T) {
+	svc, assetRepo := newVariantSvcWithTags(t, systemTagServiceStub{
+		resolveFn: func(_ context.Context, workspaceID, tagName string, _ service.SystemTagScope) (*service.AssetDTO, error) {
+			if workspaceID != "ws_1" || tagName != "_watermark" {
+				t.Fatalf("unexpected lookup args workspace=%s tag=%s", workspaceID, tagName)
+			}
+			return &service.AssetDTO{ID: "wm_1"}, nil
+		},
+	})
+	assetRepo.Seed(repository.Asset{ID: "vid_1", WorkspaceID: "ws_1"})
+
+	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
+		WorkspaceID: "ws_1",
+		AssetID:     "vid_1",
+		Type:        queue.JobTypeRecipe,
+		// A client-supplied asset ID must be replaced by the resolved one.
+		Params: json.RawMessage(
+			`{"version":1,"steps":[{"op":"watermark","watermark_asset_id":"someone_elses"},{"op":"encode","format":"mp4"}]}`,
+		),
+		AssetMimeType: "video/mp4",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	r, err := transform.ParseRecipe(prepared.Params)
+	if err != nil {
+		t.Fatalf("parse prepared params: %v", err)
+	}
+	if st, _ := r.Step(transform.RecipeOpWatermark); st.WatermarkAssetID != "wm_1" {
+		t.Fatalf("watermark asset id = %q, want wm_1", st.WatermarkAssetID)
+	}
+}
+
+func TestVariantService_PrepareCreate_RecipeWatermarkMissing(t *testing.T) {
+	svc, assetRepo := newVariantSvcWithTags(t, systemTagServiceStub{
+		resolveFn: func(_ context.Context, _, _ string, _ service.SystemTagScope) (*service.AssetDTO, error) {
+			return nil, apperr.ErrNotFound
+		},
+	})
+	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1"})
+	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
+		WorkspaceID:   "ws_1",
+		AssetID:       "ast_1",
+		Type:          queue.JobTypeRecipe,
+		Params:        json.RawMessage(`{"version":1,"steps":[{"op":"watermark"},{"op":"encode","format":"png"}]}`),
+		AssetMimeType: "image/png",
+	})
+	if !errors.Is(err, apperr.ErrInvalidInput) || !strings.Contains(err.Error(), "no_watermark_asset") {
+		t.Fatalf("expected no_watermark_asset, got %v", err)
+	}
+}
