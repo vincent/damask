@@ -2535,6 +2535,150 @@ export interface paths {
       };
     };
   };
+  readonly "/api/v1/recipes": {
+    /** Returns the read-only built-in recipes followed by the workspace's saved recipes (by name). Use the recipe JSON as the params of a <code>recipe</code> variant. */
+    readonly get: {
+      readonly parameters: {
+        readonly query: {
+          /** Only recipes for this asset kind */
+          readonly source_kind?: "image" | "video" | "audio";
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: definitions["api.ListRecipesResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** invalid_source_kind */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+    /** Validates the recipe against its source kind and stores its canonical form. Watermark asset IDs are not stored; the watermark is resolved from the workspace watermark tag when a variant is created. Names are unique per workspace (case-insensitive). Requires editor role or above. */
+    readonly post: {
+      readonly parameters: {
+        readonly body: {
+          /** Recipe */
+          readonly body: definitions["api.CreateRecipeRequest"];
+        };
+      };
+      readonly responses: {
+        /** Created */
+        readonly 201: {
+          readonly schema: definitions["api.RecipeResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Not an editor */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** recipe_name_taken */
+        readonly 409: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Validation failed, e.g. invalid_recipe: steps[0].op: unknown_op */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/recipes/{id}": {
+    readonly get: {
+      readonly parameters: {
+        readonly path: {
+          /** Recipe ID (built-in IDs start with builtin:) */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: definitions["api.RecipeResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Recipe not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+    /** Changes only the fields present in the body. The source kind is fixed at creation. Existing variants keep the recipe they were created with. Built-in recipes are read-only (403). Requires editor role or above. */
+    readonly put: {
+      readonly parameters: {
+        readonly path: {
+          /** Recipe ID */
+          readonly id: string;
+        };
+        readonly body: {
+          /** Fields to change */
+          readonly body: definitions["api.UpdateRecipeRequest"];
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: definitions["api.RecipeResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Not an editor, or builtin_recipe_readonly */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Recipe not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** recipe_name_taken */
+        readonly 409: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Validation failed */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+    /** Existing variants created from the recipe are not affected. Built-in recipes are read-only (403). Requires editor role or above. */
+    readonly delete: {
+      readonly parameters: {
+        readonly path: {
+          /** Recipe ID */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** No Content */
+        readonly 204: never;
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Not an editor, or builtin_recipe_readonly */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Recipe not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
   readonly "/api/v1/shares": {
     /** Returns all shares created in the workspace. */
     readonly get: {
@@ -4375,6 +4519,14 @@ export interface definitions {
     readonly description: string;
     readonly name: string;
   };
+  readonly "api.CreateRecipeRequest": {
+    readonly description: string;
+    readonly name: string;
+    /** @description Recipe is a transform recipe: {"version": 1, "steps": [...]}. */
+    readonly recipe: { readonly [key: string]: unknown };
+    /** @description SourceKind is the asset kind the recipe applies to: image, video or audio. */
+    readonly source_kind: string;
+  };
   readonly "api.CreateShareRequest": {
     readonly allow_comments?: boolean;
     readonly allow_download?: boolean;
@@ -4539,6 +4691,9 @@ export interface definitions {
     readonly invite_token?: string;
     readonly role: string;
   };
+  readonly "api.ListRecipesResponse": {
+    readonly recipes: readonly definitions["api.RecipeResponse"][];
+  };
   readonly "api.ListTextTracksResponse": {
     readonly text_tracks: readonly definitions["api.TextTrackResponse"][];
   };
@@ -4616,6 +4771,22 @@ export interface definitions {
     readonly has_password: boolean;
     readonly id: string;
     readonly label: string;
+  };
+  readonly "api.RecipeResponse": {
+    /** @description Builtin recipes ship with the server and are read-only. */
+    readonly builtin: boolean;
+    /** @description CreatedAt and UpdatedAt are empty for built-in recipes. */
+    readonly created_at?: string;
+    readonly description: string;
+    readonly id: string;
+    readonly name: string;
+    readonly recipe: definitions["transform.Recipe"];
+    /**
+     * @description SourceKind is the asset kind the recipe applies to.
+     * @enum {string}
+     */
+    readonly source_kind: "image" | "video" | "audio";
+    readonly updated_at?: string;
   };
   readonly "api.RegisterRequest": {
     readonly email: string;
@@ -4760,6 +4931,11 @@ export interface definitions {
     readonly description: string;
     readonly guidelines: string;
     readonly name: string;
+  };
+  readonly "api.UpdateRecipeRequest": {
+    readonly description: string;
+    readonly name: string;
+    readonly recipe: { readonly [key: string]: unknown };
   };
   readonly "api.UpdateShareRequest": {
     readonly allow_comments?: boolean;
@@ -5041,6 +5217,36 @@ export interface definitions {
     readonly lossless: boolean;
     readonly mime: string;
     readonly supports_quality: boolean;
+  };
+  readonly "transform.Recipe": {
+    readonly steps: readonly definitions["transform.RecipeStep"][];
+    readonly version: number;
+  };
+  readonly "transform.RecipeStep": {
+    /** @description pad color, #RRGGBB */
+    readonly background?: string;
+    readonly bitrate?: string;
+    readonly duration?: number;
+    /** @description encode */
+    readonly format?: string;
+    readonly height?: number;
+    readonly loudness_lufs?: number;
+    /** @description fit */
+    readonly mode?: string;
+    readonly mono?: boolean;
+    readonly op: string;
+    /**
+     * @description watermark — the asset is resolved server-side from the workspace
+     * watermark system tag; client-supplied IDs are overwritten.
+     */
+    readonly opacity?: number;
+    readonly quality?: number;
+    /** @description trim (seconds) */
+    readonly start?: number;
+    /** @description audio */
+    readonly strip?: boolean;
+    readonly watermark_asset_id?: string;
+    readonly width?: number;
   };
   readonly "transform.ResolutionPreset": {
     readonly height: number;

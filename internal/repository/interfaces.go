@@ -454,6 +454,56 @@ type CreateEmbedTokenParams struct {
 	Label       string
 }
 
+// RecipeRepository handles persistence for workspace-saved transform recipes.
+// Every method is scoped by workspace ID.
+type RecipeRepository interface {
+	// Create inserts a recipe. Returns apperr.ErrConflict when the workspace
+	// already has a recipe with the same name (case-insensitive).
+	Create(ctx context.Context, p CreateRecipeParams) (Recipe, error)
+	// Get returns apperr.ErrNotFound when the recipe is not in the workspace.
+	Get(ctx context.Context, workspaceID, id string) (Recipe, error)
+	// List returns the workspace's recipes ordered by name.
+	List(ctx context.Context, workspaceID string) ([]Recipe, error)
+	// Update replaces name, description and recipe JSON. Returns
+	// apperr.ErrNotFound or apperr.ErrConflict (duplicate name).
+	Update(ctx context.Context, p UpdateRecipeParams) (Recipe, error)
+	// Delete returns apperr.ErrNotFound when the recipe is not in the workspace.
+	Delete(ctx context.Context, workspaceID, id string) error
+}
+
+// Recipe is the domain representation of a workspace-saved recipe.
+type Recipe struct {
+	ID          string
+	WorkspaceID string
+	Name        string
+	Description string
+	SourceKind  string
+	Recipe      string // canonical recipe JSON
+	CreatedBy   *string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// CreateRecipeParams is the input for RecipeRepository.Create.
+type CreateRecipeParams struct {
+	ID          string
+	WorkspaceID string
+	Name        string
+	Description string
+	SourceKind  string
+	Recipe      string
+	CreatedBy   *string
+}
+
+// UpdateRecipeParams is the input for RecipeRepository.Update.
+type UpdateRecipeParams struct {
+	ID          string
+	WorkspaceID string
+	Name        string
+	Description string
+	Recipe      string
+}
+
 // ExportRunRepository handles persistence for export_runs rows.
 type ExportRunRepository interface {
 	Create(ctx context.Context, p ExportRun) (ExportRun, error)

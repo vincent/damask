@@ -357,6 +357,19 @@ type ShareService interface {
 	Revoke(ctx context.Context, workspaceID, id string) error
 }
 
+// RecipeService manages workspace-saved transform recipes and exposes the
+// read-only built-in recipes alongside them.
+type RecipeService interface {
+	// List returns built-ins then workspace recipes; sourceKind "" means all kinds.
+	List(ctx context.Context, workspaceID, sourceKind string) ([]RecipeDTO, error)
+	Get(ctx context.Context, workspaceID, id string) (*RecipeDTO, error)
+	Create(ctx context.Context, p CreateRecipeParams) (*RecipeDTO, error)
+	// Update returns a forbidden error for built-in recipes.
+	Update(ctx context.Context, p UpdateRecipeParams) (*RecipeDTO, error)
+	// Delete returns a forbidden error for built-in recipes.
+	Delete(ctx context.Context, workspaceID, id string) error
+}
+
 // EmbedTokenService handles business logic for public asset embed tokens.
 type EmbedTokenService interface {
 	// GetOrCreate returns the active token for the asset, creating one if none

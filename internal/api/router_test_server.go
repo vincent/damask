@@ -65,6 +65,7 @@ type TestServerConfig struct {
 	Workflows        service.WorkflowService
 	VisualSimilarity *visualsimilarity.Service
 	EmbedTokens      service.EmbedTokenService
+	Recipes          service.RecipeService
 	AutoTag          service.AutoTagService
 }
 
@@ -151,6 +152,7 @@ func NewTestServer(cfg *TestServerConfig) (*Server, *fiber.App) {
 		workflows:           cfg.Workflows,
 		visualSimilaritySvc: cfg.VisualSimilarity,
 		embedTokens:         cfg.EmbedTokens,
+		recipes:             cfg.Recipes,
 		autoTag:             cfg.AutoTag,
 		roleCache:           newRoleCache(),
 	}
@@ -444,6 +446,13 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	api.Get("/ai/vision-models", s.handleListVisionModels)
 
 	// Variants
+	// Recipes — built-ins are read-only; writes need editor.
+	api.Get("/recipes", s.handleListRecipes)
+	api.Get("/recipes/:id", s.handleGetRecipe)
+	api.Post("/recipes", auth.RequireRole(getRoleFn, auth.Editor), s.handleCreateRecipe)
+	api.Put("/recipes/:id", auth.RequireRole(getRoleFn, auth.Editor), s.handleUpdateRecipe)
+	api.Delete("/recipes/:id", auth.RequireRole(getRoleFn, auth.Editor), s.handleDeleteRecipe)
+
 	api.Get("/variants/capabilities", s.handleVariantCapabilities)
 	api.Get("/assets/:id/variants", s.handleListVariants)
 	api.Get("/assets/:id/variants/watermark", s.handleResolveWatermarkAsset)

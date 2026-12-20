@@ -76,6 +76,7 @@ type Deps struct {
 	StorageSvc       service.StorageService
 	AutoTag          service.AutoTagService
 	EmbedTokens      service.EmbedTokenService
+	Recipes          service.RecipeService
 	VisualSimilarity *visualsimilarity.Service
 	Exif             *service.ExifService
 	Ingester         service.AssetIngester
@@ -236,6 +237,7 @@ func Build(
 		StorageSvc:       storageSvc,
 		AutoTag:          autoTagSvc,
 		EmbedTokens:      service.NewEmbedTokenService(r.embedToken, r.asset, r.version, cfg.BaseURL.String()),
+		Recipes:          service.NewRecipeService(r.recipe),
 		VisualSimilarity: visualsimilarity.NewService(database.WQ, database.Writer),
 		Exif:             exifSvc,
 		Ingester:         ingester,

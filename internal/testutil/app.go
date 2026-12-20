@@ -60,6 +60,7 @@ type TestEnv struct {
 	Upload        *mockservice.MockUploadService
 	Workflows     *mockservice.MockWorkflowService
 	EmbedTokens   *mockservice.MockEmbedTokenService
+	Recipes       *mockservice.MockRecipeService
 	AutoTag       *mockservice.MockAutoTagService
 }
 
@@ -106,6 +107,7 @@ func NewTestEnv(t *testing.T, opts ...TestEnvOption) *TestEnv {
 	upload := mockservice.NewUploadService()
 	workflows := mockservice.NewWorkflowService()
 	embedTokens := mockservice.NewEmbedTokenService()
+	recipes := mockservice.NewRecipeService()
 	autoTag := mockservice.NewAutoTagService()
 
 	cfg := &api.TestServerConfig{
@@ -132,6 +134,7 @@ func NewTestEnv(t *testing.T, opts ...TestEnvOption) *TestEnv {
 		Upload:        upload,
 		Workflows:     workflows,
 		EmbedTokens:   embedTokens,
+		Recipes:       recipes,
 		AutoTag:       autoTag,
 	}
 	for _, opt := range opts {
@@ -166,6 +169,7 @@ func NewTestEnv(t *testing.T, opts ...TestEnvOption) *TestEnv {
 		Upload:        upload,
 		Workflows:     workflows,
 		EmbedTokens:   embedTokens,
+		Recipes:       recipes,
 		AutoTag:       autoTag,
 	}
 }

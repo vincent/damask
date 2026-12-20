@@ -326,6 +326,18 @@ type ProjectFieldValue struct {
 	UpdatedAt    string   `json:"updated_at"`
 }
 
+type Recipe struct {
+	ID          string    `json:"id"`
+	WorkspaceID string    `json:"workspace_id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	SourceKind  string    `json:"source_kind"`
+	Recipe      string    `json:"recipe"`
+	CreatedBy   *string   `json:"created_by"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
 type Share struct {
 	ID            string  `json:"id"`
 	WorkspaceID   string  `json:"workspace_id"`
