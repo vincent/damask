@@ -7,8 +7,12 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"maps"
+	"math"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -554,4 +558,105 @@ func TestIsAllowedAudioBitrate(t *testing.T) {
 	if IsAllowedAudioBitrate("500k") || slices.Contains(allowedAudioBitrates, "") {
 		t.Error("unexpected bitrate accepted")
 	}
+}
+
+// probeOutput returns codec names keyed by stream type, and the duration.
+func probeOutput(t *testing.T, path string) (map[string]string, float64) {
+	t.Helper()
+	out, err := exec.Command("ffprobe", "-v", "error",
+		"-show_entries", "stream=codec_type,codec_name:format=duration",
+		"-of", "json", path).Output()
+	if err != nil {
+		t.Fatalf("ffprobe %s: %v", path, err)
+	}
+	var probe struct {
+		Streams []struct {
+			CodecType string `json:"codec_type"`
+			CodecName string `json:"codec_name"`
+		} `json:"streams"`
+		Format struct {
+			Duration string `json:"duration"`
+		} `json:"format"`
+	}
+	if err = json.Unmarshal(out, &probe); err != nil {
+		t.Fatalf("decode ffprobe output: %v", err)
+	}
+	codecs := map[string]string{}
+	for _, s := range probe.Streams {
+		codecs[s.CodecType] = s.CodecName
+	}
+	dur, _ := strconv.ParseFloat(probe.Format.Duration, 64)
+	return codecs, dur
+}
+
+// TestMediaRecipe_FFmpegAudioPaths runs real ffmpeg; skipped when it is not installed.
+func TestMediaRecipe_FFmpegAudioPaths(t *testing.T) {
+	requireFFmpeg(t)
+	tr := NewTransformer()
+	const (
+		videoWithAudio = "testdata/sample_video_with_audio.mp4" // 160x120 h264+aac, 3s
+		videoNoAudio   = "testdata/sample_video_no_audio.mp4"
+		wav            = "testdata/sample_audio_quiet.wav"
+	)
+
+	tests := []struct {
+		name, src, mime, recipe, ext string
+		wantCodecs                   map[string]string
+		wantDur                      float64 // 0 = don't check
+	}{
+		{
+			name: "video to trimmed loudness-normalized mp3",
+			src:  videoWithAudio, mime: "video/mp4", ext: ".mp3",
+			recipe: `{"version":1,"steps":[{"op":"trim","start":1,"duration":1},` +
+				`{"op":"audio","mono":true,"bitrate":"128k","loudness_lufs":-14},{"op":"encode","format":"mp3"}]}`,
+			wantCodecs: map[string]string{"audio": "mp3"},
+			wantDur:    1,
+		},
+		{
+			name: "video to padded webm keeping processed audio",
+			src:  videoWithAudio, mime: "video/mp4", ext: ".webm",
+			recipe: `{"version":1,"steps":[{"op":"fit","mode":"pad","width":320,"height":320},` +
+				`{"op":"audio","bitrate":"96k","loudness_lufs":-16},{"op":"encode","format":"webm"}]}`,
+			wantCodecs: map[string]string{"video": "vp9", "audio": "opus"},
+			wantDur:    3,
+		},
+		{
+			name: "video without audio stays valid when audio is optional",
+			src:  videoNoAudio, mime: "video/mp4", ext: ".mp4",
+			recipe:     `{"version":1,"steps":[{"op":"fit","width":80},{"op":"encode","format":"mp4"}]}`,
+			wantCodecs: map[string]string{"video": "h264"},
+		},
+		{
+			name: "wav to flac",
+			src:  wav, mime: "audio/wav", ext: ".flac",
+			recipe:     `{"version":1,"steps":[{"op":"encode","format":"flac"}]}`,
+			wantCodecs: map[string]string{"audio": "flac"},
+			wantDur:    3,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := mustNormalize(t, tc.recipe, tc.mime)
+			dst := filepath.Join(t.TempDir(), "out"+tc.ext)
+			if err := tr.MediaRecipe(context.Background(), tc.src, tc.mime, dst, nil, r); err != nil {
+				t.Fatalf("MediaRecipe: %v", err)
+			}
+			codecs, dur := probeOutput(t, dst)
+			if !maps.Equal(codecs, tc.wantCodecs) {
+				t.Fatalf("streams = %v, want %v", codecs, tc.wantCodecs)
+			}
+			if tc.wantDur > 0 && math.Abs(dur-tc.wantDur) > 0.25 {
+				t.Fatalf("duration = %.3fs, want ~%.1fs", dur, tc.wantDur)
+			}
+		})
+	}
+
+	t.Run("audio output from silent video fails cleanly", func(t *testing.T) {
+		r := mustNormalize(t, `{"version":1,"steps":[{"op":"encode","format":"mp3"}]}`, "video/mp4")
+		dst := filepath.Join(t.TempDir(), "out.mp3")
+		err := tr.MediaRecipe(context.Background(), videoNoAudio, "video/mp4", dst, nil, r)
+		if !errors.Is(err, ErrNoAudioStream) {
+			t.Fatalf("got %v, want ErrNoAudioStream", err)
+		}
+	})
 }
