@@ -586,6 +586,25 @@ definitions:
     - description
     - name
     type: object
+  api.CreateRecipeRequest:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      recipe:
+        description: 'Recipe is a transform recipe: {"version": 1, "steps": [...]}.'
+        type: object
+      source_kind:
+        description: 'SourceKind is the asset kind the recipe applies to: image, video
+          or audio.'
+        type: string
+    required:
+    - description
+    - name
+    - recipe
+    - source_kind
+    type: object
   api.CreateShareRequest:
     properties:
       allow_comments:
@@ -1017,6 +1036,15 @@ definitions:
     - id
     - role
     type: object
+  api.ListRecipesResponse:
+    properties:
+      recipes:
+        items:
+          $ref: '#/definitions/api.RecipeResponse'
+        type: array
+    required:
+    - recipes
+    type: object
   api.ListTextTracksResponse:
     properties:
       text_tracks:
@@ -1224,6 +1252,39 @@ definitions:
     - has_password
     - id
     - label
+    type: object
+  api.RecipeResponse:
+    properties:
+      builtin:
+        description: Builtin recipes ship with the server and are read-only.
+        type: boolean
+      created_at:
+        description: CreatedAt and UpdatedAt are empty for built-in recipes.
+        type: string
+      description:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      recipe:
+        $ref: '#/definitions/transform.Recipe'
+      source_kind:
+        description: SourceKind is the asset kind the recipe applies to.
+        enum:
+        - image
+        - video
+        - audio
+        type: string
+      updated_at:
+        type: string
+    required:
+    - builtin
+    - description
+    - id
+    - name
+    - recipe
+    - source_kind
     type: object
   api.RegisterRequest:
     properties:
@@ -1592,6 +1653,19 @@ definitions:
     - description
     - guidelines
     - name
+    type: object
+  api.UpdateRecipeRequest:
+    properties:
+      description:
+        type: string
+      name:
+        type: string
+      recipe:
+        type: object
+    required:
+    - description
+    - name
+    - recipe
     type: object
   api.UpdateShareRequest:
     properties:
@@ -2352,6 +2426,61 @@ definitions:
     - lossless
     - mime
     - supports_quality
+    type: object
+  transform.Recipe:
+    properties:
+      steps:
+        items:
+          $ref: '#/definitions/transform.RecipeStep'
+        type: array
+      version:
+        type: integer
+    required:
+    - steps
+    - version
+    type: object
+  transform.RecipeStep:
+    properties:
+      background:
+        description: 'pad color, #RRGGBB'
+        type: string
+      bitrate:
+        type: string
+      duration:
+        type: number
+      format:
+        description: encode
+        type: string
+      height:
+        type: integer
+      loudness_lufs:
+        type: number
+      mode:
+        description: fit
+        type: string
+      mono:
+        type: boolean
+      op:
+        type: string
+      opacity:
+        description: |-
+          watermark — the asset is resolved server-side from the workspace
+          watermark system tag; client-supplied IDs are overwritten.
+        type: number
+      quality:
+        type: integer
+      start:
+        description: trim (seconds)
+        type: number
+      strip:
+        description: audio
+        type: boolean
+      watermark_asset_id:
+        type: string
+      width:
+        type: integer
+    required:
+    - op
     type: object
   transform.ResolutionPreset:
     properties:
@@ -5770,6 +5899,189 @@ paths:
       summary: Create a folder
       tags:
       - Folders
+  /api/v1/recipes:
+    get:
+      description: Returns the read-only built-in recipes followed by the workspace's
+        saved recipes (by name). Use the recipe JSON as the params of a <code>recipe</code>
+        variant.
+      parameters:
+      - description: Only recipes for this asset kind
+        enum:
+        - image
+        - video
+        - audio
+        in: query
+        name: source_kind
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.ListRecipesResponse'
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: invalid_source_kind
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List recipes
+      tags:
+      - Recipes
+    post:
+      consumes:
+      - application/json
+      description: Validates the recipe against its source kind and stores its canonical
+        form. Watermark asset IDs are not stored; the watermark is resolved from the
+        workspace watermark tag when a variant is created. Names are unique per workspace
+        (case-insensitive). Requires editor role or above.
+      parameters:
+      - description: Recipe
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.CreateRecipeRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/api.RecipeResponse'
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Not an editor
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: recipe_name_taken
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: 'Validation failed, e.g. invalid_recipe: steps[0].op: unknown_op'
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Save a recipe
+      tags:
+      - Recipes
+  /api/v1/recipes/{id}:
+    delete:
+      description: Existing variants created from the recipe are not affected. Built-in
+        recipes are read-only (403). Requires editor role or above.
+      parameters:
+      - description: Recipe ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Not an editor, or builtin_recipe_readonly
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Recipe not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a recipe
+      tags:
+      - Recipes
+    get:
+      parameters:
+      - description: Recipe ID (built-in IDs start with builtin:)
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.RecipeResponse'
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Recipe not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a recipe
+      tags:
+      - Recipes
+    put:
+      consumes:
+      - application/json
+      description: Changes only the fields present in the body. The source kind is
+        fixed at creation. Existing variants keep the recipe they were created with.
+        Built-in recipes are read-only (403). Requires editor role or above.
+      parameters:
+      - description: Recipe ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to change
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.UpdateRecipeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.RecipeResponse'
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Not an editor, or builtin_recipe_readonly
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Recipe not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: recipe_name_taken
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a recipe
+      tags:
+      - Recipes
   /api/v1/shares:
     get:
       description: Returns all shares created in the workspace.

@@ -174,11 +174,17 @@ var recipeOpKinds = map[string][]string{
 // with defaults filled in and format IDs canonicalized. The result is the
 // canonical form stored as variant params.
 func NormalizeRecipe(r Recipe, sourceMime string) (Recipe, error) {
+	return NormalizeRecipeForKind(r, SourceKind(sourceMime))
+}
+
+// NormalizeRecipeForKind is NormalizeRecipe for a source kind (image, video
+// or audio) rather than a concrete MIME type. Saved recipes are validated
+// this way, since they are not tied to one asset.
+func NormalizeRecipeForKind(r Recipe, srcKind string) (Recipe, error) {
 	if r.Version != RecipeVersion {
 		return Recipe{}, recipeErr("version", "unsupported_version")
 	}
-	srcKind := SourceKind(sourceMime)
-	if srcKind == "" {
+	if _, ok := recipeOutputKinds[srcKind]; !ok {
 		return Recipe{}, recipeErr("", "unsupported_source")
 	}
 	if len(r.Steps) == 0 {

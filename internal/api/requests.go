@@ -12,6 +12,9 @@ import (
 	"damask/server/internal/service"
 )
 
+// msgInvalidJSON is the validation message for a field holding malformed JSON.
+const msgInvalidJSON = "invalid json"
+
 const (
 	minPasswordLength           = 8
 	maxDisplayNameLength        = 100
@@ -609,7 +612,7 @@ func (r *CreateVariantRequest) Valid(_ context.Context) map[string]string {
 		p["type"] = validationRequired
 	}
 	if len(r.Params) > 0 && !json.Valid(r.Params) {
-		p["params"] = "invalid json"
+		p["params"] = msgInvalidJSON
 	}
 	return p
 }
@@ -965,6 +968,53 @@ func (r *PatchProjectFieldsRequest) Valid(_ context.Context) map[string]string {
 	p := map[string]string{}
 	if len(r.Values) == 0 {
 		p["values"] = validationRequired
+	}
+	return p
+}
+
+// -- recipes.go ---------------------------------------------------------------
+
+type CreateRecipeRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// SourceKind is the asset kind the recipe applies to: image, video or audio.
+	SourceKind string `json:"source_kind"`
+	// Recipe is a transform recipe: {"version": 1, "steps": [...]}.
+	Recipe json.RawMessage `json:"recipe" swaggertype:"object"`
+}
+
+func (r *CreateRecipeRequest) Valid(_ context.Context) map[string]string {
+	p := map[string]string{}
+	if strings.TrimSpace(r.Name) == "" {
+		p["name"] = validationRequired
+	}
+	if r.SourceKind == "" {
+		p["source_kind"] = validationRequired
+	}
+	switch {
+	case len(r.Recipe) == 0:
+		p["recipe"] = validationRequired
+	case !json.Valid(r.Recipe):
+		p["recipe"] = msgInvalidJSON
+	}
+	return p
+}
+
+// UpdateRecipeRequest changes only the fields that are present. The source
+// kind cannot change.
+type UpdateRecipeRequest struct {
+	Name        *string         `json:"name"`
+	Description *string         `json:"description"`
+	Recipe      json.RawMessage `json:"recipe"      swaggertype:"object"`
+}
+
+func (r *UpdateRecipeRequest) Valid(_ context.Context) map[string]string {
+	p := map[string]string{}
+	if r.Name != nil && strings.TrimSpace(*r.Name) == "" {
+		p["name"] = validationRequired
+	}
+	if len(r.Recipe) > 0 && !json.Valid(r.Recipe) {
+		p["recipe"] = msgInvalidJSON
 	}
 	return p
 }

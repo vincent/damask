@@ -5086,6 +5086,280 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/recipes": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the read-only built-in recipes followed by the workspace's saved recipes (by name). Use the recipe JSON as the params of a \u003ccode\u003erecipe\u003c/code\u003e variant.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Recipes"
+                ],
+                "summary": "List recipes",
+                "parameters": [
+                    {
+                        "enum": [
+                            "image",
+                            "video",
+                            "audio"
+                        ],
+                        "type": "string",
+                        "description": "Only recipes for this asset kind",
+                        "name": "source_kind",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.ListRecipesResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "invalid_source_kind",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Validates the recipe against its source kind and stores its canonical form. Watermark asset IDs are not stored; the watermark is resolved from the workspace watermark tag when a variant is created. Names are unique per workspace (case-insensitive). Requires editor role or above.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Recipes"
+                ],
+                "summary": "Save a recipe",
+                "parameters": [
+                    {
+                        "description": "Recipe",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.CreateRecipeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/api.RecipeResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not an editor",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "recipe_name_taken",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed, e.g. invalid_recipe: steps[0].op: unknown_op",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/recipes/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Recipes"
+                ],
+                "summary": "Get a recipe",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Recipe ID (built-in IDs start with builtin:)",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.RecipeResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Recipe not found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Changes only the fields present in the body. The source kind is fixed at creation. Existing variants keep the recipe they were created with. Built-in recipes are read-only (403). Requires editor role or above.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Recipes"
+                ],
+                "summary": "Update a recipe",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Recipe ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Fields to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.UpdateRecipeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.RecipeResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not an editor, or builtin_recipe_readonly",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Recipe not found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "recipe_name_taken",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Existing variants created from the recipe are not affected. Built-in recipes are read-only (403). Requires editor role or above.",
+                "tags": [
+                    "Recipes"
+                ],
+                "summary": "Delete a recipe",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Recipe ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "Not authenticated",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not an editor, or builtin_recipe_readonly",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Recipe not found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/shares": {
             "get": {
                 "security": [
@@ -8951,6 +9225,31 @@ const docTemplate = `{
                 }
             }
         },
+        "api.CreateRecipeRequest": {
+            "type": "object",
+            "required": [
+                "description",
+                "name",
+                "recipe",
+                "source_kind"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "recipe": {
+                    "description": "Recipe is a transform recipe: {\"version\": 1, \"steps\": [...]}.",
+                    "type": "object"
+                },
+                "source_kind": {
+                    "description": "SourceKind is the asset kind the recipe applies to: image, video or audio.",
+                    "type": "string"
+                }
+            }
+        },
         "api.CreateShareRequest": {
             "type": "object",
             "required": [
@@ -9573,6 +9872,20 @@ const docTemplate = `{
                 }
             }
         },
+        "api.ListRecipesResponse": {
+            "type": "object",
+            "required": [
+                "recipes"
+            ],
+            "properties": {
+                "recipes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.RecipeResponse"
+                    }
+                }
+            }
+        },
         "api.ListTextTracksResponse": {
             "type": "object",
             "required": [
@@ -9874,6 +10187,51 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "label": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.RecipeResponse": {
+            "type": "object",
+            "required": [
+                "builtin",
+                "description",
+                "id",
+                "name",
+                "recipe",
+                "source_kind"
+            ],
+            "properties": {
+                "builtin": {
+                    "description": "Builtin recipes ship with the server and are read-only.",
+                    "type": "boolean"
+                },
+                "created_at": {
+                    "description": "CreatedAt and UpdatedAt are empty for built-in recipes.",
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "recipe": {
+                    "$ref": "#/definitions/transform.Recipe"
+                },
+                "source_kind": {
+                    "description": "SourceKind is the asset kind the recipe applies to.",
+                    "type": "string",
+                    "enum": [
+                        "image",
+                        "video",
+                        "audio"
+                    ]
+                },
+                "updated_at": {
                     "type": "string"
                 }
             }
@@ -10412,6 +10770,25 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                }
+            }
+        },
+        "api.UpdateRecipeRequest": {
+            "type": "object",
+            "required": [
+                "description",
+                "name",
+                "recipe"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "recipe": {
+                    "type": "object"
                 }
             }
         },
@@ -11499,6 +11876,83 @@ const docTemplate = `{
                 },
                 "supports_quality": {
                     "type": "boolean"
+                }
+            }
+        },
+        "transform.Recipe": {
+            "type": "object",
+            "required": [
+                "steps",
+                "version"
+            ],
+            "properties": {
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/transform.RecipeStep"
+                    }
+                },
+                "version": {
+                    "type": "integer"
+                }
+            }
+        },
+        "transform.RecipeStep": {
+            "type": "object",
+            "required": [
+                "op"
+            ],
+            "properties": {
+                "background": {
+                    "description": "pad color, #RRGGBB",
+                    "type": "string"
+                },
+                "bitrate": {
+                    "type": "string"
+                },
+                "duration": {
+                    "type": "number"
+                },
+                "format": {
+                    "description": "encode",
+                    "type": "string"
+                },
+                "height": {
+                    "type": "integer"
+                },
+                "loudness_lufs": {
+                    "type": "number"
+                },
+                "mode": {
+                    "description": "fit",
+                    "type": "string"
+                },
+                "mono": {
+                    "type": "boolean"
+                },
+                "op": {
+                    "type": "string"
+                },
+                "opacity": {
+                    "description": "watermark — the asset is resolved server-side from the workspace\nwatermark system tag; client-supplied IDs are overwritten.",
+                    "type": "number"
+                },
+                "quality": {
+                    "type": "integer"
+                },
+                "start": {
+                    "description": "trim (seconds)",
+                    "type": "number"
+                },
+                "strip": {
+                    "description": "audio",
+                    "type": "boolean"
+                },
+                "watermark_asset_id": {
+                    "type": "string"
+                },
+                "width": {
+                    "type": "integer"
                 }
             }
         },

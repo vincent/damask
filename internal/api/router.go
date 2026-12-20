@@ -68,6 +68,7 @@ type Server struct {
 	storageSvc          service.StorageService
 	visualSimilaritySvc *visualsimilarity.Service
 	embedTokens         service.EmbedTokenService
+	recipes             service.RecipeService
 	autoTag             service.AutoTagService
 	bcryptCost          int
 	roleCache           *roleCache
@@ -120,6 +121,7 @@ func NewHTTPServer(
 		storageSvc:          deps.StorageSvc,
 		visualSimilaritySvc: deps.VisualSimilarity,
 		embedTokens:         deps.EmbedTokens,
+		recipes:             deps.Recipes,
 		autoTag:             deps.AutoTag,
 		bcryptCost:          bcryptCost,
 		roleCache:           newRoleCache(),
@@ -475,6 +477,13 @@ func NewRouter(
 	api.Post("/assets/:id/embed-token", auth.RequireRole(getRoleFn, auth.Editor), s.handleCreateEmbedToken)
 	api.Get("/assets/:id/embed-token", s.handleGetEmbedToken)
 	api.Delete("/assets/:id/embed-token", auth.RequireRole(getRoleFn, auth.Editor), s.handleDeleteEmbedToken)
+
+	// Recipes — built-ins are read-only; writes need editor.
+	api.Get("/recipes", s.handleListRecipes)
+	api.Get("/recipes/:id", s.handleGetRecipe)
+	api.Post("/recipes", auth.RequireRole(getRoleFn, auth.Editor), s.handleCreateRecipe)
+	api.Put("/recipes/:id", auth.RequireRole(getRoleFn, auth.Editor), s.handleUpdateRecipe)
+	api.Delete("/recipes/:id", auth.RequireRole(getRoleFn, auth.Editor), s.handleDeleteRecipe)
 
 	// Variants
 	api.Get("/variants/validate-command", s.handleValidateCustomFFmpegCommand)
