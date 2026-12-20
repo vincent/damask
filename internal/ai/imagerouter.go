@@ -453,6 +453,11 @@ func (p *imageRouterProvider) TagText(_ context.Context, _, _ string) (string, e
 	return "", errors.New("imagerouter: TagText not supported")
 }
 
+// GenerateJSON is not supported by ImageRouter (no CapTextGeneration).
+func (p *imageRouterProvider) GenerateJSON(_ context.Context, _, _, _ string) (string, error) {
+	return "", ErrNotCapable
+}
+
 func (p *imageRouterProvider) ListModels(ctx context.Context) ([]Model, error) {
 	const cacheKey = string(ProviderImageRouter)
 	if cached, ok := modelCache.Get(cacheKey); ok {

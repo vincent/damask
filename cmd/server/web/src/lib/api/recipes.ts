@@ -7,6 +7,7 @@ export type SavedRecipe = definitions['api.RecipeResponse']
 export type Recipe = definitions['transform.Recipe']
 export type RecipeStep = definitions['transform.RecipeStep']
 export type RecipeSourceKind = SavedRecipe['source_kind']
+export type GeneratedRecipe = definitions['api.GeneratedRecipeResponse']
 
 export interface CreateRecipeParams {
   name: string
@@ -49,6 +50,21 @@ export const recipeApi = {
   update: (id: string, params: UpdateRecipeParams) =>
     apiFetch<SavedRecipe>(`/api/v1/recipes/${encodeURIComponent(id)}`, {
       method: 'PUT',
+      body: JSON.stringify(params),
+    }),
+
+  /**
+   * POST /api/v1/recipes/generate (editor+) — turns a description into a
+   * validated, unsaved recipe. Pass the recipe being edited to modify it.
+   * Errors: ai_not_configured (409), ai_recipe_invalid (422), ai_unavailable (502).
+   */
+  generate: (params: {
+    prompt: string
+    source_kind: RecipeSourceKind
+    recipe?: Recipe
+  }) =>
+    apiFetch<GeneratedRecipe>('/api/v1/recipes/generate', {
+      method: 'POST',
       body: JSON.stringify(params),
     }),
 

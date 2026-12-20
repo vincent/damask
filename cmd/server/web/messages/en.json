@@ -1361,5 +1361,20 @@
   "recipe_error_description_too_long": "The description must be 500 characters or fewer.",
   "recipe_error_name_taken": "A recipe with this name already exists.",
   "recipe_error_builtin_readonly": "Built-in recipes cannot be changed. Duplicate it instead.",
-  "recipe_error_no_watermark": "No watermark image is set for this workspace. Tag an image as watermark first."
+  "recipe_error_no_watermark": "No watermark image is set for this workspace. Tag an image as watermark first.",
+  "recipe_ai_toggle": "Describe it with AI",
+  "recipe_ai_prompt_label": "Describe the output you want",
+  "recipe_ai_hint": "The recipe is filled in below for you to review. Nothing is created until you confirm. Ctrl+Enter to generate.",
+  "recipe_ai_generate": "Generate recipe",
+  "recipe_ai_generating": "Generating…",
+  "recipe_ai_done": "Recipe updated from your description. Review it below.",
+  "recipe_ai_failed": "Could not generate a recipe.",
+  "recipe_ai_not_configured": "No AI provider is set up for this workspace.",
+  "recipe_ai_configure_link": "Set up an AI provider",
+  "recipe_ai_unavailable": "The AI service did not respond. Try again in a moment.",
+  "recipe_ai_invalid": "The AI could not turn that into a valid recipe. Try rephrasing.",
+  "recipe_ai_prompt_too_long": "The description must be 1000 characters or fewer.",
+  "recipe_ai_placeholder_image": "e.g. Square 1080px WebP thumbnail with our watermark",
+  "recipe_ai_placeholder_video": "e.g. Vertical clip for TikTok, first 30 seconds, without sound",
+  "recipe_ai_placeholder_audio": "e.g. Podcast-ready mono MP3 at -16 LUFS"
 }

@@ -2591,6 +2591,43 @@ export interface paths {
       };
     };
   };
+  readonly "/api/v1/recipes/generate": {
+    /** Uses the workspace's AI provider (OpenRouter) to turn a plain-language description into a recipe for the given asset kind. The result is validated like a saved recipe but is not stored. Pass the recipe being edited as <code>recipe</code> to modify it. Requires editor role or above. */
+    readonly post: {
+      readonly parameters: {
+        readonly body: {
+          /** Description and asset kind */
+          readonly body: definitions["api.GenerateRecipeRequest"];
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: definitions["api.GeneratedRecipeResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Not an editor */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** ai_not_configured: no AI provider key for the workspace */
+        readonly 409: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Validation failed (prompt_required, prompt_too_long, invalid_source_kind) or ai_recipe_invalid */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** ai_unavailable: the AI provider call failed */
+        readonly 502: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
   readonly "/api/v1/recipes/{id}": {
     readonly get: {
       readonly parameters: {
@@ -4634,6 +4671,26 @@ export interface definitions {
     readonly project_id: string;
     readonly slug?: string;
     readonly workspace_id: string;
+  };
+  readonly "api.GenerateRecipeRequest": {
+    /** @description Prompt describes the wanted output in plain language (max 1000 characters). */
+    readonly prompt: string;
+    /**
+     * @description Recipe is the recipe currently being edited, if any; the assistant
+     * modifies it when the prompt describes a change.
+     */
+    readonly recipe?: { readonly [key: string]: unknown };
+    /** @description SourceKind is the asset kind the recipe applies to: image, video or audio. */
+    readonly source_kind: string;
+  };
+  readonly "api.GeneratedRecipeResponse": {
+    /**
+     * @description Notes explains assumptions or parts of the request the recipe cannot
+     * express, in the request's language. May be empty.
+     */
+    readonly notes: string;
+    /** @description Recipe is validated for the requested source kind but not saved. */
+    readonly recipe: definitions["transform.Recipe"];
   };
   readonly "api.GetAssetFieldsResponse": {
     readonly fields: readonly definitions["api.assetFieldValueResponse"][];

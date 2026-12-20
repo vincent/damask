@@ -311,3 +311,60 @@ func TestOpenRouterProvider_ListModels_ErrorNotCached(t *testing.T) {
 		t.Fatalf("expected 2 HTTP calls (error not cached), got %d", calls)
 	}
 }
+
+func TestOpenRouterProvider_GenerateJSON_SendsSystemPromptInJSONMode(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"ok":true}`}}},
+		})
+	}))
+	defer srv.Close()
+
+	p := newOR(t, srv, "sk-or-test", "", "")
+	if p.Capabilities()&ai.CapTextGeneration == 0 {
+		t.Fatal("openrouter should declare CapTextGeneration")
+	}
+	got, err := p.GenerateJSON(context.Background(), ai.DefaultTextModel, "be a recipe", "make it vertical")
+	if err != nil {
+		t.Fatalf("GenerateJSON: %v", err)
+	}
+	if got != `{"ok":true}` {
+		t.Fatalf("content = %q", got)
+	}
+	if rf, _ := gotBody["response_format"].(map[string]any); rf["type"] != "json_object" {
+		t.Errorf("response_format = %v", gotBody["response_format"])
+	}
+	msgs, _ := gotBody["messages"].([]any)
+	if len(msgs) != 2 {
+		t.Fatalf("messages = %v", gotBody["messages"])
+	}
+	sys, _ := msgs[0].(map[string]any)
+	usr, _ := msgs[1].(map[string]any)
+	if sys["role"] != "system" || sys["content"] != "be a recipe" || usr["role"] != "user" ||
+		usr["content"] != "make it vertical" {
+		t.Errorf("messages = %v", msgs)
+	}
+}
+
+func TestOpenRouterProvider_GenerateJSON_APIError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+
+	p := newOR(t, srv, "sk-or-test", "", "")
+	if _, err := p.GenerateJSON(
+		context.Background(),
+		ai.DefaultTextModel,
+		"s",
+		"p",
+	); !errors.Is(
+		err,
+		ai.ErrGenerateJSONAPIError,
+	) {
+		t.Fatalf("expected ErrGenerateJSONAPIError, got %v", err)
+	}
+}

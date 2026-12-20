@@ -12,6 +12,7 @@
   import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
   import Button from '$lib/components/ui/Button.svelte'
   import RecipeEditor from '$lib/components/recipes/RecipeEditor.svelte'
+  import RecipeAssistant from '$lib/components/recipes/RecipeAssistant.svelte'
   import {
     defaultDraft,
     draftFromRecipe,
@@ -93,6 +94,20 @@
     draft = r
       ? draftFromRecipe(r.recipe)
       : defaultDraft(formats, source ?? 'image')
+  }
+
+  /** Loads an AI-generated recipe into the editor for review. */
+  function applyGenerated(recipe: Recipe) {
+    selectedId = ''
+    serverErrors = {}
+    attempted = false
+    draft = draftFromRecipe(recipe)
+  }
+
+  /** The current draft as a recipe, for the assistant to modify. */
+  function currentRecipe(): Recipe | undefined {
+    if (!source) return undefined
+    return draftToRecipe(draft, formats)
   }
 
   /** Validates the draft; returns the API recipe or null when invalid. */
@@ -200,6 +215,16 @@
         </select>
       {/if}
     </div>
+
+    {#if canEdit}
+      <RecipeAssistant
+        {source}
+        current={currentRecipe}
+        disabled={creating || saving}
+        onGenerated={applyGenerated}
+        idPrefix="variant-recipe-ai"
+      />
+    {/if}
 
     <RecipeEditor
       {source}

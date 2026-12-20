@@ -8,11 +8,12 @@ import (
 
 // MockRecipeService is a function-field implementation of service.RecipeService.
 type MockRecipeService struct {
-	ListFn   func(ctx context.Context, workspaceID, sourceKind string) ([]service.RecipeDTO, error)
-	GetFn    func(ctx context.Context, workspaceID, id string) (*service.RecipeDTO, error)
-	CreateFn func(ctx context.Context, p service.CreateRecipeParams) (*service.RecipeDTO, error)
-	UpdateFn func(ctx context.Context, p service.UpdateRecipeParams) (*service.RecipeDTO, error)
-	DeleteFn func(ctx context.Context, p service.DeleteRecipeParams) error
+	ListFn     func(ctx context.Context, workspaceID, sourceKind string) ([]service.RecipeDTO, error)
+	GetFn      func(ctx context.Context, workspaceID, id string) (*service.RecipeDTO, error)
+	CreateFn   func(ctx context.Context, p service.CreateRecipeParams) (*service.RecipeDTO, error)
+	UpdateFn   func(ctx context.Context, p service.UpdateRecipeParams) (*service.RecipeDTO, error)
+	DeleteFn   func(ctx context.Context, p service.DeleteRecipeParams) error
+	GenerateFn func(ctx context.Context, p service.GenerateRecipeParams) (*service.GeneratedRecipeDTO, error)
 }
 
 func NewRecipeService() *MockRecipeService { return &MockRecipeService{} }
@@ -50,4 +51,14 @@ func (m *MockRecipeService) Delete(ctx context.Context, p service.DeleteRecipePa
 		return m.DeleteFn(ctx, p)
 	}
 	return nil
+}
+
+func (m *MockRecipeService) Generate(
+	ctx context.Context,
+	p service.GenerateRecipeParams,
+) (*service.GeneratedRecipeDTO, error) {
+	if m.GenerateFn != nil {
+		return m.GenerateFn(ctx, p)
+	}
+	return nil, nil //nolint:nilnil // mock
 }

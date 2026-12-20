@@ -82,15 +82,17 @@ type DeleteRecipeParams struct {
 type recipeService struct {
 	recipes repository.RecipeRepository
 	audit   audit.Writer
+	model   RecipeTextModel // nil disables Generate (ai_not_configured)
 }
 
 // NewRecipeService returns a RecipeService.
 // Create, update and delete are recorded as workspace-level audit events.
-func NewRecipeService(recipes repository.RecipeRepository, aw audit.Writer) RecipeService {
+// model powers Generate (text to recipe); nil disables it.
+func NewRecipeService(recipes repository.RecipeRepository, aw audit.Writer, model RecipeTextModel) RecipeService {
 	if aw == nil {
 		aw = audit.NopWriter{}
 	}
-	return &recipeService{recipes: recipes, audit: aw}
+	return &recipeService{recipes: recipes, audit: aw, model: model}
 }
 
 // List returns the built-in recipes followed by the workspace's recipes,

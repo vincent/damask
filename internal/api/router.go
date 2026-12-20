@@ -482,6 +482,7 @@ func NewRouter(
 	api.Get("/recipes", s.handleListRecipes)
 	api.Get("/recipes/:id", s.handleGetRecipe)
 	api.Post("/recipes", auth.RequireRole(getRoleFn, auth.Editor), s.handleCreateRecipe)
+	api.Post("/recipes/generate", auth.RequireRole(getRoleFn, auth.Editor), s.handleGenerateRecipe)
 	api.Put("/recipes/:id", auth.RequireRole(getRoleFn, auth.Editor), s.handleUpdateRecipe)
 	api.Delete("/recipes/:id", auth.RequireRole(getRoleFn, auth.Editor), s.handleDeleteRecipe)
 

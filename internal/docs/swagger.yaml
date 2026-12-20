@@ -882,6 +882,40 @@ definitions:
     - project_id
     - workspace_id
     type: object
+  api.GenerateRecipeRequest:
+    properties:
+      prompt:
+        description: Prompt describes the wanted output in plain language (max 1000
+          characters).
+        type: string
+      recipe:
+        description: |-
+          Recipe is the recipe currently being edited, if any; the assistant
+          modifies it when the prompt describes a change.
+        type: object
+      source_kind:
+        description: 'SourceKind is the asset kind the recipe applies to: image, video
+          or audio.'
+        type: string
+    required:
+    - prompt
+    - source_kind
+    type: object
+  api.GeneratedRecipeResponse:
+    properties:
+      notes:
+        description: |-
+          Notes explains assumptions or parts of the request the recipe cannot
+          express, in the request's language. May be empty.
+        type: string
+      recipe:
+        allOf:
+        - $ref: '#/definitions/transform.Recipe'
+        description: Recipe is validated for the requested source kind but not saved.
+    required:
+    - notes
+    - recipe
+    type: object
   api.GetAssetFieldsResponse:
     properties:
       fields:
@@ -6084,6 +6118,54 @@ paths:
       security:
       - BearerAuth: []
       summary: Update a recipe
+      tags:
+      - Recipes
+  /api/v1/recipes/generate:
+    post:
+      consumes:
+      - application/json
+      description: Uses the workspace's AI provider (OpenRouter) to turn a plain-language
+        description into a recipe for the given asset kind. The result is validated
+        like a saved recipe but is not stored. Pass the recipe being edited as <code>recipe</code>
+        to modify it. Requires editor role or above.
+      parameters:
+      - description: Description and asset kind
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.GenerateRecipeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.GeneratedRecipeResponse'
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Not an editor
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: 'ai_not_configured: no AI provider key for the workspace'
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: Validation failed (prompt_required, prompt_too_long, invalid_source_kind)
+            or ai_recipe_invalid
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "502":
+          description: 'ai_unavailable: the AI provider call failed'
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Generate a recipe from a description
       tags:
       - Recipes
   /api/v1/shares:

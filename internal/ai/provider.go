@@ -63,6 +63,7 @@ var capNames = map[Capability]string{
 	CapVisionTag:          "vision tag suggestion",
 	CapTextTag:            "text tag suggestion",
 	CapAudioTranscription: "audio transcription",
+	CapTextGeneration:     "text generation",
 }
 
 func (c Capability) Names() []string {
@@ -84,7 +85,12 @@ const (
 	CapVisionTag                                 // image → suggested tags via vision model
 	CapTextTag                                   // extracted text → suggested tags via chat model
 	CapAudioTranscription                        // audio → transcript via speech-to-text model
+	CapTextGeneration                            // instructions + prompt → structured (JSON) text via chat model
 )
+
+// DefaultTextModel is the chat model used for text generation features
+// (e.g. text-to-recipe) when the caller does not choose one.
+const DefaultTextModel = "google/gemini-2.5-flash"
 
 // Provider is a configured, ready-to-use AI provider.
 // Only methods matching the provider's declared Capabilities are safe to call.
@@ -113,6 +119,10 @@ type Provider interface {
 	// TagText sends a text-only prompt to the provider's chat endpoint and returns
 	// the model's text response. Supported for providers that declare CapTextTag.
 	TagText(ctx context.Context, model, prompt string) (string, error)
+	// GenerateJSON sends system instructions and a user prompt to the
+	// provider's chat endpoint, asking for a single JSON object, and returns
+	// the raw response text. Supported for providers that declare CapTextGeneration.
+	GenerateJSON(ctx context.Context, model, system, prompt string) (string, error)
 }
 
 type ProviderWithModels struct {

@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const list = vi.fn()
 const create = vi.fn()
+const generate = vi.fn()
 
 vi.mock('$lib/api', async (importOriginal) => {
   const { capabilitiesFixture } =
@@ -13,7 +14,7 @@ vi.mock('$lib/api', async (importOriginal) => {
     variantApi: {
       capabilities: vi.fn().mockResolvedValue(capabilitiesFixture),
     },
-    recipeApi: { list, create },
+    recipeApi: { list, create, generate },
   }
 })
 
@@ -204,5 +205,33 @@ describe('VariantCreateRecipe', () => {
       'aria-invalid',
       'true'
     )
+  })
+
+  it('loads an AI-generated recipe into the editor', async () => {
+    generate.mockResolvedValue({ recipe: tiktok.recipe, notes: '' })
+    const handleCreate = renderTool()
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Describe it with AI' })
+    )
+    await fireEvent.input(
+      screen.getByLabelText('Describe the output you want'),
+      { target: { value: 'vertical for tiktok' } }
+    )
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Generate recipe' })
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText('Width')).toHaveValue(1080)
+    )
+    // The current draft (blank MP4 recipe) is sent for modification.
+    expect(generate).toHaveBeenCalledWith({
+      prompt: 'vertical for tiktok',
+      source_kind: 'video',
+      recipe: { version: 1, steps: [{ op: 'encode', format: 'mp4' }] },
+    })
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Create variant' })
+    )
+    expect(handleCreate).toHaveBeenCalledWith('recipe', tiktok.recipe)
   })
 })
