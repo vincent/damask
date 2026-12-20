@@ -34,6 +34,7 @@
     Plug,
     ScanSearch,
     Settings2,
+    ChefHat,
     Upload,
     Tags,
     User,
@@ -87,6 +88,12 @@
       label: () => m.custom_fields_title(),
       path: '/library/settings/custom-fields',
       icon: Settings2,
+    },
+    {
+      id: 'recipes',
+      label: () => m.recipes_title(),
+      path: '/library/settings/recipes',
+      icon: ChefHat,
     },
     {
       id: 'integrations',

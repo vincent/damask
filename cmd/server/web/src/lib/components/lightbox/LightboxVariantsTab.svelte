@@ -26,6 +26,7 @@
   import CreateVariantAutomationModal from '$lib/components/variants/CreateVariantAutomationModal.svelte'
   import { viewportStore } from '$lib/stores/viewport.svelte'
   import { m } from '$lib/paraglide/messages'
+  import { recipeApiErrorMessage } from '$lib/recipes/recipeMessages'
 
   // Server validation codes with translated messages.
   const VARIANT_ERROR_MESSAGES: Record<string, () => string> = {
@@ -133,6 +134,9 @@
             label: m.audio_normalize_tab(),
           },
         ]
+      : []),
+    ...(isImage || isVideo || isAudio
+      ? [{ id: 'recipe' as VariantTab, label: m.variant_tool_recipe() }]
       : []),
     {
       id: 'custom_ffmpeg' as VariantTab,
@@ -251,7 +255,8 @@
       pendingVariantAssetId = null
       createError =
         e instanceof Error
-          ? (VARIANT_ERROR_MESSAGES[e.message]?.() ?? e.message)
+          ? (VARIANT_ERROR_MESSAGES[e.message]?.() ??
+            recipeApiErrorMessage(e.message))
           : m.variant_create_failed()
       toastStore.show(createError, 'error')
     } finally {
