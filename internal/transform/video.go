@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -415,23 +416,44 @@ func ffmpegOutputFilters(format, resolution string) string {
 	return strings.Join(filters, ",")
 }
 
-// resolutionPreset describes a named output resolution. Height-only presets
-// (width 0) keep the source aspect ratio. Fixed-frame presets fit the source
+// ResolutionPreset describes a named output resolution. Height-only presets
+// (Width 0) keep the source aspect ratio. Fixed-frame presets fit the source
 // inside the target frame and pad the remainder, so video is never stretched.
-type resolutionPreset struct {
-	width, height int
+// NominalWidth is the 16:9 (or 4:3) width a height-only preset implies; image
+// forms use it to pre-fill width and height.
+type ResolutionPreset struct {
+	ID           string `json:"id"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	NominalWidth int    `json:"nominal_width"`
 }
 
-var resolutionPresets = map[string]resolutionPreset{
-	"1080p":            {0, 1080},
-	"720p":             {0, 720},
-	"480p":             {0, 480},
-	"tiktok":           {1080, 1920},
-	"instagram":        {1080, 1920},
-	"youtube_shorts":   {1080, 1920},
-	"youtube_standard": {1920, 1080},
-	"linkedin":         {1920, 1080},
-	"facebook":         {1080, 1080},
+// videoResolutionPresets lists the presets in display order.
+//
+//nolint:mnd // preset table: the pixel sizes are the data.
+var videoResolutionPresets = []ResolutionPreset{
+	{ID: "1080p", Height: 1080, NominalWidth: 1920},
+	{ID: "720p", Height: 720, NominalWidth: 1280},
+	{ID: "480p", Height: 480, NominalWidth: 640},
+	{ID: "tiktok", Width: 1080, Height: 1920, NominalWidth: 1080},
+	{ID: "instagram", Width: 1080, Height: 1920, NominalWidth: 1080},
+	{ID: "youtube_shorts", Width: 1080, Height: 1920, NominalWidth: 1080},
+	{ID: "youtube_standard", Width: 1920, Height: 1080, NominalWidth: 1920},
+	{ID: "linkedin", Width: 1920, Height: 1080, NominalWidth: 1920},
+	{ID: "facebook", Width: 1080, Height: 1080, NominalWidth: 1080},
+}
+
+var resolutionPresets = func() map[string]ResolutionPreset {
+	m := make(map[string]ResolutionPreset, len(videoResolutionPresets))
+	for _, p := range videoResolutionPresets {
+		m[p.ID] = p
+	}
+	return m
+}()
+
+// VideoResolutionPresets returns the named video resolution presets in display order.
+func VideoResolutionPresets() []ResolutionPreset {
+	return slices.Clone(videoResolutionPresets)
 }
 
 // ValidVideoResolution reports whether res is empty (unchanged) or a known preset.
@@ -450,11 +472,11 @@ func ffmpegResolutionFilters(res string) string {
 	if !ok {
 		return ""
 	}
-	if p.width == 0 {
-		return fmt.Sprintf("scale=-2:%d", p.height)
+	if p.Width == 0 {
+		return fmt.Sprintf("scale=-2:%d", p.Height)
 	}
 	return fmt.Sprintf(
 		"scale=%[1]d:%[2]d:force_original_aspect_ratio=decrease,pad=%[1]d:%[2]d:(ow-iw)/2:(oh-ih)/2",
-		p.width, p.height,
+		p.Width, p.Height,
 	)
 }

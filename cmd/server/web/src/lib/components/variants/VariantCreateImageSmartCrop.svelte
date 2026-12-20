@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
   import { untrack } from 'svelte'
   import { authStore } from '$lib/stores/auth.svelte'
   import Button from '$lib/components/ui/Button.svelte'
@@ -19,8 +20,8 @@
 
   let width = $state(untrack(() => (initialParams?.width as number) ?? 400))
   let height = $state(untrack(() => (initialParams?.height as number) ?? 400))
-  let format = $state<'jpeg' | 'png' | 'tiff'>(
-    untrack(() => (initialParams?.format as 'jpeg' | 'png' | 'tiff') ?? 'jpeg')
+  let format = $state<string>(
+    untrack(() => (initialParams?.format as string) ?? 'jpeg')
   )
   let quality = $state(untrack(() => (initialParams?.quality as number) ?? 85))
 
@@ -86,13 +87,13 @@
   <div>
     <label for="variant-{kind}-format" class="field-label">{m.format()}</label>
     <div class="flex gap-2">
-      {#each ['jpeg', 'png', 'tiff'] as fmt}
+      {#each variantCapabilities.formatsFor(kind) as fmt (fmt.id)}
         <button
           type="button"
-          class="toggle-btn flex-1 {format === fmt ? 'active' : ''}"
+          class="toggle-btn flex-1 {format === fmt.id ? 'active' : ''}"
           onclick={() => {
-            format = fmt as typeof format
-          }}>{fmt.toUpperCase()}</button
+            format = fmt.id
+          }}>{fmt.label}</button
         >
       {/each}
     </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
   import { untrack } from 'svelte'
   import { type Asset } from '$lib/api'
   import { authStore } from '$lib/stores/auth.svelte'
@@ -22,13 +23,11 @@
 
   const kind = 'video_transcode'
 
-  let transcodeFormat = $state<'mp4' | 'webm'>(
-    untrack(() => (initialParams?.format as 'mp4' | 'webm') ?? 'mp4')
+  let transcodeFormat = $state<string>(
+    untrack(() => (initialParams?.format as string) ?? 'mp4')
   )
-  let transcodeResolution = $state<'' | '1080p' | '720p' | '480p'>(
-    untrack(
-      () => (initialParams?.resolution as '' | '1080p' | '720p' | '480p') ?? ''
-    )
+  let transcodeResolution = $state<string>(
+    untrack(() => (initialParams?.resolution as string) ?? '')
   )
   let transcodeStripAudio = $state(
     untrack(() => (initialParams?.strip_audio as boolean) ?? false)
@@ -45,13 +44,13 @@
       >{m.output_format()}</label
     >
     <div class="flex gap-2">
-      {#each ['mp4', 'webm'] as fmt}
+      {#each variantCapabilities.formatsFor(kind) as fmt (fmt.id)}
         <button
           type="button"
-          class="toggle-btn flex-1 {transcodeFormat === fmt ? 'active' : ''}"
+          class="toggle-btn flex-1 {transcodeFormat === fmt.id ? 'active' : ''}"
           onclick={() => {
-            transcodeFormat = fmt as typeof transcodeFormat
-          }}>{fmt.toUpperCase()}</button
+            transcodeFormat = fmt.id
+          }}>{fmt.label}</button
         >
       {/each}
     </div>

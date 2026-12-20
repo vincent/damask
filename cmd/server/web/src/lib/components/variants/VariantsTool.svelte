@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { type Asset } from '$lib/api'
+  import { m } from '$lib/paraglide/messages'
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
   import VariantCreateImageResize from './VariantCreateImageResize.svelte'
   import VariantCreateImageWatermark from './VariantCreateImageWatermark.svelte'
   import VariantCreateImageConvert from './VariantCreateImageConvert.svelte'
@@ -53,9 +56,38 @@
     sessionActive,
     initialParams = null,
   }: Props = $props()
+
+  // Tools whose format or resolution pickers come from the server registry.
+  const REGISTRY_TOOLS = new Set<VariantTab>([
+    'image_resize',
+    'image_convert',
+    'image_crop',
+    'image_smart_crop',
+    'video_transcode',
+    'video_watermark',
+    'video_extract',
+    'audio_transcode',
+    'audio_normalize',
+  ])
+  const usesRegistry = $derived(REGISTRY_TOOLS.has(tool))
+
+  onMount(() => {
+    void variantCapabilities.load()
+  })
 </script>
 
-{#if tool === 'image_resize'}
+{#if usesRegistry && variantCapabilities.status === 'error'}
+  <div role="alert" class="caps-error">
+    <span>{m.variant_formats_load_failed()}</span>
+    <button
+      type="button"
+      class="caps-retry"
+      onclick={() => variantCapabilities.load()}>{m.retry()}</button
+    >
+  </div>
+{:else if usesRegistry && variantCapabilities.status !== 'ready'}
+  <p role="status" class="caps-loading">{m.loading()}</p>
+{:else if tool === 'image_resize'}
   <VariantCreateImageResize {asset} {creating} {handleCreate} {initialParams} />
 {:else if tool === 'image_watermark'}
   <VariantCreateImageWatermark
@@ -149,3 +181,35 @@
     {initialParams}
   />
 {/if}
+
+<style>
+  .caps-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--accent-danger);
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+  }
+  .caps-retry {
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    padding: 4px 10px;
+    font-size: 0.8125rem;
+  }
+  .caps-retry:focus-visible {
+    outline: 2px solid var(--accent-cta);
+    outline-offset: 2px;
+  }
+  .caps-loading {
+    margin-bottom: 12px;
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+  }
+</style>

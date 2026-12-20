@@ -22,6 +22,9 @@ export type SetVariantThumbnailResponse =
   definitions['api.SetVariantThumbnailResponse']
 export type RerunVariantResponse = definitions['api.RerunVariantResponse']
 export type ValidateCommandResponse = definitions['api.ValidateCommandResponse']
+export type VariantCapabilities = definitions['api.VariantCapabilitiesResponse']
+export type OutputFormat = definitions['transform.OutputFormat']
+export type ResolutionPreset = definitions['transform.ResolutionPreset']
 export type ParamHistoryEntry = definitions['api.ParamHistoryEntryResponse']
 export type VariantParamHistoryResponse =
   definitions['api.VariantParamHistoryResponse']
@@ -333,6 +336,10 @@ export const ingressApi = {
 
 /** Variant management endpoints — list, create, upload, delete, file/preview URLs. */
 export const variantApi = {
+  /** GET /api/v1/variants/capabilities — output formats per variant type and video resolution presets. */
+  capabilities: () =>
+    apiFetch<VariantCapabilities>('/api/v1/variants/capabilities'),
+
   /** GET /api/v1/assets/:id/variants — list all variants for an asset. */
   list: (assetId: string) =>
     apiFetch<ListVariantsResponse>(`/api/v1/assets/${assetId}/variants`),

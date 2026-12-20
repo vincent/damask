@@ -7,6 +7,7 @@
   import VariantFormatSelect from './VariantFormatSelect.svelte'
   import BitrateSelect from './BitrateSelect.svelte'
   import { m } from '$lib/paraglide/messages'
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
 
   interface Props {
     asset: Asset
@@ -23,21 +24,21 @@
   }: Props = $props()
 
   const kind = 'audio_transcode'
-  const formats = [
-    { value: 'mp3', label: 'MP3' },
-    { value: 'aac', label: 'AAC' },
-    { value: 'opus', label: 'Opus' },
-    { value: 'ogg', label: 'OGG' },
-    { value: 'flac', label: 'FLAC' },
-    { value: 'wav', label: 'WAV' },
-  ]
+  const formats = $derived(
+    variantCapabilities
+      .formatsFor(kind)
+      .map((f) => ({ value: f.id, label: f.label }))
+  )
 
   let format = $state(untrack(() => (initialParams?.format as string) ?? 'mp3'))
   let bitrate = $state(
     untrack(() => (initialParams?.bitrate as string) ?? '192k')
   )
   let mono = $state(untrack(() => (initialParams?.mono as boolean) ?? false))
-  const lossless = $derived(format === 'flac' || format === 'wav')
+  const lossless = $derived(
+    variantCapabilities.formatsFor(kind).find((f) => f.id === format)
+      ?.lossless ?? false
+  )
 </script>
 
 <div class="space-y-5">

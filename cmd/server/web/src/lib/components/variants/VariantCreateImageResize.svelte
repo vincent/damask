@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
   import { untrack } from 'svelte'
   import { authStore } from '$lib/stores/auth.svelte'
   import Button from '$lib/components/ui/Button.svelte'
@@ -32,8 +33,8 @@
   let resizeQuality = $state(
     untrack(() => (initialParams?.quality as number) ?? 85)
   )
-  let resizeFormat = $state<'jpeg' | 'png' | 'tiff'>(
-    untrack(() => (initialParams?.format as 'jpeg' | 'png' | 'tiff') ?? 'jpeg')
+  let resizeFormat = $state<string>(
+    untrack(() => (initialParams?.format as string) ?? 'jpeg')
   )
 
   let previewUrl = $state('')
@@ -160,14 +161,14 @@
   <div>
     <label for="variant-{kind}-format" class="field-label">{m.format()}</label>
     <div class="flex gap-2">
-      {#each ['jpeg', 'png', 'tiff'] as fmt}
+      {#each variantCapabilities.formatsFor(kind) as fmt (fmt.id)}
         <button
           type="button"
-          class="toggle-btn flex-1 {resizeFormat === fmt ? 'active' : ''}"
+          class="toggle-btn flex-1 {resizeFormat === fmt.id ? 'active' : ''}"
           onclick={() => {
-            resizeFormat = fmt as typeof resizeFormat
+            resizeFormat = fmt.id
             updatePreview()
-          }}>{fmt.toUpperCase()}</button
+          }}>{fmt.label}</button
         >
       {/each}
     </div>

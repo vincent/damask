@@ -26,6 +26,12 @@
   import CreateVariantAutomationModal from '$lib/components/variants/CreateVariantAutomationModal.svelte'
   import { viewportStore } from '$lib/stores/viewport.svelte'
   import { m } from '$lib/paraglide/messages'
+
+  // Server validation codes with translated messages.
+  const VARIANT_ERROR_MESSAGES: Record<string, () => string> = {
+    invalid_resolution: m.errors_invalid_resolution,
+    invalid_format: m.errors_invalid_format,
+  }
   import type { PanelTab } from './LightboxTabBar.svelte'
 
   interface Props {
@@ -245,9 +251,7 @@
       pendingVariantAssetId = null
       createError =
         e instanceof Error
-          ? e.message === 'invalid_resolution'
-            ? m.errors_invalid_resolution()
-            : e.message
+          ? (VARIANT_ERROR_MESSAGES[e.message]?.() ?? e.message)
           : m.variant_create_failed()
       toastStore.show(createError, 'error')
     } finally {

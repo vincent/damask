@@ -39,11 +39,14 @@ export const MIME_EXT: Record<string, string> = {
   'image/webp': '.webp',
   'image/gif': '.gif',
   'image/avif': '.avif',
+  'image/tiff': '.tiff',
   'video/mp4': '.mp4',
   'video/webm': '.webm',
   'audio/mpeg': '.mp3',
   'audio/mp4': '.m4a',
   'audio/wav': '.wav',
+  'audio/ogg': '.ogg',
+  'audio/flac': '.flac',
   'application/pdf': '.pdf',
 }
 
@@ -61,13 +64,15 @@ export function deriveVariantMime(
   if (key.endsWith('.mov')) return 'video/quicktime'
   if (key.endsWith('.mp3')) return 'audio/mpeg'
   if (key.endsWith('.aac')) return 'audio/aac'
-  if (key.endsWith('.ogg')) return 'audio/ogg'
+  if (key.endsWith('.m4a')) return 'audio/mp4'
+  if (key.endsWith('.ogg') || key.endsWith('.opus')) return 'audio/ogg'
   if (key.endsWith('.wav')) return 'audio/wav'
   if (key.endsWith('.flac')) return 'audio/flac'
   if (key.endsWith('.pdf')) return 'application/pdf'
   if (key.endsWith('.png')) return 'image/png'
   if (key.endsWith('.jpg') || key.endsWith('.jpeg')) return 'image/jpeg'
   if (key.endsWith('.webp')) return 'image/webp'
+  if (key.endsWith('.tiff') || key.endsWith('.tif')) return 'image/tiff'
   if (key.endsWith('.gif')) return 'image/gif'
   if (key.endsWith('.avif')) return 'image/avif'
   const t = variant.type ?? ''

@@ -3,8 +3,11 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 
+	"damask/server/internal/api"
 	"damask/server/internal/apperr"
 	"damask/server/internal/auth"
 	"damask/server/internal/service"
@@ -104,4 +107,36 @@ func TestAutomateVariantsConflictAndViewer(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.AssertStatus(t, resp, http.StatusForbidden)
+}
+
+func TestVariantCapabilities(t *testing.T) {
+	env := testutil.NewTestEnv(t)
+	req := testutil.BearerRequest(
+		http.MethodGet,
+		"/api/v1/variants/capabilities",
+		nil,
+		env.MintToken(t, "usr_1", "ws_1"),
+	)
+	resp, err := env.App.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.AssertStatus(t, resp, http.StatusOK)
+	var body api.VariantCapabilitiesResponse
+	testutil.DecodeJSON(t, resp, &body)
+	if len(body.Formats) == 0 || len(body.VideoResolutions) == 0 {
+		t.Fatalf("empty capabilities: %+v", body)
+	}
+	if got := body.VariantFormats["image_resize"]; !slices.Contains(got, "webp") {
+		t.Fatalf("image_resize formats = %v, want webp included", got)
+	}
+}
+
+func TestVariantCapabilitiesRequiresAuth(t *testing.T) {
+	env := testutil.NewTestEnv(t)
+	resp, err := env.App.Test(httptest.NewRequest(http.MethodGet, "/api/v1/variants/capabilities", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.AssertStatus(t, resp, http.StatusUnauthorized)
 }

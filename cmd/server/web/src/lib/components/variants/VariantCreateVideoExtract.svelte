@@ -6,6 +6,7 @@
   import VariantFormatSelect from './VariantFormatSelect.svelte'
   import BitrateSelect from './BitrateSelect.svelte'
   import { m } from '$lib/paraglide/messages'
+  import { variantCapabilities } from '$lib/stores/variantCapabilities.svelte'
 
   interface Props {
     asset: Asset
@@ -22,12 +23,11 @@
   }: Props = $props()
 
   const kind = 'video_extract'
-  const formats = [
-    { value: 'aac', label: 'AAC' },
-    { value: 'mp3', label: 'MP3' },
-    { value: 'opus', label: 'Opus' },
-    { value: 'flac', label: 'FLAC' },
-  ]
+  const formats = $derived(
+    variantCapabilities
+      .formatsFor(kind)
+      .map((f) => ({ value: f.id, label: f.label }))
+  )
 
   let format = $state(untrack(() => (initialParams?.format as string) ?? 'aac'))
   let bitrate = $state(

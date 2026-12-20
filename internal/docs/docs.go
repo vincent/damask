@@ -2123,7 +2123,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Enqueues a background job to generate a transformed variant of the asset's current version. Supported types and their required params: \u003cul\u003e \u003cli\u003e\u003cstrong\u003eimage_resize\u003c/strong\u003e — \u003ccode\u003e{\"width\": N, \"height\": N, \"fit\": \"contain|cover|fill\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_convert\u003c/strong\u003e — \u003ccode\u003e{\"format\": \"jpeg|png|webp|avif\"}\u003c/code\u003e (WebP output is lossless; quality only affects JPEG)\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_crop\u003c/strong\u003e — \u003ccode\u003e{\"x\": N, \"y\": N, \"width\": N, \"height\": N}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_watermark\u003c/strong\u003e — \u003ccode\u003e{\"opacity\": 0.5}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_smart_crop\u003c/strong\u003e — \u003ccode\u003e{\"width\": N, \"height\": N}\u003c/code\u003e (AI-assisted)\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_bg_remove\u003c/strong\u003e — \u003ccode\u003e{\"model\": \"bria/remove-background\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_with_prompt\u003c/strong\u003e — \u003ccode\u003e{\"prompt\": \"...\", \"model\": \"black-forest-labs/FLUX.1-fill-dev\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003evideo_transcode\u003c/strong\u003e — \u003ccode\u003e{\"format\": \"mp4\", \"codec\": \"h264\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003evideo_watermark\u003c/strong\u003e — \u003ccode\u003e{\"opacity\": 0.5, \"format\": \"mp4\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003evideo_capture_image\u003c/strong\u003e — \u003ccode\u003e{\"time_sec\": N}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003ecustom_ffmpeg\u003c/strong\u003e — \u003ccode\u003e{\"command\": \"ffmpeg -i {input} ... {output}\"}\u003c/code\u003e (any MIME type; output format auto-detected via ffprobe)\u003c/li\u003e \u003c/ul\u003e Returns a job ID immediately; poll \u003ccode\u003eGET /api/v1/assets/:id/variants\u003c/code\u003e to check completion. Returns 409 if a variant rebuild is already in progress.",
+                "description": "Enqueues a background job to generate a transformed variant of the asset's current version. Supported types and their required params: \u003cul\u003e \u003cli\u003e\u003cstrong\u003eimage_resize\u003c/strong\u003e — \u003ccode\u003e{\"width\": N, \"height\": N, \"fit\": \"contain|cover|fill\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_convert\u003c/strong\u003e — \u003ccode\u003e{\"format\": \"jpeg|png|webp|tiff\"}\u003c/code\u003e (WebP output is lossless; quality only affects JPEG)\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_crop\u003c/strong\u003e — \u003ccode\u003e{\"x\": N, \"y\": N, \"width\": N, \"height\": N}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_watermark\u003c/strong\u003e — \u003ccode\u003e{\"opacity\": 0.5}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_smart_crop\u003c/strong\u003e — \u003ccode\u003e{\"width\": N, \"height\": N}\u003c/code\u003e (AI-assisted)\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_bg_remove\u003c/strong\u003e — \u003ccode\u003e{\"model\": \"bria/remove-background\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003eimage_with_prompt\u003c/strong\u003e — \u003ccode\u003e{\"prompt\": \"...\", \"model\": \"black-forest-labs/FLUX.1-fill-dev\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003evideo_transcode\u003c/strong\u003e — \u003ccode\u003e{\"format\": \"mp4|webm\", \"resolution\": \"720p\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003evideo_watermark\u003c/strong\u003e — \u003ccode\u003e{\"opacity\": 0.5, \"format\": \"mp4\"}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003evideo_capture_image\u003c/strong\u003e — \u003ccode\u003e{\"time_sec\": N}\u003c/code\u003e\u003c/li\u003e \u003cli\u003e\u003cstrong\u003ecustom_ffmpeg\u003c/strong\u003e — \u003ccode\u003e{\"command\": \"ffmpeg -i {input} ... {output}\"}\u003c/code\u003e (any MIME type; output format auto-detected via ffprobe)\u003c/li\u003e \u003c/ul\u003e Allowed \u003ccode\u003eformat\u003c/code\u003e values per type are listed by \u003ccode\u003eGET /api/v1/variants/capabilities\u003c/code\u003e; other values return 422 \u003ccode\u003einvalid_format\u003c/code\u003e. Returns a job ID immediately; poll \u003ccode\u003eGET /api/v1/assets/:id/variants\u003c/code\u003e to check completion. Returns 409 if a variant rebuild is already in progress.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5862,6 +5862,37 @@ const docTemplate = `{
                         "description": "type query param is required",
                         "schema": {
                             "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/variants/capabilities": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the output format registry, the formats each variant type accepts, and the named video resolution presets. This is the single source of truth the UI renders its format and resolution pickers from.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Variants"
+                ],
+                "summary": "List variant output capabilities",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.VariantCapabilitiesResponse"
                         }
                     },
                     "401": {
@@ -10503,6 +10534,40 @@ const docTemplate = `{
                 }
             }
         },
+        "api.VariantCapabilitiesResponse": {
+            "type": "object",
+            "required": [
+                "formats",
+                "variant_formats",
+                "video_resolutions"
+            ],
+            "properties": {
+                "formats": {
+                    "description": "Formats lists every output format the server can encode, in display order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/transform.OutputFormat"
+                    }
+                },
+                "variant_formats": {
+                    "description": "VariantFormats maps each variant type with a \"format\" param to its allowed format IDs.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "video_resolutions": {
+                    "description": "VideoResolutions lists the named video resolution presets, in display order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/transform.ResolutionPreset"
+                    }
+                }
+            }
+        },
         "api.VariantParamHistoryResponse": {
             "type": "object",
             "required": [
@@ -11399,6 +11464,64 @@ const docTemplate = `{
                 },
                 "workflow_url": {
                     "type": "string"
+                }
+            }
+        },
+        "transform.OutputFormat": {
+            "type": "object",
+            "required": [
+                "ext",
+                "id",
+                "kind",
+                "label",
+                "lossless",
+                "mime",
+                "supports_quality"
+            ],
+            "properties": {
+                "ext": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "lossless": {
+                    "type": "boolean"
+                },
+                "mime": {
+                    "type": "string"
+                },
+                "supports_quality": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "transform.ResolutionPreset": {
+            "type": "object",
+            "required": [
+                "height",
+                "id",
+                "nominal_width",
+                "width"
+            ],
+            "properties": {
+                "height": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "nominal_width": {
+                    "type": "integer"
+                },
+                "width": {
+                    "type": "integer"
                 }
             }
         }
