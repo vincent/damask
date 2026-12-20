@@ -165,6 +165,14 @@ func (t *mockTransformer) VideoWatermark(
 	return nil
 }
 
+func (t *mockTransformer) ImageRecipe(_, _ io.Reader, _ transform.Recipe) ([]byte, string, error) {
+	return t.pixel(imaging.PNG), transform.MimeImagePNG, nil
+}
+
+func (t *mockTransformer) MediaRecipe(_ context.Context, _, _, _ string, _ io.Reader, _ transform.Recipe) error {
+	return nil
+}
+
 func (t *mockTransformer) RunCustomFFmpeg(_ context.Context, _, _, _ string, _ map[string]string) (string, error) {
 	return "", nil
 }

@@ -93,7 +93,7 @@ func (s *JobServer) jobCreateVariantDraft(ctx context.Context, job dbgen.Job) er
 	if p.Type == queue.JobTypeImageWithPrompt {
 		draftParams = s.withProjectContext(ctx, p.WorkspaceID, p.AssetID, p.Params)
 	}
-	trf, buildErr := s.draftTransformer(ctx, p.WorkspaceID, p.Type, draftParams)
+	trf, buildErr := s.draftTransformer(ctx, p.WorkspaceID, p.Type, ver.MimeType, draftParams)
 	if buildErr != nil {
 		publishErr(buildErr.Error())
 		return nil
@@ -146,7 +146,7 @@ func (s *JobServer) jobCreateVariantDraft(ctx context.Context, job dbgen.Job) er
 // so ctx and ver.StorageKey are not used — the transformer fetches the source itself.
 func (s *JobServer) draftTransformer(
 	ctx context.Context,
-	workspaceID, variantType string,
+	workspaceID, variantType, sourceMime string,
 	params json.RawMessage,
 ) (variantTransformer, error) {
 	switch variantType {
@@ -192,6 +192,11 @@ func (s *JobServer) draftTransformer(
 
 	case queue.JobTypeCustomFFmpeg:
 		return s.customFFmpegDraftTransformer(workspaceID, params)
+
+	case queue.JobTypeRecipe:
+		// Recipe drafts run the full recipe: committing a draft stores its
+		// output as the variant, so a shortened preview would be wrong.
+		return s.recipeBuild(ctx, variantType, sourceMime, workspaceID, params)
 
 	default:
 		return nil, fmt.Errorf("unsupported draft type: %s", variantType)

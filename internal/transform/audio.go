@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -214,6 +215,14 @@ func (t *transformer) runNormalizePass(
 	}
 	args = append(args, dstPath)
 	return t.runFFmpeg(ctx, args...)
+}
+
+// allowedAudioBitrates lists the bitrates accepted for lossy audio output.
+var allowedAudioBitrates = []string{"64k", "96k", "128k", "192k", "256k", "320k"}
+
+// IsAllowedAudioBitrate reports whether bitrate is an accepted audio bitrate.
+func IsAllowedAudioBitrate(bitrate string) bool {
+	return slices.Contains(allowedAudioBitrates, bitrate)
 }
 
 func codecForFormat(format string) (audioCodec, error) {

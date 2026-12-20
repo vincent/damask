@@ -25,6 +25,7 @@ type Transformer interface {
 	ImageCrop(src io.Reader, p CropParams) ([]byte, string, error)
 	ImageSmartCrop(src io.Reader, p SmartCropParams) ([]byte, string, error)
 	ImagePreview(src io.Reader, p PreviewParams) ([]byte, string, error)
+	ImageRecipe(src, wm io.Reader, r Recipe) ([]byte, string, error)
 	RemoveBackground(ctx context.Context, imageData []byte, apiKey string) ([]byte, error)
 
 	AudioWaveform(ctx context.Context, src io.Reader, mimeType string) ([]byte, string, error)
@@ -39,6 +40,7 @@ type Transformer interface {
 	VideoClipThumbnail(ctx context.Context, srcPath string, p VideoClipParams) ([]byte, error)
 	VideoTranscode(ctx context.Context, srcPath, dstPath string, p TranscodeParams) error
 	VideoWatermark(ctx context.Context, srcPath, dstPath string, wm io.Reader, p VideoWatermarkParams) error
+	MediaRecipe(ctx context.Context, srcPath, srcMime, dstPath string, wm io.Reader, r Recipe) error
 
 	RunCustomFFmpeg(ctx context.Context, cmd, srcPath, outDir string, refs map[string]string) (string, error)
 	DetectOutputMIME(ctx context.Context, outputPath string) string

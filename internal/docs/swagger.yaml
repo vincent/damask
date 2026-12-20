@@ -3629,11 +3629,17 @@ paths:
         0.5, "format": "mp4"}</code></li> <li><strong>video_capture_image</strong>
         — <code>{"time_sec": N}</code></li> <li><strong>custom_ffmpeg</strong> — <code>{"command":
         "ffmpeg -i {input} ... {output}"}</code> (any MIME type; output format auto-detected
-        via ffprobe)</li> </ul> Allowed <code>format</code> values per type are listed
-        by <code>GET /api/v1/variants/capabilities</code>; other values return 422
-        <code>invalid_format</code>. Returns a job ID immediately; poll <code>GET
-        /api/v1/assets/:id/variants</code> to check completion. Returns 409 if a variant
-        rebuild is already in progress.'
+        via ffprobe)</li> <li><strong>recipe</strong> — <code>{"version": 1, "steps":
+        [{"op": "fit", "mode": "pad", "width": 1080, "height": 1920}, {"op": "trim",
+        "duration": 15}, {"op": "watermark", "opacity": 0.5}, {"op": "audio", "loudness_lufs":
+        -14}, {"op": "encode", "format": "mp4"}]}</code> (image, video or audio; ops:
+        fit contain|cover|pad, trim, watermark, audio, encode — each at most once,
+        encode last; the watermark asset comes from the workspace watermark tag; errors
+        return 422 <code>invalid_recipe: &lt;field&gt;: &lt;code&gt;</code>)</li>
+        </ul> Allowed <code>format</code> values per type are listed by <code>GET
+        /api/v1/variants/capabilities</code>; other values return 422 <code>invalid_format</code>.
+        Returns a job ID immediately; poll <code>GET /api/v1/assets/:id/variants</code>
+        to check completion. Returns 409 if a variant rebuild is already in progress.'
       parameters:
       - description: Asset ID
         in: path

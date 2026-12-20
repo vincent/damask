@@ -41,6 +41,7 @@ const (
 	JobTypeTranscodeAudio    = "audio_transcode"
 	JobTypeNormalizeAudio    = "audio_normalize"
 	JobTypeCustomFFmpeg      = "custom_ffmpeg"
+	JobTypeRecipe            = "recipe"
 
 	JobTypeIngestPoll  = "ingest_poll"
 	JobTypeIngestFetch = "ingest_fetch"

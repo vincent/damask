@@ -282,6 +282,7 @@ var variantParamPreparers = map[string]variantParamPreparer{
 	queue.JobTypeImageWithPrompt: func(_ *variantService, _ context.Context, p PrepareCreateVariantParams, raw json.RawMessage) (json.RawMessage, error) {
 		return prepareImageRouterPromptParams(raw, p.DefaultImageModel)
 	},
+	queue.JobTypeRecipe: (*variantService).prepareRecipeParams,
 	queue.JobTypeCustomFFmpeg: func(_ *variantService, _ context.Context, _ PrepareCreateVariantParams, raw json.RawMessage) (json.RawMessage, error) {
 		return prepareCustomFFmpegParams(raw)
 	},
@@ -320,6 +321,34 @@ func customFFmpegValidationError(err error) error {
 	default:
 		return invalidVariantInputError(err.Error())
 	}
+}
+
+// prepareRecipeParams validates a recipe against the asset's MIME type and
+// returns its canonical form. A watermark step gets the workspace watermark
+// asset resolved here; any client-supplied asset ID is discarded.
+func (s *variantService) prepareRecipeParams(
+	ctx context.Context,
+	p PrepareCreateVariantParams,
+	raw json.RawMessage,
+) (json.RawMessage, error) {
+	r, err := transform.ParseRecipe(raw)
+	if err == nil {
+		r, err = transform.NormalizeRecipe(r, p.AssetMimeType)
+	}
+	if err != nil {
+		return nil, invalidVariantInputError(err.Error())
+	}
+	for i := range r.Steps {
+		if r.Steps[i].Op != transform.RecipeOpWatermark {
+			continue
+		}
+		wm, wmErr := s.resolveSystemTagAsset(ctx, p.WorkspaceID, p.AssetID, systemtags.Watermark)
+		if wmErr != nil {
+			return nil, wmErr
+		}
+		r.Steps[i].WatermarkAssetID = wm.ID
+	}
+	return marshalRaw(r), nil
 }
 
 func (s *variantService) prepareImageWatermarkParams(
@@ -615,7 +644,8 @@ func validVariantType(variantType string) bool {
 		queue.JobTypeExtractAudio,
 		queue.JobTypeTranscodeAudio,
 		queue.JobTypeNormalizeAudio,
-		queue.JobTypeCustomFFmpeg:
+		queue.JobTypeCustomFFmpeg,
+		queue.JobTypeRecipe:
 		return true
 	default:
 		return false
@@ -700,7 +730,7 @@ func prepareAudioVariantParams(variantType, mimeType string, raw json.RawMessage
 }
 
 func validateAudioBitrateAndFormat(variantType string, p transform.AudioParams) error {
-	if p.Bitrate != "" && !isAllowedAudioBitrate(p.Bitrate) {
+	if p.Bitrate != "" && !transform.IsAllowedAudioBitrate(p.Bitrate) {
 		return invalidVariantInputError("unsupported audio bitrate")
 	}
 	if !transform.AllowedFormat(variantType, p.OutputFormat) {
@@ -754,15 +784,6 @@ func prepareImageRouterPromptParams(raw json.RawMessage, defaultModel string) (j
 		return nil, invalidVariantInputError("model is required")
 	}
 	return marshalRaw(params), nil
-}
-
-func isAllowedAudioBitrate(bitrate string) bool {
-	switch bitrate {
-	case "64k", "96k", "128k", defaultAudioBitrate, "256k", "320k":
-		return true
-	default:
-		return false
-	}
 }
 
 // WriteVariantQueued emits asset_variant_created for job-queued variants (before the job runs).
