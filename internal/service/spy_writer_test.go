@@ -13,6 +13,7 @@ type spyWriter struct {
 	mu      sync.Mutex
 	asset   []audit.AssetEvent
 	project []audit.ProjectEvent
+	ws      []audit.WorkspaceEvent
 }
 
 func newSpy() *spyWriter { return &spyWriter{} }
@@ -31,6 +32,19 @@ func (s *spyWriter) WriteProject(_ context.Context, e audit.ProjectEvent) {
 	s.mu.Lock()
 	s.project = append(s.project, e)
 	s.mu.Unlock()
+}
+
+func (s *spyWriter) WriteWorkspace(_ context.Context, e audit.WorkspaceEvent) {
+	s.mu.Lock()
+	s.ws = append(s.ws, e)
+	s.mu.Unlock()
+}
+
+// workspaceEvents returns a copy of the captured workspace-level events.
+func (s *spyWriter) workspaceEvents() []audit.WorkspaceEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]audit.WorkspaceEvent(nil), s.ws...)
 }
 
 // lastAsset returns the most recently captured AssetEvent, or the zero value.

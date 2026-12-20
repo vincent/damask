@@ -153,6 +153,7 @@ func (s *Server) handleUpdateRecipe(c fiber.Ctx) error {
 	}
 	dto, err := s.recipes.Update(c.Context(), service.UpdateRecipeParams{
 		WorkspaceID: claims.WorkspaceID,
+		UserID:      claims.UserID,
 		ID:          c.Params("id"),
 		Name:        body.Name,
 		Description: body.Description,
@@ -178,7 +179,12 @@ func (s *Server) handleUpdateRecipe(c fiber.Ctx) error {
 // @Router /api/v1/recipes/{id} [delete].
 func (s *Server) handleDeleteRecipe(c fiber.Ctx) error {
 	claims := auth.GetClaims(c)
-	if err := s.recipes.Delete(c.Context(), claims.WorkspaceID, c.Params("id")); err != nil {
+	err := s.recipes.Delete(c.Context(), service.DeleteRecipeParams{
+		WorkspaceID: claims.WorkspaceID,
+		UserID:      claims.UserID,
+		ID:          c.Params("id"),
+	})
+	if err != nil {
 		return ErrorStatusResponse(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)

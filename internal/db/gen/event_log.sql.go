@@ -59,6 +59,22 @@ func (q *Queries) DeleteProjectEventsOlderThan(ctx context.Context, arg DeletePr
 	return err
 }
 
+const deleteWorkspaceLevelEventsOlderThan = `-- name: DeleteWorkspaceLevelEventsOlderThan :exec
+DELETE FROM workspace_events
+WHERE workspace_id = ?1
+  AND created_at < ?2
+`
+
+type DeleteWorkspaceLevelEventsOlderThanParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	Cutoff      string `json:"cutoff"`
+}
+
+func (q *Queries) DeleteWorkspaceLevelEventsOlderThan(ctx context.Context, arg DeleteWorkspaceLevelEventsOlderThanParams) error {
+	_, err := q.db.ExecContext(ctx, deleteWorkspaceLevelEventsOlderThan, arg.WorkspaceID, arg.Cutoff)
+	return err
+}
+
 const listAssetEvents = `-- name: ListAssetEvents :many
 SELECT ae.id, ae.workspace_id, ae.asset_id, ae.user_id, ae.actor_type, ae.event_type, ae.payload, ae.created_at,
        u.name AS user_name
@@ -255,6 +271,80 @@ func (q *Queries) ListWorkspaceAssetEvents(ctx context.Context, arg ListWorkspac
 			&i.ID,
 			&i.WorkspaceID,
 			&i.AssetID,
+			&i.UserID,
+			&i.ActorType,
+			&i.EventType,
+			&i.Payload,
+			&i.CreatedAt,
+			&i.UserName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorkspaceLevelEvents = `-- name: ListWorkspaceLevelEvents :many
+SELECT we.id, we.workspace_id, we.entity_type, we.entity_id, we.user_id, we.actor_type, we.event_type, we.payload, we.created_at,
+       u.name AS user_name
+FROM workspace_events we
+LEFT JOIN users u ON u.id = we.user_id
+WHERE we.workspace_id = ?1
+  AND (?2 IS NULL OR we.created_at < ?2)
+  AND (?3 IS NULL OR we.user_id = ?3)
+  AND (?4 IS NULL OR we.event_type = ?4)
+ORDER BY we.created_at DESC
+LIMIT ?5
+`
+
+type ListWorkspaceLevelEventsParams struct {
+	WorkspaceID string      `json:"workspace_id"`
+	Cursor      interface{} `json:"cursor"`
+	UserID      interface{} `json:"user_id"`
+	EventType   interface{} `json:"event_type"`
+	Limit       int64       `json:"limit"`
+}
+
+type ListWorkspaceLevelEventsRow struct {
+	ID          string  `json:"id"`
+	WorkspaceID string  `json:"workspace_id"`
+	EntityType  string  `json:"entity_type"`
+	EntityID    string  `json:"entity_id"`
+	UserID      *string `json:"user_id"`
+	ActorType   string  `json:"actor_type"`
+	EventType   string  `json:"event_type"`
+	Payload     string  `json:"payload"`
+	CreatedAt   string  `json:"created_at"`
+	UserName    *string `json:"user_name"`
+}
+
+func (q *Queries) ListWorkspaceLevelEvents(ctx context.Context, arg ListWorkspaceLevelEventsParams) ([]ListWorkspaceLevelEventsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listWorkspaceLevelEvents,
+		arg.WorkspaceID,
+		arg.Cursor,
+		arg.UserID,
+		arg.EventType,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorkspaceLevelEventsRow{}
+	for rows.Next() {
+		var i ListWorkspaceLevelEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.EntityType,
+			&i.EntityID,
 			&i.UserID,
 			&i.ActorType,
 			&i.EventType,

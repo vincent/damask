@@ -12,7 +12,7 @@ type MockRecipeService struct {
 	GetFn    func(ctx context.Context, workspaceID, id string) (*service.RecipeDTO, error)
 	CreateFn func(ctx context.Context, p service.CreateRecipeParams) (*service.RecipeDTO, error)
 	UpdateFn func(ctx context.Context, p service.UpdateRecipeParams) (*service.RecipeDTO, error)
-	DeleteFn func(ctx context.Context, workspaceID, id string) error
+	DeleteFn func(ctx context.Context, p service.DeleteRecipeParams) error
 }
 
 func NewRecipeService() *MockRecipeService { return &MockRecipeService{} }
@@ -45,9 +45,9 @@ func (m *MockRecipeService) Update(ctx context.Context, p service.UpdateRecipePa
 	return nil, nil //nolint:nilnil // mock
 }
 
-func (m *MockRecipeService) Delete(ctx context.Context, workspaceID, id string) error {
+func (m *MockRecipeService) Delete(ctx context.Context, p service.DeleteRecipeParams) error {
 	if m.DeleteFn != nil {
-		return m.DeleteFn(ctx, workspaceID, id)
+		return m.DeleteFn(ctx, p)
 	}
 	return nil
 }

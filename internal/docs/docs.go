@@ -8512,9 +8512,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "entity_id": {
+                    "description": "EntityID may refer to a deleted entity (workspace-level events outlive it).",
                     "type": "string"
                 },
                 "entity_type": {
+                    "description": "EntityType is \"asset\", \"project\" or a workspace-level type such as \"recipe\".",
                     "type": "string"
                 },
                 "event_type": {

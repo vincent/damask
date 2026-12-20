@@ -46,7 +46,7 @@ type AuditEventDTO struct {
 type ActivityEventDTO struct {
 	AuditEventDTO
 
-	EntityType string `json:"entity_type"` // "asset" | "project"
+	EntityType string `json:"entity_type"` // "asset" | "project" | workspace-level type (e.g. "recipe")
 	EntityID   string `json:"entity_id"`
 }
 
@@ -184,7 +184,7 @@ func (s *auditLogService) ListWorkspaceActivity(
 	limit := clampLimit(p.Limit, minWorkspaceActivityPageSize, maxWorkspaceActivityPageSize)
 	typesFilter := makeTypesFilter(p.Types)
 
-	assetRows, err := s.repo.ListWorkspaceAssetEvents(ctx, repository.ListAuditEventsParams{
+	sources, err := s.listWorkspaceEventSources(ctx, repository.ListAuditEventsParams{
 		WorkspaceID: p.WorkspaceID,
 		Cursor:      p.Cursor,
 		UserID:      p.UserID,
@@ -195,53 +195,26 @@ func (s *auditLogService) ListWorkspaceActivity(
 		return nil, err
 	}
 
-	projectRows, err := s.repo.ListWorkspaceProjectEvents(ctx, repository.ListAuditEventsParams{
-		WorkspaceID: p.WorkspaceID,
-		Cursor:      p.Cursor,
-		UserID:      p.UserID,
-		EventType:   singleTypeString(typesFilter),
-		Limit:       limit + 1,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	merged := make([]ActivityEventDTO, 0, len(assetRows)+len(projectRows))
-	for _, r := range assetRows {
-		if len(typesFilter) > 0 && !typesFilter[r.EventType] {
-			continue
+	var merged []ActivityEventDTO
+	for _, src := range sources {
+		for _, r := range src.rows {
+			if len(typesFilter) > 0 && !typesFilter[r.EventType] {
+				continue
+			}
+			merged = append(merged, ActivityEventDTO{
+				AuditEventDTO: buildAuditEventDTO(
+					r.ID,
+					r.EventType,
+					r.CreatedAt,
+					r.Payload,
+					r.UserID,
+					r.UserName,
+					r.ActorType,
+				),
+				EntityType: src.entityType(r),
+				EntityID:   r.EntityID,
+			})
 		}
-		merged = append(merged, ActivityEventDTO{
-			AuditEventDTO: buildAuditEventDTO(
-				r.ID,
-				r.EventType,
-				r.CreatedAt,
-				r.Payload,
-				r.UserID,
-				r.UserName,
-				r.ActorType,
-			),
-			EntityType: string(AutomationScopeAsset),
-			EntityID:   r.EntityID,
-		})
-	}
-	for _, r := range projectRows {
-		if len(typesFilter) > 0 && !typesFilter[r.EventType] {
-			continue
-		}
-		merged = append(merged, ActivityEventDTO{
-			AuditEventDTO: buildAuditEventDTO(
-				r.ID,
-				r.EventType,
-				r.CreatedAt,
-				r.Payload,
-				r.UserID,
-				r.UserName,
-				r.ActorType,
-			),
-			EntityType: "project",
-			EntityID:   r.EntityID,
-		})
 	}
 
 	sort.Slice(merged, func(i, j int) bool {
@@ -284,15 +257,7 @@ func (s *auditLogService) ExportActivity(ctx context.Context, p ExportActivityPa
 	}
 
 	const maxRows = 10000
-	assetRows, err := s.repo.ListWorkspaceAssetEvents(ctx, repository.ListAuditEventsParams{
-		WorkspaceID: p.WorkspaceID,
-		Cursor:      cursor,
-		Limit:       maxRows,
-	})
-	if err != nil {
-		return "", err
-	}
-	projectRows, err := s.repo.ListWorkspaceProjectEvents(ctx, repository.ListAuditEventsParams{
+	sources, err := s.listWorkspaceEventSources(ctx, repository.ListAuditEventsParams{
 		WorkspaceID: p.WorkspaceID,
 		Cursor:      cursor,
 		Limit:       maxRows,
@@ -323,14 +288,48 @@ func (s *auditLogService) ExportActivity(ctx context.Context, p ExportActivityPa
 			csvEscape(createdAt) + "\n")
 	}
 
-	for _, r := range assetRows {
-		writeRow(r.ID, r.EventType, "asset", r.EntityID, r.ActorType, r.UserName, r.Payload, r.CreatedAt)
-	}
-	for _, r := range projectRows {
-		writeRow(r.ID, r.EventType, "project", r.EntityID, r.ActorType, r.UserName, r.Payload, r.CreatedAt)
+	for _, src := range sources {
+		for _, r := range src.rows {
+			writeRow(r.ID, r.EventType, src.entityType(r), r.EntityID, r.ActorType, r.UserName, r.Payload, r.CreatedAt)
+		}
 	}
 	csv = sb.String()
 	return csv, nil
+}
+
+// eventSource is one event table's rows plus how to label their entity type.
+type eventSource struct {
+	rows       []repository.AuditEvent
+	entityType func(repository.AuditEvent) string
+}
+
+// listWorkspaceEventSources lists asset, project and workspace-level events
+// with the same filters. Each source is individually sorted and limited; the
+// caller merges them.
+func (s *auditLogService) listWorkspaceEventSources(
+	ctx context.Context,
+	params repository.ListAuditEventsParams,
+) ([]eventSource, error) {
+	assetRows, err := s.repo.ListWorkspaceAssetEvents(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	projectRows, err := s.repo.ListWorkspaceProjectEvents(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	wsRows, err := s.repo.ListWorkspaceLevelEvents(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	fixed := func(t string) func(repository.AuditEvent) string {
+		return func(repository.AuditEvent) string { return t }
+	}
+	return []eventSource{
+		{rows: assetRows, entityType: fixed(string(AutomationScopeAsset))},
+		{rows: projectRows, entityType: fixed("project")},
+		{rows: wsRows, entityType: func(r repository.AuditEvent) string { return r.EntityType }},
+	}, nil
 }
 
 // -- helpers --

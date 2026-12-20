@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"damask/server/internal/api"
@@ -155,5 +156,61 @@ func TestRecipes_CRUDAgainstSQLite(t *testing.T) {
 	}
 	if stored != string(params) {
 		t.Fatalf("variant params = %s, want snapshot %s", stored, params)
+	}
+}
+
+func TestRecipes_ChangesAppearInActivityFeed(t *testing.T) {
+	env := th.SetupTestApp(t)
+	res := th.Register(t, env, "Recipe Auditor", "recipe-audit@test.com", "password123")
+	c := res.Cookie
+
+	var created api.RecipeResponse
+	if status := doJSON(t, env, http.MethodPost, "/api/v1/recipes", map[string]any{
+		"name": "Thumb", "source_kind": "image",
+		"recipe": json.RawMessage(`{"version":1,"steps":[{"op":"encode","format":"png"}]}`),
+	}, c, &created); status != http.StatusCreated {
+		t.Fatalf("create: %d", status)
+	}
+	if status := doJSON(t, env, http.MethodPut, "/api/v1/recipes/"+created.ID,
+		map[string]any{"name": "Thumbnail"}, c, nil); status != http.StatusOK {
+		t.Fatalf("update: %d", status)
+	}
+	if status := doJSON(t, env, http.MethodDelete, "/api/v1/recipes/"+created.ID, nil, c, nil); status != http.StatusNoContent {
+		t.Fatalf("delete: %d", status)
+	}
+
+	var feed api.ActivityFeedResponse
+	if status := doJSON(t, env, http.MethodGet,
+		"/api/v1/activity?types=recipe_created,recipe_updated,recipe_deleted", nil, c, &feed); status != http.StatusOK {
+		t.Fatalf("activity: %d", status)
+	}
+	if len(feed.Events) != 3 {
+		t.Fatalf("got %d recipe events, want 3: %+v", len(feed.Events), feed.Events)
+	}
+	want := map[string]string{
+		"recipe_created": `created image recipe "Thumb"`,
+		"recipe_updated": `renamed recipe "Thumb" to "Thumbnail"`,
+		"recipe_deleted": `deleted recipe "Thumbnail"`,
+	}
+	for _, e := range feed.Events {
+		if e.EntityType != "recipe" || e.EntityID != created.ID {
+			t.Errorf("%s: entity = %s/%s", e.EventType, e.EntityType, e.EntityID)
+		}
+		if e.HumanReadable != want[e.EventType] {
+			t.Errorf("%s: human_readable = %q, want %q", e.EventType, e.HumanReadable, want[e.EventType])
+		}
+		if e.Actor.Name == nil || *e.Actor.Name != "Recipe Auditor" {
+			t.Errorf("%s: actor = %+v", e.EventType, e.Actor)
+		}
+	}
+
+	resp, err := env.App.Test(th.AuthRequest(http.MethodGet, "/api/v1/activity/export", nil, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "recipe_deleted,recipe,"+created.ID) {
+		t.Errorf("export is missing the recipe events:\n%s", body)
 	}
 }

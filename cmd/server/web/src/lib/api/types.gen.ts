@@ -4329,7 +4329,9 @@ export interface definitions {
   readonly "api.ActivityEventResponse": {
     readonly actor: definitions["api.EventActor"];
     readonly created_at: string;
+    /** @description EntityID may refer to a deleted entity (workspace-level events outlive it). */
     readonly entity_id: string;
+    /** @description EntityType is "asset", "project" or a workspace-level type such as "recipe". */
     readonly entity_type: string;
     readonly event_type: string;
     readonly human_readable: string;

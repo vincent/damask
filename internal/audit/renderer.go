@@ -3,6 +3,7 @@ package audit
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // RenderHumanReadable produces a short English string for a given event, suitable
@@ -46,6 +47,9 @@ var eventRenderers = map[string]func(json.RawMessage) string{
 	EventProjectFieldSet:              renderProjectFieldSet,
 	EventProjectFieldCleared:          renderProjectFieldCleared,
 	EventProjectDeleted:               func(_ json.RawMessage) string { return "deleted project" },
+	EventRecipeCreated:                renderRecipeCreated,
+	EventRecipeUpdated:                renderRecipeUpdated,
+	EventRecipeDeleted:                renderRecipeDeleted,
 }
 
 func renderAssetCreated(payload json.RawMessage) string {
@@ -228,4 +232,34 @@ func renderProjectFieldCleared(payload json.RawMessage) string {
 		return ""
 	}
 	return fmt.Sprintf("cleared %s", p.FieldName)
+}
+
+func renderRecipeCreated(payload json.RawMessage) string {
+	var p RecipeCreatedPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("created %s recipe %q", p.SourceKind, p.Name)
+}
+
+func renderRecipeUpdated(payload json.RawMessage) string {
+	var p RecipeUpdatedPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return ""
+	}
+	if p.BeforeName != "" && p.BeforeName != p.Name {
+		return fmt.Sprintf("renamed recipe %q to %q", p.BeforeName, p.Name)
+	}
+	if len(p.Changed) == 0 {
+		return fmt.Sprintf("updated recipe %q", p.Name)
+	}
+	return fmt.Sprintf("updated recipe %q (%s)", p.Name, strings.Join(p.Changed, ", "))
+}
+
+func renderRecipeDeleted(payload json.RawMessage) string {
+	var p RecipeDeletedPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		return ""
+	}
+	return fmt.Sprintf("deleted recipe %q", p.Name)
 }

@@ -15,12 +15,13 @@
   let loadingMore = $state(false)
 
   // Filter state
-  let typeFilter = $state<'' | 'uploads' | 'changes' | 'shares'>('')
+  let typeFilter = $state<'' | 'uploads' | 'changes' | 'shares' | 'recipes'>('')
   let typeFFilters: [string, string][] = [
     ['', 'All'],
     ['uploads', m.uploads()],
     ['changes', m.changes()],
     ['shares', m.shares()],
+    ['recipes', m.recipes_title()],
   ]
 
   const typesParam: Record<string, string> = {
@@ -28,6 +29,7 @@
     changes:
       'asset_renamed,asset_moved,asset_tagged,asset_untagged,asset_field_set,asset_field_cleared',
     shares: 'asset_shared,asset_share_revoked',
+    recipes: 'recipe_created,recipe_updated,recipe_deleted',
   }
 
   $effect(() => {

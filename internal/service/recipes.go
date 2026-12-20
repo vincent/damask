@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"damask/server/internal/apperr"
+	"damask/server/internal/audit"
 	"damask/server/internal/repository"
 	"damask/server/internal/transform"
 
@@ -64,19 +65,32 @@ type CreateRecipeParams struct {
 // are left unchanged.
 type UpdateRecipeParams struct {
 	WorkspaceID string
+	UserID      string // actor, for the audit log
 	ID          string
 	Name        *string
 	Description *string
 	Recipe      json.RawMessage
 }
 
+// DeleteRecipeParams is the input for RecipeService.Delete.
+type DeleteRecipeParams struct {
+	WorkspaceID string
+	UserID      string // actor, for the audit log
+	ID          string
+}
+
 type recipeService struct {
 	recipes repository.RecipeRepository
+	audit   audit.Writer
 }
 
 // NewRecipeService returns a RecipeService.
-func NewRecipeService(recipes repository.RecipeRepository) RecipeService {
-	return &recipeService{recipes: recipes}
+// Create, update and delete are recorded as workspace-level audit events.
+func NewRecipeService(recipes repository.RecipeRepository, aw audit.Writer) RecipeService {
+	if aw == nil {
+		aw = audit.NopWriter{}
+	}
+	return &recipeService{recipes: recipes, audit: aw}
 }
 
 // List returns the built-in recipes followed by the workspace's recipes,
@@ -152,6 +166,9 @@ func (s *recipeService) Create(ctx context.Context, p CreateRecipeParams) (*Reci
 	if err != nil {
 		return nil, mapRecipeRepoErr(err)
 	}
+	s.writeRecipeEvent(ctx, row.WorkspaceID, p.UserID, row.ID, audit.EventRecipeCreated, audit.RecipeCreatedPayload{
+		V: 1, Name: row.Name, SourceKind: row.SourceKind,
+	})
 	return recipeDTO(row)
 }
 
@@ -190,14 +207,68 @@ func (s *recipeService) Update(ctx context.Context, p UpdateRecipeParams) (*Reci
 	if err != nil {
 		return nil, mapRecipeRepoErr(err)
 	}
+	if changed := changedRecipeFields(cur, upd); len(changed) > 0 {
+		payload := audit.RecipeUpdatedPayload{V: 1, Name: row.Name, Changed: changed}
+		if row.Name != cur.Name {
+			payload.BeforeName = cur.Name
+		}
+		s.writeRecipeEvent(ctx, row.WorkspaceID, p.UserID, row.ID, audit.EventRecipeUpdated, payload)
+	}
 	return recipeDTO(row)
 }
 
-func (s *recipeService) Delete(ctx context.Context, workspaceID, id string) error {
-	if isBuiltinRecipeID(id) {
+func (s *recipeService) Delete(ctx context.Context, p DeleteRecipeParams) error {
+	if isBuiltinRecipeID(p.ID) {
 		return errRecipeBuiltinReadOnly
 	}
-	return s.recipes.Delete(ctx, workspaceID, id)
+	// Read first so the audit event can name the deleted recipe.
+	cur, err := s.recipes.Get(ctx, p.WorkspaceID, p.ID)
+	if err != nil {
+		return err
+	}
+	if err = s.recipes.Delete(ctx, p.WorkspaceID, p.ID); err != nil {
+		return err
+	}
+	s.writeRecipeEvent(ctx, p.WorkspaceID, p.UserID, cur.ID, audit.EventRecipeDeleted, audit.RecipeDeletedPayload{
+		V: 1, Name: cur.Name, SourceKind: cur.SourceKind,
+	})
+	return nil
+}
+
+// changedRecipeFields lists the user-visible fields an update changed.
+func changedRecipeFields(cur repository.Recipe, upd repository.UpdateRecipeParams) []string {
+	var changed []string
+	if upd.Name != cur.Name {
+		changed = append(changed, "name")
+	}
+	if upd.Description != cur.Description {
+		changed = append(changed, "description")
+	}
+	if upd.Recipe != cur.Recipe {
+		changed = append(changed, "recipe")
+	}
+	return changed
+}
+
+func (s *recipeService) writeRecipeEvent(
+	ctx context.Context,
+	workspaceID, userID, recipeID, eventType string,
+	payload any,
+) {
+	e := audit.WorkspaceEvent{
+		WorkspaceID: workspaceID,
+		EntityType:  audit.EntityTypeRecipe,
+		EntityID:    recipeID,
+		ActorType:   audit.ActorTypeUser,
+		EventType:   eventType,
+		Payload:     payload,
+	}
+	if userID != "" {
+		e.UserID = &userID
+	} else {
+		e.ActorType = audit.ActorTypeSystem
+	}
+	s.audit.WriteWorkspace(ctx, e)
 }
 
 // canonicalSavedRecipe validates raw against the source kind and returns the

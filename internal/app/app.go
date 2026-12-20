@@ -237,7 +237,7 @@ func Build(
 		StorageSvc:       storageSvc,
 		AutoTag:          autoTagSvc,
 		EmbedTokens:      service.NewEmbedTokenService(r.embedToken, r.asset, r.version, cfg.BaseURL.String()),
-		Recipes:          service.NewRecipeService(r.recipe),
+		Recipes:          service.NewRecipeService(r.recipe, auditWriter),
 		VisualSimilarity: visualsimilarity.NewService(database.WQ, database.Writer),
 		Exif:             exifSvc,
 		Ingester:         ingester,

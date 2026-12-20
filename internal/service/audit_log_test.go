@@ -363,3 +363,96 @@ func TestAuditLogRepository_CrossWorkspaceIsolation(t *testing.T) {
 		t.Errorf("ListAssetEvents same-workspace: expected 1 event, got %v, err=%v", out, err)
 	}
 }
+
+// -- workspace-level events --
+
+func seedMixedActivity(repo *memory.AuditLogMemoryRepo) {
+	user := "usr_1"
+	name := "Alice"
+	repo.SeedAssetEvent("ws_1", repository.AuditEvent{
+		ID: "a1", EntityID: "asset-1", EventType: "asset_renamed",
+		Payload: `{"v":1,"before":"a","after":"b"}`, CreatedAt: "2024-01-01 10:00:00", ActorType: "user",
+	})
+	repo.SeedProjectEvent("ws_1", repository.AuditEvent{
+		ID: "p1", EntityID: "proj-1", EventType: "project_created",
+		Payload: `{"v":1,"name":"P"}`, CreatedAt: "2024-01-01 11:00:00", ActorType: "user",
+	})
+	repo.SeedWorkspaceEvent("ws_1", repository.AuditEvent{
+		ID: "w1", EntityType: "recipe", EntityID: "rcp-1", EventType: "recipe_created",
+		Payload:   `{"v":1,"name":"Thumb","source_kind":"image"}`,
+		CreatedAt: "2024-01-01 12:00:00", ActorType: "user", UserID: &user, UserName: &name,
+	})
+	repo.SeedWorkspaceEvent("ws_2", repository.AuditEvent{
+		ID: "w2", EntityType: "recipe", EntityID: "rcp-2", EventType: "recipe_created",
+		Payload: `{"v":1,"name":"Other ws"}`, CreatedAt: "2024-01-01 13:00:00", ActorType: "user",
+	})
+}
+
+func TestAuditLogService_ListWorkspaceActivity_IncludesWorkspaceLevelEvents(t *testing.T) {
+	t.Parallel()
+	repo := memory.NewAuditLogRepo()
+	seedMixedActivity(repo)
+	svc := service.NewAuditLogService(repo)
+
+	out, err := svc.ListWorkspaceActivity(
+		context.Background(),
+		service.ListWorkspaceActivityParams{WorkspaceID: "ws_1"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Events) != 3 {
+		t.Fatalf("got %d events, want 3 (other workspaces excluded)", len(out.Events))
+	}
+	first := out.Events[0]
+	if first.ID != "w1" || first.EntityType != "recipe" || first.EntityID != "rcp-1" {
+		t.Fatalf("newest event = %+v, want the recipe event", first)
+	}
+	if first.HumanReadable != `created image recipe "Thumb"` {
+		t.Errorf("human readable = %q", first.HumanReadable)
+	}
+	if out.Events[1].EntityType != "project" || out.Events[2].EntityType != "asset" {
+		t.Errorf("entity types = %q, %q", out.Events[1].EntityType, out.Events[2].EntityType)
+	}
+
+	filtered, err := svc.ListWorkspaceActivity(context.Background(), service.ListWorkspaceActivityParams{
+		WorkspaceID: "ws_1", Types: []string{"recipe_created", "recipe_updated", "recipe_deleted"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filtered.Events) != 1 || filtered.Events[0].ID != "w1" {
+		t.Fatalf("type filter = %+v", filtered.Events)
+	}
+
+	byUser, err := svc.ListWorkspaceActivity(context.Background(), service.ListWorkspaceActivityParams{
+		WorkspaceID: "ws_1", UserID: "usr_1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byUser.Events) != 1 || byUser.Events[0].ID != "w1" {
+		t.Fatalf("user filter = %+v", byUser.Events)
+	}
+}
+
+func TestAuditLogService_ExportActivity_IncludesWorkspaceLevelEvents(t *testing.T) {
+	t.Parallel()
+	repo := memory.NewAuditLogRepo()
+	seedMixedActivity(repo)
+	svc := service.NewAuditLogService(repo)
+
+	csv, err := svc.ExportActivity(context.Background(), service.ExportActivityParams{WorkspaceID: "ws_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(
+		csv,
+		`w1,recipe_created,recipe,rcp-1,user,Alice,"created image recipe ""Thumb""",2024-01-01 12:00:00`,
+	) {
+		t.Errorf("recipe row missing from export:\n%s", csv)
+	}
+	if strings.Contains(csv, "rcp-2") {
+		t.Errorf("export leaked another workspace's event:\n%s", csv)
+	}
+}

@@ -18,8 +18,8 @@ const (
 // jobPurgeAuditLog runs the event log retention policy for all workspaces.
 // For each workspace it:
 //  1. Deletes asset_downloaded events older than download_log_retention_days.
-//  2. Deletes all other events older than event_log_retention_days.
-//  3. Deletes project events older than event_log_retention_days.
+//  2. Deletes all other asset events older than event_log_retention_days.
+//  3. Deletes project and workspace-level events older than event_log_retention_days.
 func (s *JobServer) jobPurgeAuditLog(ctx context.Context, _ dbgen.Job) error {
 	workspaces, err := s.queries.ListWorkspacesForEventRetention(ctx)
 	if err != nil {
@@ -55,25 +55,44 @@ func (s *JobServer) purgeAuditLogForWorkspace(ctx context.Context, ws dbgen.List
 		}
 	}
 
-	// Purge all asset events beyond the general retention window.
+	// Purge asset, project and workspace-level events beyond the general retention window.
 	if ws.EventLogRetentionDays > 0 {
 		cutoff := now.AddDate(0, 0, -int(ws.EventLogRetentionDays)).Format("2006-01-02 15:04:05")
-		if err := s.queries.DeleteAssetEventsOlderThan(ctx, dbgen.DeleteAssetEventsOlderThanParams{
-			WorkspaceID: ws.ID,
-			Cutoff:      cutoff,
-		}); err != nil {
-			slog.ErrorContext(ctx, "audit-log retention: purge asset events", "workspace_id", ws.ID, "error", err)
-		} else {
-			slog.InfoContext(ctx, "audit-log retention: purged asset events", "workspace_id", ws.ID, "cutoff", cutoff)
+		s.purgeEventTables(ctx, ws.ID, cutoff)
+	}
+}
+
+// purgeEventTables deletes asset, project and workspace-level events created
+// before cutoff. Each table is purged independently; failures are logged.
+func (s *JobServer) purgeEventTables(ctx context.Context, workspaceID, cutoff string) {
+	purges := []struct {
+		kind string
+		run  func() error
+	}{
+		{"asset", func() error {
+			return s.queries.DeleteAssetEventsOlderThan(ctx, dbgen.DeleteAssetEventsOlderThanParams{
+				WorkspaceID: workspaceID, Cutoff: cutoff,
+			})
+		}},
+		{"project", func() error {
+			return s.queries.DeleteProjectEventsOlderThan(ctx, dbgen.DeleteProjectEventsOlderThanParams{
+				WorkspaceID: workspaceID, Cutoff: cutoff,
+			})
+		}},
+		{"workspace", func() error {
+			return s.queries.DeleteWorkspaceLevelEventsOlderThan(ctx, dbgen.DeleteWorkspaceLevelEventsOlderThanParams{
+				WorkspaceID: workspaceID, Cutoff: cutoff,
+			})
+		}},
+	}
+	for _, p := range purges {
+		if err := p.run(); err != nil {
+			slog.ErrorContext(ctx, "audit-log retention: purge "+p.kind+" events",
+				"workspace_id", workspaceID, "error", err)
+			continue
 		}
-		if err := s.queries.DeleteProjectEventsOlderThan(ctx, dbgen.DeleteProjectEventsOlderThanParams{
-			WorkspaceID: ws.ID,
-			Cutoff:      cutoff,
-		}); err != nil {
-			slog.ErrorContext(ctx, "audit-log retention: purge project events", "workspace_id", ws.ID, "error", err)
-		} else {
-			slog.InfoContext(ctx, "audit-log retention: purged project events", "workspace_id", ws.ID, "cutoff", cutoff)
-		}
+		slog.InfoContext(ctx, "audit-log retention: purged "+p.kind+" events",
+			"workspace_id", workspaceID, "cutoff", cutoff)
 	}
 }
 

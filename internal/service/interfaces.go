@@ -367,7 +367,7 @@ type RecipeService interface {
 	// Update returns a forbidden error for built-in recipes.
 	Update(ctx context.Context, p UpdateRecipeParams) (*RecipeDTO, error)
 	// Delete returns a forbidden error for built-in recipes.
-	Delete(ctx context.Context, workspaceID, id string) error
+	Delete(ctx context.Context, p DeleteRecipeParams) error
 }
 
 // EmbedTokenService handles business logic for public asset embed tokens.

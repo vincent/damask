@@ -145,3 +145,34 @@ func (r *auditLogRepo) ListWorkspaceProjectEvents(
 	}
 	return out, nil
 }
+
+func (r *auditLogRepo) ListWorkspaceLevelEvents(
+	ctx context.Context,
+	params repository.ListAuditEventsParams,
+) ([]repository.AuditEvent, error) {
+	rows, err := r.d.RQ.ListWorkspaceLevelEvents(ctx, dbgen.ListWorkspaceLevelEventsParams{
+		WorkspaceID: params.WorkspaceID,
+		Cursor:      anyArg(params.Cursor),
+		UserID:      anyArg(params.UserID),
+		EventType:   anyArg(params.EventType),
+		Limit:       params.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]repository.AuditEvent, len(rows))
+	for i, row := range rows {
+		out[i] = repository.AuditEvent{
+			ID:         row.ID,
+			EntityType: row.EntityType,
+			EntityID:   row.EntityID,
+			EventType:  row.EventType,
+			Payload:    row.Payload,
+			CreatedAt:  row.CreatedAt,
+			UserID:     row.UserID,
+			UserName:   row.UserName,
+			ActorType:  row.ActorType,
+		}
+	}
+	return out, nil
+}

@@ -29,6 +29,8 @@ func (s *variantAuditSpy) WriteAssetAsync(e audit.AssetEvent) {
 
 func (s *variantAuditSpy) WriteProject(_ context.Context, _ audit.ProjectEvent) {}
 
+func (s *variantAuditSpy) WriteWorkspace(_ context.Context, _ audit.WorkspaceEvent) {}
+
 type promoteActionsStub struct {
 	result promoteVariantDBResult
 }
