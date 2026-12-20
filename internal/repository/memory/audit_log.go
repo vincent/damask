@@ -15,6 +15,8 @@ type AuditLogMemoryRepo struct {
 	assetWS     map[string]string // event ID -> workspace ID
 	projEvents  []repository.AuditEvent
 	projWS      map[string]string // event ID -> workspace ID
+	wsEvents    []repository.AuditEvent
+	wsWS        map[string]string // event ID -> workspace ID
 }
 
 // NewAuditLogRepo creates a new in-memory AuditLogRepository.
@@ -22,6 +24,7 @@ func NewAuditLogRepo() *AuditLogMemoryRepo {
 	return &AuditLogMemoryRepo{
 		assetWS: map[string]string{},
 		projWS:  map[string]string{},
+		wsWS:    map[string]string{},
 	}
 }
 
@@ -39,6 +42,14 @@ func (r *AuditLogMemoryRepo) SeedProjectEvent(workspaceID string, e repository.A
 	defer r.mu.Unlock()
 	r.projEvents = append(r.projEvents, e)
 	r.projWS[e.ID] = workspaceID
+}
+
+// SeedWorkspaceEvent adds a workspace-level event (set EntityType and EntityID).
+func (r *AuditLogMemoryRepo) SeedWorkspaceEvent(workspaceID string, e repository.AuditEvent) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.wsEvents = append(r.wsEvents, e)
+	r.wsWS[e.ID] = workspaceID
 }
 
 func filterEvents(
@@ -110,5 +121,16 @@ func (r *AuditLogMemoryRepo) ListWorkspaceProjectEvents(
 	defer r.mu.RUnlock()
 	return filterEvents(r.projEvents, func(e repository.AuditEvent) bool {
 		return r.projWS[e.ID] == params.WorkspaceID
+	}, params), nil
+}
+
+func (r *AuditLogMemoryRepo) ListWorkspaceLevelEvents(
+	_ context.Context,
+	params repository.ListAuditEventsParams,
+) ([]repository.AuditEvent, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return filterEvents(r.wsEvents, func(e repository.AuditEvent) bool {
+		return r.wsWS[e.ID] == params.WorkspaceID
 	}, params), nil
 }

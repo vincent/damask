@@ -35,6 +35,18 @@ const (
 	EventProjectDeleted      = "project_deleted"
 )
 
+// Workspace-level event types.
+const (
+	EventRecipeCreated = "recipe_created"
+	EventRecipeUpdated = "recipe_updated"
+	EventRecipeDeleted = "recipe_deleted"
+)
+
+// Workspace-level entity types.
+const (
+	EntityTypeRecipe = "recipe"
+)
+
 // Actor types.
 const (
 	ActorTypeUser   = "user"
@@ -201,4 +213,27 @@ type ProjectFieldClearedPayload struct {
 
 type ProjectDeletedPayload struct {
 	V int `json:"v"`
+}
+
+// --- Workspace-level payload structs ---
+
+type RecipeCreatedPayload struct {
+	V          int    `json:"v"`
+	Name       string `json:"name"`
+	SourceKind string `json:"source_kind"`
+}
+
+// RecipeUpdatedPayload lists which fields changed. Before/After names are only
+// set when the recipe was renamed.
+type RecipeUpdatedPayload struct {
+	V          int      `json:"v"`
+	Name       string   `json:"name"`
+	Changed    []string `json:"changed"` // subset of "name", "description", "recipe"
+	BeforeName string   `json:"before_name,omitempty"`
+}
+
+type RecipeDeletedPayload struct {
+	V          int    `json:"v"`
+	Name       string `json:"name"`
+	SourceKind string `json:"source_kind"`
 }

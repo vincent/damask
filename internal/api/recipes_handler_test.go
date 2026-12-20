@@ -162,7 +162,7 @@ func TestRecipeWrites_ViewerForbidden(t *testing.T) {
 		return &service.MemberDTO{UserID: userID, Role: string(auth.Viewer)}, nil
 	}
 	called := false
-	env.Recipes.DeleteFn = func(context.Context, string, string) error {
+	env.Recipes.DeleteFn = func(context.Context, service.DeleteRecipeParams) error {
 		called = true
 		return nil
 	}

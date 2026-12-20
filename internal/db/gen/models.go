@@ -481,6 +481,18 @@ type Workspace struct {
 	UpdatedAt                time.Time `json:"updated_at"`
 }
 
+type WorkspaceEvent struct {
+	ID          string  `json:"id"`
+	WorkspaceID string  `json:"workspace_id"`
+	EntityType  string  `json:"entity_type"`
+	EntityID    string  `json:"entity_id"`
+	UserID      *string `json:"user_id"`
+	ActorType   string  `json:"actor_type"`
+	EventType   string  `json:"event_type"`
+	Payload     string  `json:"payload"`
+	CreatedAt   string  `json:"created_at"`
+}
+
 type WorkspaceInvite struct {
 	ID          string     `json:"id"`
 	WorkspaceID string     `json:"workspace_id"`

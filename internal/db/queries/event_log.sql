@@ -46,6 +46,18 @@ WHERE pe.workspace_id = sqlc.arg('workspace_id')
 ORDER BY pe.created_at DESC
 LIMIT sqlc.arg('limit');
 
+-- name: ListWorkspaceLevelEvents :many
+SELECT we.id, we.workspace_id, we.entity_type, we.entity_id, we.user_id, we.actor_type, we.event_type, we.payload, we.created_at,
+       u.name AS user_name
+FROM workspace_events we
+LEFT JOIN users u ON u.id = we.user_id
+WHERE we.workspace_id = sqlc.arg('workspace_id')
+  AND (sqlc.narg('cursor') IS NULL OR we.created_at < sqlc.narg('cursor'))
+  AND (sqlc.narg('user_id') IS NULL OR we.user_id = sqlc.narg('user_id'))
+  AND (sqlc.narg('event_type') IS NULL OR we.event_type = sqlc.narg('event_type'))
+ORDER BY we.created_at DESC
+LIMIT sqlc.arg('limit');
+
 -- name: DeleteAssetEventsOlderThan :exec
 DELETE FROM asset_events
 WHERE workspace_id = sqlc.arg('workspace_id')
@@ -59,6 +71,11 @@ WHERE workspace_id = sqlc.arg('workspace_id')
 
 -- name: DeleteProjectEventsOlderThan :exec
 DELETE FROM project_events
+WHERE workspace_id = sqlc.arg('workspace_id')
+  AND created_at < sqlc.arg('cutoff');
+
+-- name: DeleteWorkspaceLevelEventsOlderThan :exec
+DELETE FROM workspace_events
 WHERE workspace_id = sqlc.arg('workspace_id')
   AND created_at < sqlc.arg('cutoff');
 

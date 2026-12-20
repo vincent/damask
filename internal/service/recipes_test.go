@@ -20,7 +20,7 @@ const (
 
 func newRecipeSvc(t *testing.T) service.RecipeService {
 	t.Helper()
-	return service.NewRecipeService(memory.NewRecipeRepo())
+	return service.NewRecipeService(memory.NewRecipeRepo(), nil)
 }
 
 func mustCreateRecipe(t *testing.T, svc service.RecipeService, ws, name, kind, recipe string) *service.RecipeDTO {
@@ -141,7 +141,13 @@ func TestRecipeService_GetBuiltinAndWorkspaceIsolation(t *testing.T) {
 	if _, err = svc.Get(context.Background(), "ws_2", mine.ID); !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("cross-workspace get: got %v, want not found", err)
 	}
-	if err = svc.Delete(context.Background(), "ws_2", mine.ID); !errors.Is(err, apperr.ErrNotFound) {
+	if err = svc.Delete(
+		context.Background(),
+		service.DeleteRecipeParams{WorkspaceID: "ws_2", ID: mine.ID},
+	); !errors.Is(
+		err,
+		apperr.ErrNotFound,
+	) {
 		t.Fatalf("cross-workspace delete: got %v, want not found", err)
 	}
 }
@@ -196,14 +202,17 @@ func TestRecipeService_BuiltinsAreReadOnly(t *testing.T) {
 		service.UpdateRecipeParams{WorkspaceID: "ws_1", ID: "builtin:tiktok", Name: &name},
 	)
 	wantRecipeErr(t, err, apperr.ErrForbidden, "builtin_recipe_readonly")
-	err = svc.Delete(context.Background(), "ws_1", "builtin:tiktok")
+	err = svc.Delete(context.Background(), service.DeleteRecipeParams{WorkspaceID: "ws_1", ID: "builtin:tiktok"})
 	wantRecipeErr(t, err, apperr.ErrForbidden, "builtin_recipe_readonly")
 }
 
 func TestRecipeService_DeleteRemoves(t *testing.T) {
 	svc := newRecipeSvc(t)
 	dto := mustCreateRecipe(t, svc, "ws_1", "gone", "image", imageResizeRecipe)
-	if err := svc.Delete(context.Background(), "ws_1", dto.ID); err != nil {
+	if err := svc.Delete(
+		context.Background(),
+		service.DeleteRecipeParams{WorkspaceID: "ws_1", ID: dto.ID},
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Get(context.Background(), "ws_1", dto.ID); !errors.Is(err, apperr.ErrNotFound) {

@@ -40,8 +40,10 @@ type EventListResponse struct {
 type ActivityEventResponse struct {
 	EventResponse
 
+	// EntityType is "asset", "project" or a workspace-level type such as "recipe".
 	EntityType string `json:"entity_type"`
-	EntityID   string `json:"entity_id"`
+	// EntityID may refer to a deleted entity (workspace-level events outlive it).
+	EntityID string `json:"entity_id"`
 }
 
 // ActivityFeedResponse is the paginated workspace activity feed.

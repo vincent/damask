@@ -38,7 +38,8 @@ func (w *testAuditWriter) WriteAsset(_ context.Context, e audit.AssetEvent) {
 func (w *testAuditWriter) WriteAssetAsync(e audit.AssetEvent) {
 	w.assetEvents = append(w.assetEvents, e)
 }
-func (w *testAuditWriter) WriteProject(context.Context, audit.ProjectEvent) {}
+func (w *testAuditWriter) WriteProject(context.Context, audit.ProjectEvent)     {}
+func (w *testAuditWriter) WriteWorkspace(context.Context, audit.WorkspaceEvent) {}
 
 type testMailer struct {
 	to       string

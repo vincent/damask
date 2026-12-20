@@ -48,6 +48,7 @@ func (s *Seeder) Wipe(ctx context.Context) error {
 		"asset_tags",
 		"asset_events",
 		"project_events",
+		"workspace_events",
 		"variants",
 		"jobs",
 		"share_comments",

@@ -766,7 +766,7 @@ type InsertTextFTSParams struct {
 	Content     string
 }
 
-// AuditLogRepository handles read access to asset_events/project_events for the
+// AuditLogRepository handles read access to asset_events/project_events/workspace_events for the
 // audit trail and workspace activity feed. Writes go through audit.Writer, which
 // stays a separate fire-and-forget path per docs/backend-architecture.md.
 type AuditLogRepository interface {
@@ -778,18 +778,22 @@ type AuditLogRepository interface {
 	ListWorkspaceAssetEvents(ctx context.Context, params ListAuditEventsParams) ([]AuditEvent, error)
 	// ListWorkspaceProjectEvents returns project events across the workspace, newest first.
 	ListWorkspaceProjectEvents(ctx context.Context, params ListAuditEventsParams) ([]AuditEvent, error)
+	// ListWorkspaceLevelEvents returns workspace-level events (e.g. recipe
+	// changes) across the workspace, newest first. EntityType is set on each row.
+	ListWorkspaceLevelEvents(ctx context.Context, params ListAuditEventsParams) ([]AuditEvent, error)
 }
 
-// AuditEvent is the domain representation of a single asset_events/project_events row.
+// AuditEvent is the domain representation of a single asset_events/project_events/workspace_events row.
 type AuditEvent struct {
-	ID        string
-	EntityID  string // asset_id or project_id, depending on the method that returned it
-	EventType string
-	Payload   string
-	CreatedAt string // stored/returned as text; compared lexically for cursor pagination
-	UserID    *string
-	UserName  *string
-	ActorType string
+	ID         string
+	EntityType string // only set for workspace-level events (e.g. "recipe")
+	EntityID   string // asset_id, project_id or workspace-level entity ID, depending on the method
+	EventType  string
+	Payload    string
+	CreatedAt  string // stored/returned as text; compared lexically for cursor pagination
+	UserID     *string
+	UserName   *string
+	ActorType  string
 }
 
 // ListAuditEventsParams is the shared input for AuditLogRepository's List* methods.
