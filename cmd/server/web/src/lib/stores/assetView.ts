@@ -21,6 +21,15 @@ export const ASSET_BACKGROUND_COLORS: Record<string, string> = {
   document: `bg-blue-200 dark:bg-blue-700`,
 }
 
+// A mid-tone backdrop keeps both white and black transparent logos visible.
+export function libraryThumbnailClass(mimeType: string) {
+  const background =
+    mimeType === 'image/svg+xml'
+      ? 'bg-gray-400'
+      : 'bg-gray-100 dark:bg-gray-900'
+  return `h-full w-full object-contain ${background}`
+}
+
 export const DOT_COLORS: Record<string, string> = {
   image: `bg-sky-200 dark:bg-sky-600`,
   video: `bg-red-200 dark:bg-red-600`,

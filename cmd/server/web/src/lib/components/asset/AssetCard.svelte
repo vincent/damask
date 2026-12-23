@@ -4,7 +4,11 @@
   import { customFieldsStore } from '$lib/stores/customFields.svelte'
   import { viewportStore } from '$lib/stores/viewport.svelte'
   import { Check, File, Loader, Play, TriangleAlert } from '@lucide/svelte'
-  import { ASSET_BACKGROUND_COLORS, DOT_COLORS } from '$lib/stores/assetView'
+  import {
+    ASSET_BACKGROUND_COLORS,
+    DOT_COLORS,
+    libraryThumbnailClass,
+  } from '$lib/stores/assetView'
   import { m } from '$lib/paraglide/messages'
   import { mount, unmount } from 'svelte'
   import DragGhost from '$lib/components/DragGhost.svelte'
@@ -163,7 +167,7 @@
               ? 'video/mp4'
               : 'image/jpeg'}
           alt={asset.original_filename}
-          class="h-full w-full object-cover"
+          class={libraryThumbnailClass(asset.mime_type)}
           assetId={asset.id}
         />
       {:else}
