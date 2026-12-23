@@ -2,7 +2,7 @@ package ai
 
 // DefaultVisionModel is the OpenRouter model used for AI image description
 // when the user does not specify one.
-const DefaultVisionModel = "google/gemini-2.5-flash"
+const DefaultVisionModel = "google/gemini-2.5-flash-lite"
 
 // DefaultImageDescriptionPrompt is the prompt used when the user does not
 // provide a custom one.
@@ -27,11 +27,7 @@ type VisionModel struct {
 //
 //nolint:gochecknoglobals // intentional package-level list; read-only after init
 var CuratedVisionModels = []VisionModel{
-	{ID: "google/gemini-2.5-flash", Name: "Gemini 2.5 Flash (Google)"},
-	{ID: "google/gemini-2.5-pro", Name: "Gemini 2.5 Pro (Google)"},
-	{ID: "openai/gpt-4o-mini", Name: "GPT-4o Mini (OpenAI)"},
-	{ID: "openai/gpt-4o", Name: "GPT-4o (OpenAI)"},
-	{ID: "anthropic/claude-haiku-4.5", Name: "Claude Haiku 4.5 (Anthropic)"},
-	{ID: "anthropic/claude-sonnet-4.6", Name: "Claude Sonnet 4.6 (Anthropic)"},
-	{ID: "meta-llama/llama-3.2-11b-vision-instruct", Name: "Llama 3.2 Vision 11B (Meta)"},
+	{ID: "google/gemini-3.1-flash-lite-image", Name: "Gemini 3.1 Flash Lite Image (Google)"},
+	{ID: "openai/gpt-image-2.6-flare:batch", Name: "GPT Image 2.6 Sunburst (OpenAI)"},
+	{ID: "meta/muse-image-2", Name: "Muse Image 2 (Meta)"},
 }

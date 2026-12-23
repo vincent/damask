@@ -120,8 +120,8 @@ func WithOpenRouterBaseURL(baseURL string) TestOption {
 	return func(s *testSetup) {
 		s.aiProviderFactory = func(id ai.ProviderID, apiKey string, src ai.KeySource) (ai.Provider, error) {
 			if id == ai.ProviderOpenRouter {
-				return ai.NewOpenRouterProviderForTest(apiKey, src, "google/gemini-2.5-flash:free",
-					"google/gemini-2.5-flash:free", baseURL), nil
+				return ai.NewOpenRouterProviderForTest(apiKey, src, "google/gemini-2.5-flash-lite:free",
+					"google/gemini-2.5-flash-lite:free", baseURL), nil
 			}
 			return ai.NewProvider(id, apiKey, src)
 		}

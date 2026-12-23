@@ -261,7 +261,7 @@ func TestOpenRouterProvider_TagText_Success(t *testing.T) {
 	defer srv.Close()
 
 	p := newOR(t, srv, "sk-or-test", "", "")
-	got, err := p.TagText(context.Background(), "google/gemini-2.5-flash", "tag this transcript")
+	got, err := p.TagText(context.Background(), "google/gemini-2.5-flash-lite", "tag this transcript")
 	if err != nil {
 		t.Fatalf("TagText: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestOpenRouterProvider_TagText_NoChoicesErrors(t *testing.T) {
 	defer srv.Close()
 
 	p := newOR(t, srv, "sk-or-test", "", "")
-	_, err := p.TagText(context.Background(), "google/gemini-2.5-flash", "tag this")
+	_, err := p.TagText(context.Background(), "google/gemini-2.5-flash-lite", "tag this")
 	if !errors.Is(err, ai.ErrTagTextNoContent) {
 		t.Fatalf("expected ErrTagTextNoContent, got %v", err)
 	}

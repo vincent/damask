@@ -90,7 +90,7 @@ const (
 
 // DefaultTextModel is the chat model used for text generation features
 // (e.g. text-to-recipe) when the caller does not choose one.
-const DefaultTextModel = "google/gemini-2.5-flash"
+const DefaultTextModel = "google/gemma-4-26b-a4b-it:free"
 
 // Provider is a configured, ready-to-use AI provider.
 // Only methods matching the provider's declared Capabilities are safe to call.
@@ -161,8 +161,8 @@ func NewProvider(providerID ProviderID, apiKey string, keySource KeySource) (Pro
 		return NewOpenRouterProvider(
 			apiKey,
 			keySource,
-			"google/gemini-2.5-flash",
-			"google/gemini-2.5-flash",
+			"google/gemini-3.1-flash-lite-image",
+			"google/gemini-3.1-flash-lite-image",
 		), nil
 	default:
 		return nil, ErrUnknownProvider

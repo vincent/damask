@@ -22,13 +22,13 @@ import (
 // autoTagDefaultVisionModel is used for every auto-tag vision call. Unlike
 // workflow nodes, auto-tagging has no per-call model picker in the UI, so a
 // single inexpensive, vision-capable default is used regardless of provider.
-const autoTagDefaultVisionModel = "google/gemini-2.5-flash"
+const autoTagDefaultVisionModel = "google/gemini-3.1-flash-lite-image"
 
 // autoTagDefaultTextModel is used for every auto-tag text-tagging call (e.g.
 // transcribed audio). Same underlying model as autoTagDefaultVisionModel
 // today, but kept as a separate constant so the two call sites can diverge
 // without surprising each other.
-const autoTagDefaultTextModel = "google/gemini-2.5-flash"
+const autoTagDefaultTextModel = "google/gemini-2.5-flash-lite"
 
 const autoTagModeSilent = "silent"
 
