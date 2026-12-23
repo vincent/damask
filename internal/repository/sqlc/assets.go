@@ -150,7 +150,8 @@ func applyTagsFilter(where []string, args []any, p repository.ListAssetsParams) 
 	return where, args
 }
 
-var searchTerm = regexp.MustCompile(`"[^"]*"|[^"\s]+`)
+// A quoted phrase may contain FTS5-escaped quotes ("") and stays one term.
+var searchTerm = regexp.MustCompile(`"(?:[^"]|"")*"|[^"\s]+`)
 
 // assetSearchQuery quotes each term for FTS5 so punctuation in filenames
 // cannot become query syntax. Keep explicit phrases together, match separate
