@@ -24,7 +24,7 @@ ARG LO_VERSION=26.2.6.2
 ARG LO_URL=https://downloadarchive.documentfoundation.org/libreoffice/old/${LO_VERSION}/deb/x86_64/LibreOffice_${LO_VERSION}_Linux_x86-64_deb.tar.gz
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates poppler-utils ffmpeg ghostscript imagemagick \
+    ca-certificates poppler-utils ffmpeg ghostscript imagemagick librsvg2-bin \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-spa tesseract-ocr-cat \
     libcairo2 libcups2 libdbus-1-3 libfontconfig1 libgl1 libglib2.0-0 \
     libice6 libsm6 libx11-6 libxext6 libxinerama1 libxrender1 \

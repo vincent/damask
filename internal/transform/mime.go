@@ -22,6 +22,7 @@ const (
 	MimeImageGIF               = "image/gif"
 	MimeImageJPEG              = "image/jpeg"
 	MimeImagePNG               = "image/png"
+	MimeImageSVG               = "image/svg+xml"
 	MimeImageWebP              = "image/webp"
 	MimeVideoMP4               = "video/mp4"
 	MimeVideoWebM              = "video/webm"
