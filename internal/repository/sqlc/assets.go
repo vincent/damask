@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 
@@ -149,15 +150,42 @@ func applyTagsFilter(where []string, args []any, p repository.ListAssetsParams) 
 	return where, args
 }
 
+var searchTerm = regexp.MustCompile(`"[^"]*"|[^"\s]+`)
+
+// assetSearchQuery quotes each term for FTS5 so punctuation in filenames
+// cannot become query syntax. Keep explicit phrases together, match separate
+// words in any order, and prefix-match only the final word as before.
+func assetSearchQuery(input string) string {
+	terms := searchTerm.FindAllString(strings.ReplaceAll(input, "\x00", " "), -1)
+	if len(terms) == 0 {
+		return `""`
+	}
+	for i, term := range terms {
+		// Keep binary operators only between operands. A leading, trailing
+		// or consecutive operator is a literal search term.
+		if i > 0 && i+1 < len(terms) && terms[i-1][0] == '"' {
+			switch term {
+			case "AND", "OR", "NOT":
+				continue
+			}
+		}
+		if term[0] != '"' {
+			terms[i] = `"` + term + `"`
+		}
+	}
+	return strings.Join(terms, " ") + "*"
+}
+
 func applySearchFilter(where []string, args []any, p repository.ListAssetsParams) ([]string, []any) {
-	if p.SearchQuery == "" {
+	if strings.TrimSpace(p.SearchQuery) == "" {
 		return where, args
 	}
 	where = append(
 		where,
 		"(a.rowid IN (SELECT rowid FROM assets_fts WHERE assets_fts MATCH ?) OR a.id IN (SELECT asset_id FROM assets_text_fts WHERE workspace_id = ? AND assets_text_fts MATCH ?))",
 	)
-	args = append(args, p.SearchQuery+"*", p.WorkspaceID, p.SearchQuery+"*")
+	query := assetSearchQuery(p.SearchQuery)
+	args = append(args, query, p.WorkspaceID, query)
 	return where, args
 }
 
