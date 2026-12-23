@@ -3,9 +3,13 @@ package transform
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"time"
 
 	"damask/server/internal/storage"
 )
@@ -63,6 +67,9 @@ func (t *thumbnailer) GenerateThumbnailData(
 		}
 		return t.ThumbnailFromVideo(ctx, rc, mimeType)
 
+	case stripMimeParams(mimeType) == MimeImageSVG:
+		return svgThumbnail(ctx, rc)
+
 	case IsImageMime(mimeType):
 		return t.ThumbnailFromImage(rc)
 
@@ -115,6 +122,26 @@ func isSupportedThumbnailMime(mimeType string) bool {
 		IsDocumentMime(mimeType) ||
 		IsTextMime(mimeType) ||
 		IsFontMime(mimeType)
+}
+
+func svgThumbnail(ctx context.Context, src io.Reader) ([]byte, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	// Supply no file path or base URI for resolving external resources.
+	size := strconv.Itoa(thumbnailSize)
+	cmd := exec.CommandContext(ctx, "rsvg-convert", "--format=png", "--keep-aspect-ratio",
+		"--width", size, "--height", size)
+	cmd.Stdin = src
+	data, err := cmd.Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		slog.DebugContext(ctx, "thumbnail: rsvg-convert not available, skipping SVG")
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("render SVG thumbnail: %w", err)
+	}
+	return data, FormatExtension(FormatPNG), nil
 }
 
 func (t *thumbnailer) ThumbnailFromImage(rc io.ReadCloser) ([]byte, string, error) {

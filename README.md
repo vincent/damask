@@ -147,6 +147,8 @@ docker run --name damask -h damask \
 - Go 1.22+
 - Node.js 20+
 - ImageMagick 6 (for image processing)
+- `rsvg-convert` (optional, for SVG thumbnails, included in Docker via `librsvg2-bin`)
+  - For existing SVGs, open the asset and choose **Actions → Regenerate Thumbnail**.
 - FFmpeg (optional, for video/audio processing)
 - LibreOffice (optional, for document processing)
 - Tesseract (optional, for OCR text extraction — install language packs e.g. `tesseract-ocr-eng`)
