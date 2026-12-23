@@ -9,6 +9,7 @@
   import AssetIcon from '$lib/components/asset/AssetIcon.svelte'
   import OnboardingScreen from '$lib/components/OnboardingScreen.svelte'
   import {
+    libraryThumbnailClass,
     CATEGORY_ICON_BG,
     CATEGORY_LABELS,
     CATEGORY_ORDER,
@@ -279,7 +280,7 @@
                         ? 'video/mp4'
                         : 'image/jpeg'}
                     alt={asset.original_filename}
-                    class="h-full w-full object-cover"
+                    class={libraryThumbnailClass(asset.mime_type)}
                     assetId={asset.id}
                   />
                 {:else}
