@@ -69,6 +69,7 @@ type Server struct {
 	visualSimilaritySvc *visualsimilarity.Service
 	embedTokens         service.EmbedTokenService
 	apiTokens           service.APITokenService
+	publish             service.PublishService
 	recipes             service.RecipeService
 	autoTag             service.AutoTagService
 	bcryptCost          int
@@ -123,6 +124,7 @@ func NewHTTPServer(
 		visualSimilaritySvc: deps.VisualSimilarity,
 		embedTokens:         deps.EmbedTokens,
 		apiTokens:           deps.APITokens,
+		publish:             deps.Publish,
 		recipes:             deps.Recipes,
 		autoTag:             deps.AutoTag,
 		bcryptCost:          bcryptCost,
@@ -677,6 +679,29 @@ func NewRouter(
 	api.Get("/exports/:id", s.handleGetExportConfig)
 	api.Put("/exports/:id", auth.RequireRole(getRoleFn, auth.Owner), s.handleUpdateExportConfig)
 	api.Delete("/exports/:id", auth.RequireRole(getRoleFn, auth.Owner), s.handleDeleteExportConfig)
+
+	// Publish targets — push project assets into a CMS media library.
+	// Literal segments (validate, renditions) are registered before /:id.
+	api.Get("/publish-targets", s.handleListPublishTargets)
+	api.Post("/publish-targets", auth.RequireRole(getRoleFn, auth.Owner), s.handleCreatePublishTarget)
+	api.Post(
+		"/publish-targets/validate",
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleValidatePublishConfig,
+	)
+	api.Get("/publish-targets/renditions", s.handleListPublishRenditions)
+	api.Get("/publish-targets/:id", s.handleGetPublishTarget)
+	api.Put("/publish-targets/:id", auth.RequireRole(getRoleFn, auth.Owner), s.handleUpdatePublishTarget)
+	api.Delete("/publish-targets/:id", auth.RequireRole(getRoleFn, auth.Owner), s.handleDeletePublishTarget)
+	api.Post(
+		"/publish-targets/:id/validate",
+		auth.RequireRole(getRoleFn, auth.Editor),
+		s.handleValidatePublishTarget,
+	)
+	api.Post("/publish-targets/:id/run", auth.RequireRole(getRoleFn, auth.Editor), s.handleTriggerPublishRun)
+	api.Get("/publish-targets/:id/runs", s.handleListPublishRuns)
+	api.Get("/publish-targets/:id/runs/:runID", s.handleGetPublishRun)
+	api.Get("/publish-targets/:id/items", s.handleListPublishItems)
 
 	// Shares — authenticated, workspace-scoped
 	api.Post("/shares", s.handleCreateShare)

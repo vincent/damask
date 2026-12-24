@@ -340,6 +340,57 @@ type ProjectFieldValue struct {
 	UpdatedAt    string   `json:"updated_at"`
 }
 
+type PublishItem struct {
+	PublishTargetID string    `json:"publish_target_id"`
+	AssetID         string    `json:"asset_id"`
+	RemoteID        string    `json:"remote_id"`
+	RemoteUrl       string    `json:"remote_url"`
+	ContentHash     string    `json:"content_hash"`
+	MetaHash        string    `json:"meta_hash"`
+	SyncedAt        time.Time `json:"synced_at"`
+}
+
+type PublishRun struct {
+	ID              string     `json:"id"`
+	PublishTargetID string     `json:"publish_target_id"`
+	WorkspaceID     string     `json:"workspace_id"`
+	TriggeredBy     *string    `json:"triggered_by"`
+	Status          string     `json:"status"`
+	ItemsTotal      int64      `json:"items_total"`
+	ItemsCreated    int64      `json:"items_created"`
+	ItemsUpdated    int64      `json:"items_updated"`
+	ItemsSkipped    int64      `json:"items_skipped"`
+	ItemsDeleted    int64      `json:"items_deleted"`
+	ItemsFailed     int64      `json:"items_failed"`
+	Error           *string    `json:"error"`
+	StartedAt       *time.Time `json:"started_at"`
+	CompletedAt     *time.Time `json:"completed_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+}
+
+type PublishTarget struct {
+	ID             string     `json:"id"`
+	WorkspaceID    string     `json:"workspace_id"`
+	ProjectID      string     `json:"project_id"`
+	CreatedBy      string     `json:"created_by"`
+	Label          string     `json:"label"`
+	TargetType     string     `json:"target_type"`
+	TargetConfig   string     `json:"target_config"`
+	SelectionType  string     `json:"selection_type"`
+	SelectionValue *string    `json:"selection_value"`
+	Rendition      string     `json:"rendition"`
+	FieldMap       string     `json:"field_map"`
+	DeleteRemote   int64      `json:"delete_remote"`
+	ScheduleType   string     `json:"schedule_type"`
+	QuietMinutes   *int64     `json:"quiet_minutes"`
+	Enabled        int64      `json:"enabled"`
+	LastRunAt      *time.Time `json:"last_run_at"`
+	LastRunStatus  *string    `json:"last_run_status"`
+	LastError      *string    `json:"last_error"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
 type Recipe struct {
 	ID          string    `json:"id"`
 	WorkspaceID string    `json:"workspace_id"`

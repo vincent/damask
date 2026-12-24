@@ -1385,6 +1385,182 @@ definitions:
     - id
     - label
     type: object
+  api.PublishItemResponse:
+    properties:
+      asset_id:
+        type: string
+      remote_id:
+        type: string
+      remote_url:
+        type: string
+      synced_at:
+        type: string
+    required:
+    - asset_id
+    - remote_id
+    - remote_url
+    - synced_at
+    type: object
+  api.PublishRenditionResponse:
+    properties:
+      count:
+        type: integer
+      key:
+        type: string
+      title:
+        type: string
+      type:
+        type: string
+    required:
+    - count
+    - key
+    - type
+    type: object
+  api.PublishRunResponse:
+    properties:
+      completed_at:
+        type: string
+      created_at:
+        type: string
+      error:
+        type: string
+      id:
+        type: string
+      items_created:
+        type: integer
+      items_deleted:
+        type: integer
+      items_failed:
+        type: integer
+      items_skipped:
+        type: integer
+      items_total:
+        type: integer
+      items_updated:
+        type: integer
+      publish_target_id:
+        type: string
+      started_at:
+        type: string
+      status:
+        description: pending, running, done or failed
+        type: string
+      triggered_by:
+        type: string
+    required:
+    - created_at
+    - id
+    - items_created
+    - items_deleted
+    - items_failed
+    - items_skipped
+    - items_total
+    - items_updated
+    - publish_target_id
+    - status
+    type: object
+  api.PublishTargetRequest:
+    properties:
+      delete_remote:
+        type: boolean
+      enabled:
+        type: boolean
+      field_map:
+        additionalProperties:
+          type: string
+        description: FieldMap maps title, alt_text, caption, description to asset
+          field keys.
+        type: object
+      label:
+        type: string
+      project_id:
+        type: string
+      quiet_minutes:
+        type: integer
+      rendition:
+        description: Rendition is "original" or a variant key from GET /api/v1/publish-targets/renditions.
+        type: string
+      schedule_type:
+        description: ScheduleType is manual or after_quiet.
+        type: string
+      selection_type:
+        description: SelectionType is project, folder (recursive), collection or tag.
+        type: string
+      selection_value:
+        description: SelectionValue is the folder id, collection id or tag name.
+        type: string
+      target_config:
+        description: 'TargetConfig for wordpress: {"site_url","username","application_password"}.'
+        type: object
+      target_type:
+        description: TargetType is "wordpress".
+        type: string
+    required:
+    - delete_remote
+    - enabled
+    - field_map
+    - label
+    - rendition
+    - schedule_type
+    - selection_type
+    type: object
+  api.PublishTargetResponse:
+    properties:
+      created_at:
+        type: string
+      delete_remote:
+        type: boolean
+      enabled:
+        type: boolean
+      field_map:
+        additionalProperties:
+          type: string
+        type: object
+      id:
+        type: string
+      label:
+        type: string
+      last_error:
+        type: string
+      last_run_at:
+        type: string
+      last_run_status:
+        type: string
+      project_id:
+        type: string
+      quiet_minutes:
+        type: integer
+      rendition:
+        type: string
+      schedule_type:
+        type: string
+      selection_type:
+        type: string
+      selection_value:
+        type: string
+      target:
+        additionalProperties:
+          type: string
+        type: object
+      target_type:
+        type: string
+      updated_at:
+        type: string
+    required:
+    - created_at
+    - delete_remote
+    - enabled
+    - field_map
+    - id
+    - label
+    - project_id
+    - rendition
+    - schedule_type
+    - selection_type
+    - target
+    - target_type
+    - updated_at
+    type: object
   api.RecipeResponse:
     properties:
       builtin:
@@ -1867,6 +2043,17 @@ definitions:
         type: boolean
     required:
     - valid
+    type: object
+  api.ValidatePublishConfigRequest:
+    properties:
+      target_config:
+        type: object
+      target_type:
+        description: TargetType is "wordpress".
+        type: string
+    required:
+    - target_config
+    - target_type
     type: object
   api.ValidationErrorResponse:
     properties:
@@ -6125,6 +6312,376 @@ paths:
       summary: Create a folder
       tags:
       - Folders
+  /api/v1/publish-targets:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/api.PublishTargetResponse'
+            type: array
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List publish targets
+      tags:
+      - Publish
+    post:
+      consumes:
+      - application/json
+      description: Configures pushing a project's assets into a CMS media library.
+        target_type "wordpress" uses the core REST API with an Application Password
+        (no plugin needed). Credentials are encrypted at rest and never returned.
+        Owner only.
+      parameters:
+      - description: Target
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.PublishTargetRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/api.PublishTargetResponse'
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Not an owner
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Project not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a publish target
+      tags:
+      - Publish
+  /api/v1/publish-targets/{id}:
+    delete:
+      description: Removes the target, its run history and asset mapping. Media already
+        published remotely is not deleted. Owner only.
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Not an owner
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a publish target
+      tags:
+      - Publish
+    get:
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.PublishTargetResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a publish target
+      tags:
+      - Publish
+    put:
+      consumes:
+      - application/json
+      description: Full update. target_config is optional; empty values inside it
+        keep the stored ones. Owner only.
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Target
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.PublishTargetRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.PublishTargetResponse'
+        "403":
+          description: Not an owner
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a publish target
+      tags:
+      - Publish
+  /api/v1/publish-targets/{id}/items:
+    get:
+      description: Maps Damask asset ids to remote media ids and URLs.
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/api.PublishItemResponse'
+            type: array
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List published items
+      tags:
+      - Publish
+  /api/v1/publish-targets/{id}/run:
+    post:
+      description: Enqueues a run that creates, updates or deletes remote media to
+        match the selection. Editor or above.
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/api.PublishRunResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "409":
+          description: A run is already pending or running
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Run a publish target now
+      tags:
+      - Publish
+  /api/v1/publish-targets/{id}/runs:
+    get:
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Page size (max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/api.PublishRunResponse'
+            type: array
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List publish runs
+      tags:
+      - Publish
+  /api/v1/publish-targets/{id}/runs/{runID}:
+    get:
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Run ID
+        in: path
+        name: runID
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.PublishRunResponse'
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a publish run
+      tags:
+      - Publish
+  /api/v1/publish-targets/{id}/validate:
+    post:
+      parameters:
+      - description: Target ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "404":
+          description: Not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: Remote rejected the settings
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Test a saved publish target
+      tags:
+      - Publish
+  /api/v1/publish-targets/renditions:
+    get:
+      description: Returns "original" plus every variant definition (by stable variant
+        key) present on the project's current versions, with how many assets have
+        it.
+      parameters:
+      - description: Project ID
+        in: query
+        name: project_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/api.PublishRenditionResponse'
+            type: array
+        "404":
+          description: Project not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: project_id missing
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List publishable renditions of a project
+      tags:
+      - Publish
+  /api/v1/publish-targets/validate:
+    post:
+      consumes:
+      - application/json
+      description: Connects to the remote with the given settings and checks the credentials
+        can upload media. Owner only.
+      parameters:
+      - description: Settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.ValidatePublishConfigRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: boolean
+            type: object
+        "403":
+          description: Not an owner
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: Invalid settings or remote rejected them
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Test publish target settings
+      tags:
+      - Publish
   /api/v1/recipes:
     get:
       description: Returns the read-only built-in recipes followed by the workspace's

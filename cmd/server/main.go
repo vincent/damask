@@ -165,6 +165,7 @@ func main() {
 		WorkspaceRepo:     reposqlc.NewWorkspaceRepo(database),
 		WorkflowExec:      deps.WorkflowExec,
 		ExportSvc:         deps.Exports,
+		PublishSvc:        deps.Publish,
 		ExifSvc:           deps.Exif,
 		TagSvc:            deps.Tags,
 		FieldSvc:          deps.Fields,
@@ -271,6 +272,8 @@ func initScheduler(
 	slog.InfoContext(ctx, "scratch purge scheduler started")
 	jobs.NewExportScheduler(q, js).Start(ctx)
 	slog.InfoContext(ctx, "export scheduler started")
+	jobs.NewPublishScheduler(js).Start(ctx)
+	slog.InfoContext(ctx, "publish scheduler started")
 }
 
 func initStorageFromConfig(cfg *config.Config) (storage.Storage, error) {

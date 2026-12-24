@@ -406,6 +406,32 @@ type APITokenService interface {
 	auth.APITokenVerifier
 }
 
+// PublishService manages publish targets (push assets into a CMS media
+// library such as WordPress) and executes their runs.
+type PublishService interface {
+	Create(ctx context.Context, workspaceID, userID string, p PublishTargetParams) (*PublishTargetDTO, error)
+	Get(ctx context.Context, workspaceID, id string) (*PublishTargetDTO, error)
+	List(ctx context.Context, workspaceID string) ([]*PublishTargetDTO, error)
+	Update(ctx context.Context, workspaceID, id string, p PublishTargetParams) (*PublishTargetDTO, error)
+	// Delete removes the target and its item mapping. Remote media is kept.
+	Delete(ctx context.Context, workspaceID, id string) error
+	// Validate checks a saved target's credentials against the remote.
+	Validate(ctx context.Context, workspaceID, id string) error
+	// ValidateConfig checks an unsaved config against the remote.
+	ValidateConfig(ctx context.Context, targetType string, config json.RawMessage) error
+	// Trigger enqueues a manual run. Returns apperr.ErrConflict if one is active.
+	Trigger(ctx context.Context, workspaceID, userID, id string) (*PublishRunDTO, error)
+	GetRun(ctx context.Context, workspaceID, runID string) (*PublishRunDTO, error)
+	ListRuns(ctx context.Context, workspaceID, id string, limit, offset int) ([]*PublishRunDTO, error)
+	ListItems(ctx context.Context, workspaceID, id string) ([]*PublishItemDTO, error)
+	// ListRenditions lists "original" plus every variant key present in the project.
+	ListRenditions(ctx context.Context, workspaceID, projectID string) ([]*PublishRenditionDTO, error)
+	// ExecuteRun runs a queued publish run (job handler).
+	ExecuteRun(ctx context.Context, workspaceID, targetID, runID string) error
+	// EnqueueDue enqueues runs for due after_quiet targets (scheduler).
+	EnqueueDue(ctx context.Context) (int, error)
+}
+
 // WorkflowTriggerPublisher publishes workflow trigger events.
 type WorkflowTriggerPublisher interface {
 	Dispatch(ctx context.Context, eventType string, data map[string]any) error

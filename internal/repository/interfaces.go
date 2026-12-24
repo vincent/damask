@@ -852,3 +852,126 @@ type ListAuditEventsParams struct {
 	EventType   string // "" = no filter
 	Limit       int64
 }
+
+// PublishRepository handles persistence for publish targets, their runs, the
+// asset → remote item mapping, and candidate selection.
+type PublishRepository interface {
+	CreateTarget(ctx context.Context, t PublishTarget) (PublishTarget, error)
+	// GetTarget returns apperr.ErrNotFound unless the target exists in workspaceID.
+	GetTarget(ctx context.Context, workspaceID, id string) (PublishTarget, error)
+	ListTargets(ctx context.Context, workspaceID string) ([]PublishTarget, error)
+	UpdateTarget(ctx context.Context, t PublishTarget) (PublishTarget, error)
+	DeleteTarget(ctx context.Context, workspaceID, id string) error
+	// SetTargetLastRun records the outcome of a run, stamping last_run_at with
+	// the database clock.
+	SetTargetLastRun(ctx context.Context, id, status string, lastError *string) error
+	// ListDueTargets returns enabled after_quiet targets whose last run is at
+	// least quiet_minutes old and whose project had no asset updates in that
+	// window, with no active run.
+	ListDueTargets(ctx context.Context) ([]PublishTarget, error)
+	// CountActiveRuns counts pending or running runs of a target.
+	CountActiveRuns(ctx context.Context, targetID string) (int64, error)
+
+	CreateRun(ctx context.Context, r PublishRun) (PublishRun, error)
+	GetRun(ctx context.Context, workspaceID, id string) (PublishRun, error)
+	ListRuns(ctx context.Context, targetID string, limit, offset int) ([]PublishRun, error)
+	StartRun(ctx context.Context, id string) error
+	UpdateRunProgress(ctx context.Context, id string, c PublishCounts) error
+	FinishRun(ctx context.Context, id, status string, c PublishCounts, errMsg *string) error
+
+	ListItems(ctx context.Context, targetID string) ([]PublishItem, error)
+	UpsertItem(ctx context.Context, it PublishItem) error
+	DeleteItem(ctx context.Context, targetID, assetID string) error
+
+	// ListCandidates returns the assets of projectID matching sel, each with
+	// its current version, ready variants and asset-scope field values.
+	ListCandidates(ctx context.Context, workspaceID, projectID string, sel PublishSelection) ([]PublishCandidate, error)
+}
+
+// PublishTarget is a configured push destination for one project.
+type PublishTarget struct {
+	ID             string
+	WorkspaceID    string
+	ProjectID      string
+	CreatedBy      string
+	Label          string
+	TargetType     string
+	TargetConfig   string // encrypted
+	SelectionType  string
+	SelectionValue *string
+	Rendition      string
+	FieldMap       string // JSON object
+	DeleteRemote   bool
+	ScheduleType   string
+	QuietMinutes   *int64
+	Enabled        bool
+	LastRunAt      *time.Time
+	LastRunStatus  *string
+	LastError      *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// PublishCounts are the per-run item counters.
+type PublishCounts struct {
+	Total   int64
+	Created int64
+	Updated int64
+	Skipped int64
+	Deleted int64
+	Failed  int64
+}
+
+// PublishRun is one execution of a publish target.
+type PublishRun struct {
+	ID              string
+	PublishTargetID string
+	WorkspaceID     string
+	TriggeredBy     *string
+	Status          string
+	Counts          PublishCounts
+	Error           *string
+	StartedAt       *time.Time
+	CompletedAt     *time.Time
+	CreatedAt       time.Time
+}
+
+// PublishItem maps an asset to the remote media item it was published as.
+type PublishItem struct {
+	PublishTargetID string
+	AssetID         string
+	RemoteID        string
+	RemoteURL       string
+	ContentHash     string
+	MetaHash        string
+	SyncedAt        time.Time
+}
+
+// Publish selection types.
+const (
+	PublishSelectProject    = "project"
+	PublishSelectFolder     = "folder"
+	PublishSelectCollection = "collection"
+	PublishSelectTag        = "tag"
+)
+
+// PublishSelection narrows a project to the assets a target publishes.
+// Type is project, folder (recursive), collection or tag; Value is the
+// folder id, collection id or tag name.
+type PublishSelection struct {
+	Type  string
+	Value string
+}
+
+// PublishCandidate is an asset eligible for publishing.
+type PublishCandidate struct {
+	AssetID          string
+	OriginalFilename string
+	VersionID        string
+	StorageKey       string
+	ContentHash      string
+	MimeType         string
+	Size             int64
+	Variants         []Variant         // ready variants of the current version
+	Fields           map[string]string // asset-scope field key → display value
+}

@@ -17,6 +17,8 @@ import (
 	"damask/server/internal/events"
 	"damask/server/internal/mail"
 	"damask/server/internal/media/ingest"
+	"damask/server/internal/publish"
+	"damask/server/internal/publish/wordpress"
 	"damask/server/internal/queue"
 	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
@@ -77,6 +79,7 @@ type Deps struct {
 	AutoTag          service.AutoTagService
 	EmbedTokens      service.EmbedTokenService
 	APITokens        service.APITokenService
+	Publish          service.PublishService
 	Recipes          service.RecipeService
 	VisualSimilarity *visualsimilarity.Service
 	Exif             *service.ExifService
@@ -241,6 +244,7 @@ func Build(
 			r.embedToken, r.asset, r.version, r.variant, cfg.BaseURL.String(),
 		),
 		APITokens: service.NewAPITokenService(r.apiToken, r.workspace),
+		Publish:   newPublishService(r, stor, q, cfg.AppSecret),
 		Recipes: service.NewRecipeService(
 			r.recipe, auditWriter, service.NewAIRecipeModel(keyResolver, ai.NewProvider),
 		),
@@ -248,4 +252,18 @@ func Build(
 		Exif:             exifSvc,
 		Ingester:         ingester,
 	}, nil
+}
+
+// newPublishService wires the publish service with every supported CMS connector.
+func newPublishService(r repos, stor storage.Storage, q queue.JobQueue, appSecret string) service.PublishService {
+	return service.NewPublishService(service.PublishServiceDeps{
+		Repo:        r.publish,
+		Projects:    r.project,
+		Folders:     r.folder,
+		Collections: r.collection,
+		Storage:     stor,
+		Queue:       q,
+		Registry:    publish.Registry{wordpress.TargetType: wordpress.Factory{}},
+		AppSecret:   appSecret,
+	})
 }

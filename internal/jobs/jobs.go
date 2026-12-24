@@ -45,6 +45,13 @@ type exportService interface {
 	SetConfigLastRun(ctx context.Context, configID string, p repository.ExportRunResult) error
 }
 
+// publishService is the subset of service.PublishService used by the
+// publish_run handler and the publish scheduler.
+type publishService interface {
+	ExecuteRun(ctx context.Context, workspaceID, targetID, runID string) error
+	EnqueueDue(ctx context.Context) (int, error)
+}
+
 type exifService interface {
 	ExtractForAsset(ctx context.Context, workspaceID, assetID, userID string) error
 }
@@ -81,6 +88,7 @@ type textTrackService interface {
 // only surfacing where NewJobServer is called.
 var (
 	_ exportService     = (service.ExportService)(nil)
+	_ publishService    = (service.PublishService)(nil)
 	_ exifService       = (*service.ExifService)(nil)
 	_ tagService        = (service.TagService)(nil)
 	_ fieldPurgeService = (service.FieldService)(nil)
@@ -106,6 +114,7 @@ type JobServer struct {
 	workspaceRepo     repository.WorkspaceRepository
 	workflowExec      *workflow.Executor
 	exportSvc         exportService
+	publishSvc        publishService
 	exifSvc           exifService
 	tagSvc            tagService
 	fieldSvc          fieldPurgeService
@@ -134,6 +143,7 @@ type Deps struct {
 	WorkspaceRepo     repository.WorkspaceRepository
 	WorkflowExec      *workflow.Executor // required
 	ExportSvc         exportService
+	PublishSvc        publishService
 	ExifSvc           exifService
 	TagSvc            tagService
 	FieldSvc          fieldPurgeService
@@ -176,6 +186,7 @@ func NewJobServer(deps Deps) *JobServer {
 		cfg:               deps.Config,
 		queries:           deps.Queries,
 		exportSvc:         deps.ExportSvc,
+		publishSvc:        deps.PublishSvc,
 		exifSvc:           deps.ExifSvc,
 		tagSvc:            deps.TagSvc,
 		fieldSvc:          deps.FieldSvc,
@@ -279,6 +290,9 @@ func (s *JobServer) RegisterJobHandlers() {
 
 	// Export jobs.
 	reg(queue.JobTypeExportRun, s.jobExportRun)
+	if s.publishSvc != nil {
+		reg(queue.JobTypePublishRun, s.jobPublishRun)
+	}
 
 	// Visual similarity.
 	reg(queue.JobTypeVisualSimilarityBackfill, s.jobVisualSimilarityBackfill)
