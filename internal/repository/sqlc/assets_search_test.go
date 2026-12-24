@@ -20,7 +20,8 @@ func TestListSearch(t *testing.T) {
 		INSERT INTO assets (id, workspace_id, original_filename, storage_key, mime_type, size) VALUES
 			('1', 'w', 'poster-wide-v2.1.jpg', 'a', 'image/jpeg', 42),
 			('2', 'w', 'poster blue wide.png', 'b', 'image/png', 42),
-			('3', 'other', 'poster-wide.jpg', 'c', 'image/jpeg', 42);
+			('3', 'other', 'poster-wide.jpg', 'c', 'image/jpeg', 42),
+			('4', 'w', 'prefixed --- two.gif', 'd', 'image/gif', 42);
 		INSERT INTO assets_text_fts (asset_id, workspace_id, content) VALUES ('2', 'w', 'type:alpha-beta');
 	`)
 	if err != nil {
@@ -36,6 +37,9 @@ func TestListSearch(t *testing.T) {
 		{"poster-wide-v2.1.jpg", 1},
 		{"poster wi", 2},
 		{`"poster wide"`, 1},
+		{`"poster""wide"`, 1},
+		{`"poster""blue"`, 1},
+		{`"poster""wide`, 2},
 		{`"poster wide" jpg`, 1},
 		{"type:alpha-be", 1},
 		{"poster (blue)", 1},
@@ -49,8 +53,12 @@ func TestListSearch(t *testing.T) {
 		{"poster AND OR blue", 0},
 		{"poster\x00blue", 1},
 		{"---", 0},
+		{"prefix", 1},
+		{"prefix ---", 1},
+		{"prefix --- (", 1},
+		{"prefix NOT ---", 1},
 		{`"`, 0},
-		{"", 2},
+		{"", 3},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			got, listErr := repo.List(t.Context(), repository.ListAssetsParams{
