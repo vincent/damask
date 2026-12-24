@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/db"
@@ -150,16 +151,18 @@ func applyTagsFilter(where []string, args []any, p repository.ListAssetsParams) 
 	return where, args
 }
 
-var searchTerm = regexp.MustCompile(`"[^"]*"|[^"\s]+`)
+// A quoted phrase may contain FTS5-escaped quotes ("") and stays one term.
+var searchTerm = regexp.MustCompile(`"(?:[^"]|"")*"|[^"\s]+`)
 
 // assetSearchQuery quotes each term for FTS5 so punctuation in filenames
 // cannot become query syntax. Keep explicit phrases together, match separate
-// words in any order, and prefix-match only the final word as before.
+// words in any order, and prefix-match only the final searchable word.
 func assetSearchQuery(input string) string {
 	terms := searchTerm.FindAllString(strings.ReplaceAll(input, "\x00", " "), -1)
 	if len(terms) == 0 {
 		return `""`
 	}
+	prefix := -1 // last operand with searchable tokens; it gets the wildcard
 	for i, term := range terms {
 		// Keep binary operators only between operands. A leading, trailing
 		// or consecutive operator is a literal search term.
@@ -172,8 +175,17 @@ func assetSearchQuery(input string) string {
 		if term[0] != '"' {
 			terms[i] = `"` + term + `"`
 		}
+		if strings.ContainsFunc(term, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			prefix = i
+		}
 	}
-	return strings.Join(terms, " ") + "*"
+	// A term without tokens (e.g. "---") cannot take a prefix wildcard, so
+	// "pos ---" must still prefix-match "pos".
+	if prefix < 0 {
+		prefix = len(terms) - 1
+	}
+	terms[prefix] += "*"
+	return strings.Join(terms, " ")
 }
 
 func applySearchFilter(where []string, args []any, p repository.ListAssetsParams) ([]string, []any) {
