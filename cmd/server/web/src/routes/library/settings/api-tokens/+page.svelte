@@ -93,6 +93,9 @@
         role,
         expires_at,
       })
+      // The secret is shown only once: if the dialog was dismissed while the
+      // request was in flight, bring it back.
+      showCreate = true
       const { token: _secret, ...listed } = created
       tokens = [listed, ...tokens]
     } catch (err: unknown) {
@@ -139,7 +142,9 @@
     title="API tokens"
     description="Personal tokens let scripts and integrations call the Damask API as you, in this workspace."
   >
-    <Button variant="primary" onclick={openCreate}>
+    <!-- Disabled until the list loads, so a late list response cannot drop a
+         token created meanwhile. -->
+    <Button variant="primary" onclick={openCreate} disabled={loading}>
       {#snippet icon()}<Plus class="h-4 w-4" />{/snippet}
       New token
     </Button>

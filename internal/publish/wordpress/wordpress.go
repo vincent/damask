@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -25,6 +26,7 @@ const (
 	TargetType = "wordpress"
 
 	defaultTimeout   = 10 * time.Minute // large uploads over slow links
+	schemeHTTPS      = "https"
 	maxErrorBodySize = 64 << 10
 )
 
@@ -50,8 +52,13 @@ func parseConfig(raw []byte) (Config, *url.URL, error) {
 	// by spaces; it accepts them with or without the spaces.
 	c.ApplicationPassword = strings.TrimSpace(c.ApplicationPassword)
 	u, err := url.Parse(c.SiteURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+	if err != nil || (u.Scheme != schemeHTTPS && u.Scheme != "http") || u.Host == "" {
 		return c, nil, fmt.Errorf("%w: site_url must be an absolute http(s) URL", publish.ErrInvalidConfig)
+	}
+	// The Application Password travels in a Basic Auth header, so plain HTTP
+	// is only accepted where it cannot leave the machine (local development).
+	if u.Scheme == "http" && !isLoopback(u.Hostname()) {
+		return c, nil, fmt.Errorf("%w: site_url must use https", publish.ErrInvalidConfig)
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return c, nil, fmt.Errorf(
@@ -63,6 +70,28 @@ func parseConfig(raw []byte) (Config, *url.URL, error) {
 		return c, nil, fmt.Errorf("%w: username and application_password are required", publish.ErrInvalidConfig)
 	}
 	return c, u, nil
+}
+
+func isLoopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// noDowngradeRedirects refuses redirects from https to http, which would
+// resend the Basic Auth credentials in clear text. (net/http already drops
+// the Authorization header on redirects to another host.)
+func noDowngradeRedirects(req *http.Request, via []*http.Request) error {
+	const maxRedirects = 10
+	if len(via) >= maxRedirects {
+		return errors.New("wordpress: too many redirects")
+	}
+	if via[0].URL.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS {
+		return fmt.Errorf("wordpress: refusing redirect from https to %s", req.URL.Scheme)
+	}
+	return nil
 }
 
 // Factory builds WordPress connectors. The zero value uses a default HTTP client.
@@ -80,7 +109,7 @@ func (f Factory) New(configJSON []byte) (publish.Connector, error) {
 	}
 	client := f.Client
 	if client == nil {
-		client = &http.Client{Timeout: defaultTimeout}
+		client = &http.Client{Timeout: defaultTimeout, CheckRedirect: noDowngradeRedirects}
 	}
 	return &connector{cfg: cfg, base: u, client: client}, nil
 }
@@ -92,6 +121,15 @@ func (Factory) Describe(configJSON []byte) (map[string]string, error) {
 		return nil, err
 	}
 	return map[string]string{"site_url": cfg.SiteURL, "username": cfg.Username}, nil
+}
+
+// Destination implements publish.Factory: the normalised site URL.
+func (Factory) Destination(configJSON []byte) (string, error) {
+	_, u, err := parseConfig(configJSON)
+	if err != nil {
+		return "", err
+	}
+	return strings.ToLower(u.Scheme+"://"+u.Host) + strings.TrimRight(u.Path, "/"), nil
 }
 
 type connector struct {

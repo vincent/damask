@@ -151,17 +151,22 @@ func (s *Server) handleListWorkspaces(c fiber.Ctx) error {
 		return ErrorStatusResponse(c, err)
 	}
 
-	result := make([]WorkspaceWithRoleResponse, len(rows))
-	for i, r := range rows {
-		result[i] = WorkspaceWithRoleResponse{
+	result := make([]WorkspaceWithRoleResponse, 0, len(rows))
+	for _, r := range rows {
+		// A personal API token is scoped to one workspace: don't disclose the
+		// user's other workspaces, and report the token's capped role.
+		if claims.APITokenID != "" && r.ID != claims.WorkspaceID {
+			continue
+		}
+		result = append(result, WorkspaceWithRoleResponse{
 			ID:          r.ID,
 			Name:        r.Name,
-			Role:        r.Role,
+			Role:        string(auth.CapRole(claims, auth.Role(r.Role))),
 			MemberCount: r.MemberCount,
 			AssetCount:  r.AssetCount,
 			CreatedAt:   r.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:   r.UpdatedAt.Format(time.RFC3339),
-		}
+		})
 	}
 	return c.JSON(result)
 }

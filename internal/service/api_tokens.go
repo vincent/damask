@@ -172,6 +172,14 @@ func (s *apiTokenService) VerifyAPIToken(ctx context.Context, secret string) (*a
 	if t.RevokedAt != nil || auth.TokenExpired(t.ExpiresAt, s.now()) {
 		return nil, errInvalidAPIToken
 	}
+	// A token outlives sessions, so it must stop working as soon as its owner
+	// leaves (or is removed from) the workspace.
+	if _, memberErr := s.workspace.GetMember(ctx, t.WorkspaceID, t.UserID); memberErr != nil {
+		if errors.Is(memberErr, apperr.ErrNotFound) {
+			return nil, errInvalidAPIToken
+		}
+		return nil, fmt.Errorf("api token: load membership: %w", memberErr)
+	}
 	if touchErr := s.tokens.Touch(ctx, t.ID); touchErr != nil {
 		// Usage tracking is best-effort; never fail authentication over it.
 		slog.WarnContext(ctx, "api token: record usage", "token_id", t.ID, "error", touchErr)

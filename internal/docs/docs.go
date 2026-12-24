@@ -5468,7 +5468,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Full update. target_config is optional; empty values inside it keep the stored ones. Owner only.",
+                "description": "Full update. target_config is optional; empty values inside it keep the stored ones, unless the site changes: then every value (including the password) must be re-entered, and the change is refused once the target has published anything. Owner only, session only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5512,6 +5512,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Site change on a target that has already published",
                         "schema": {
                             "$ref": "#/definitions/api.ErrorResponse"
                         }

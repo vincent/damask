@@ -737,3 +737,14 @@ CREATE TABLE publish_items (
     synced_at         DATETIME NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (publish_target_id, asset_id)
 );
+
+CREATE UNIQUE INDEX idx_publish_runs_one_active
+    ON publish_runs(publish_target_id)
+    WHERE status IN ('pending', 'running');
+
+CREATE TABLE publish_pending_deletes (
+    publish_target_id TEXT NOT NULL REFERENCES publish_targets(id) ON DELETE CASCADE,
+    remote_id         TEXT NOT NULL,
+    created_at        DATETIME NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (publish_target_id, remote_id)
+);

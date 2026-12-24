@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/db"
@@ -145,6 +146,12 @@ func (r *publishRepo) CreateRun(ctx context.Context, run repository.PublishRun) 
 		TriggeredBy:     run.TriggeredBy,
 	})
 	if err != nil {
+		if isUniqueConstraintErr(err) {
+			return repository.PublishRun{}, fmt.Errorf(
+				"publish target already has an active run: %w",
+				apperr.ErrConflict,
+			)
+		}
 		return repository.PublishRun{}, fmt.Errorf("create publish run: %w", err)
 	}
 	return toPublishRun(row), nil
@@ -178,11 +185,37 @@ func (r *publishRepo) ListRuns(
 	return out, nil
 }
 
-func (r *publishRepo) StartRun(ctx context.Context, id string) error {
-	if err := r.d.WQ.StartPublishRun(ctx, id); err != nil {
-		return fmt.Errorf("start publish run: %w", err)
+func (r *publishRepo) StartRun(ctx context.Context, id string) (bool, error) {
+	n, err := r.d.WQ.StartPublishRun(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("start publish run: %w", err)
 	}
-	return nil
+	return n > 0, nil
+}
+
+// sqliteAgo formats d as a negative SQLite datetime modifier, e.g. "-120 minutes".
+func sqliteAgo(d time.Duration) string {
+	return "-" + strconv.FormatInt(int64(d/time.Minute), 10) + " minutes"
+}
+
+func (r *publishRepo) FailStaleRuns(
+	ctx context.Context,
+	runningFor, pendingFor time.Duration,
+	msg string,
+) (int64, error) {
+	running, err := r.d.WQ.FailStaleRunningPublishRuns(ctx, dbgen.FailStaleRunningPublishRunsParams{
+		Error: &msg, Datetime: sqliteAgo(runningFor),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("fail stale running publish runs: %w", err)
+	}
+	pending, err := r.d.WQ.FailStalePendingPublishRuns(ctx, dbgen.FailStalePendingPublishRunsParams{
+		Error: &msg, Datetime: sqliteAgo(pendingFor),
+	})
+	if err != nil {
+		return running, fmt.Errorf("fail stale pending publish runs: %w", err)
+	}
+	return running + pending, nil
 }
 
 func (r *publishRepo) UpdateRunProgress(ctx context.Context, id string, c repository.PublishCounts) error {
@@ -262,6 +295,32 @@ func (r *publishRepo) DeleteItem(ctx context.Context, targetID, assetID string) 
 		AssetID:         assetID,
 	}); err != nil {
 		return fmt.Errorf("delete publish item: %w", err)
+	}
+	return nil
+}
+
+func (r *publishRepo) AddPendingDelete(ctx context.Context, targetID, remoteID string) error {
+	if err := r.d.WQ.AddPublishPendingDelete(ctx, dbgen.AddPublishPendingDeleteParams{
+		PublishTargetID: targetID, RemoteID: remoteID,
+	}); err != nil {
+		return fmt.Errorf("add publish pending delete: %w", err)
+	}
+	return nil
+}
+
+func (r *publishRepo) ListPendingDeletes(ctx context.Context, targetID string) ([]string, error) {
+	ids, err := r.d.RQ.ListPublishPendingDeletes(ctx, targetID)
+	if err != nil {
+		return nil, fmt.Errorf("list publish pending deletes: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *publishRepo) RemovePendingDelete(ctx context.Context, targetID, remoteID string) error {
+	if err := r.d.WQ.RemovePublishPendingDelete(ctx, dbgen.RemovePublishPendingDeleteParams{
+		PublishTargetID: targetID, RemoteID: remoteID,
+	}); err != nil {
+		return fmt.Errorf("remove publish pending delete: %w", err)
 	}
 	return nil
 }

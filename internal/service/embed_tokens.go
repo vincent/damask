@@ -268,9 +268,12 @@ type keyedVariant struct {
 }
 
 // currentVariants returns the ready variants of the asset's current version,
-// each with its public key. When two variants share a definition key (e.g.
-// several manual uploads), the oldest keeps it and the others are addressed
-// by their variant id, so every key is unambiguous.
+// each with its public key. Generated variants use their definition key,
+// which the rebuild job carries over to new versions. Manual uploads are not
+// rebuilt, so they are always addressed by their own variant id: a key would
+// otherwise silently start serving a different file uploaded later. When two
+// generated variants share a definition key, the oldest keeps it and the
+// others are addressed by their id, so every key is unambiguous.
 func (s *embedTokenService) currentVariants(ctx context.Context, asset repository.Asset) ([]keyedVariant, error) {
 	if asset.CurrentVersionID == nil {
 		return nil, nil
@@ -286,7 +289,7 @@ func (s *embedTokenService) currentVariants(ctx context.Context, asset repositor
 			continue
 		}
 		k := variantkey.Key(v.Type, v.TransformParams)
-		if seen[k] {
+		if v.Type == variantTypeManual || seen[k] {
 			k = v.ID
 		}
 		seen[k] = true

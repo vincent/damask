@@ -31,13 +31,13 @@ type Media struct {
 	Open     func(ctx context.Context) (io.ReadCloser, error)
 }
 
-// Meta is the descriptive metadata pushed alongside a media item. Title is
-// always sent. The other fields are only sent when the target maps them to a
-// Damask field (non-nil); a mapped field whose value is empty is sent as ""
-// so clearing it in Damask clears it remotely, while unmapped fields are
-// left alone so edits made directly in the CMS survive syncs.
+// Meta is the descriptive metadata pushed alongside a media item. Fields are
+// only sent when the target maps them to a Damask field (non-nil); a mapped
+// field whose value is empty is sent as "" so clearing it in Damask clears it
+// remotely, while unmapped fields are left alone so edits made directly in
+// the CMS survive syncs.
 type Meta struct {
-	Title       string  `json:"title"`
+	Title       *string `json:"title,omitempty"`
 	AltText     *string `json:"alt_text,omitempty"`
 	Caption     *string `json:"caption,omitempty"`
 	Description *string `json:"description,omitempty"`
@@ -73,6 +73,11 @@ type Factory interface {
 	// Describe returns the non-secret parts of a config (e.g. site URL and
 	// username) for display. It must never return credentials.
 	Describe(configJSON []byte) (map[string]string, error)
+	// Destination returns a normalised identifier of the remote system the
+	// config points at (e.g. the site URL). Stored credentials are never
+	// reused for a different destination, and published-item mappings are
+	// only meaningful for the destination they were created on.
+	Destination(configJSON []byte) (string, error)
 }
 
 // Registry maps a target type (e.g. "wordpress") to its Factory.

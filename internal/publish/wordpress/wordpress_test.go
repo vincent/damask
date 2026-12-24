@@ -136,6 +136,9 @@ func TestConfigValidation(t *testing.T) {
 		{"subdirectory", `{"site_url":"https://example.com/blog","username":"u","application_password":"p"}`, true},
 		{"no scheme", `{"site_url":"example.com","username":"u","application_password":"p"}`, false},
 		{"ftp", `{"site_url":"ftp://example.com","username":"u","application_password":"p"}`, false},
+		{"plain http", `{"site_url":"http://example.com","username":"u","application_password":"p"}`, false},
+		{"http on loopback", `{"site_url":"http://127.0.0.1:8080","username":"u","application_password":"p"}`, true},
+		{"http on localhost", `{"site_url":"http://localhost:8080","username":"u","application_password":"p"}`, true},
 		{"userinfo", `{"site_url":"https://a:b@example.com","username":"u","application_password":"p"}`, false},
 		{"missing password", `{"site_url":"https://example.com","username":"u"}`, false},
 		{"not json", `nope`, false},
@@ -201,8 +204,8 @@ func TestCreateUpdateDelete(t *testing.T) {
 	fake, srv := newFakeWP(t)
 	c := newConnector(t, srv, wpPass)
 
-	alt, empty := "A hero", ""
-	remote, err := c.Create(ctx, media("webp-bytes"), publish.Meta{Title: "Hero", AltText: &alt})
+	alt, empty, hero := "A hero", "", "Hero"
+	remote, err := c.Create(ctx, media("webp-bytes"), publish.Meta{Title: &hero, AltText: &alt})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -221,7 +224,7 @@ func TestCreateUpdateDelete(t *testing.T) {
 	}
 
 	fake.media[remote.ID]["caption"] = "set in WordPress"
-	if chkErr := c.UpdateMeta(ctx, remote.ID, publish.Meta{Title: "Hero", AltText: &empty}); chkErr != nil {
+	if chkErr := c.UpdateMeta(ctx, remote.ID, publish.Meta{Title: &hero, AltText: &empty}); chkErr != nil {
 		t.Fatalf("UpdateMeta: %v", chkErr)
 	}
 	if fake.media[remote.ID]["alt_text"] != "" {

@@ -109,8 +109,35 @@ func TestPublishTargets_API(t *testing.T) {
 		t.Fatalf("renditions: %v %+v", err, renditions)
 	}
 
+	// Workspace isolation, checked while the target exists: the owner sees
+	// it, another workspace sees nothing and cannot fetch it.
+	listTargets := func(cookie *http.Cookie) []api.PublishTargetResponse {
+		t.Helper()
+		listResp, listErr := env.App.Test(th.AuthRequest(http.MethodGet, "/api/v1/publish-targets", nil, cookie))
+		if listErr != nil {
+			t.Fatal(listErr)
+		}
+		var list []api.PublishTargetResponse
+		if decErr := json.NewDecoder(listResp.Body).Decode(&list); decErr != nil {
+			t.Fatal(decErr)
+		}
+		return list
+	}
+	if list := listTargets(owner.Cookie); len(list) != 1 || list[0].ID != target.ID {
+		t.Fatalf("owner list: %+v", list)
+	}
+	other := th.Register(t, env, "Other", "other@example.com", "password456")
+	if list := listTargets(other.Cookie); len(list) != 0 {
+		t.Fatalf("cross-workspace list: %+v", list)
+	}
+	if got := doStatus(t, env, th.AuthRequest(http.MethodGet,
+		"/api/v1/publish-targets/"+target.ID, nil, other.Cookie)); got != http.StatusNotFound {
+		t.Fatalf("cross-workspace get: %d", got)
+	}
+
 	// Role caps via API tokens: editors may run but not reconfigure.
 	editor := createAPIToken(t, env, owner, `{"name":"ci","role":"editor"}`)
+	ownerTok := createAPIToken(t, env, owner, `{"name":"admin","role":"owner"}`)
 	tests := []struct {
 		name   string
 		req    *http.Request
@@ -119,6 +146,16 @@ func TestPublishTargets_API(t *testing.T) {
 		{
 			"editor cannot create",
 			th.BearerRequest(http.MethodPost, "/api/v1/publish-targets", strings.NewReader(body), editor.Token),
+			http.StatusForbidden,
+		},
+		{
+			"owner token cannot reconfigure",
+			th.BearerRequest(
+				http.MethodPut,
+				"/api/v1/publish-targets/"+target.ID,
+				strings.NewReader(body),
+				ownerTok.Token,
+			),
 			http.StatusForbidden,
 		},
 		{
@@ -166,16 +203,5 @@ func TestPublishTargets_API(t *testing.T) {
 				t.Fatalf("status = %d, want %d", got, tt.status)
 			}
 		})
-	}
-
-	// Another workspace cannot see the target list.
-	other := th.Register(t, env, "Other", "other@example.com", "password456")
-	resp, err = env.App.Test(th.AuthRequest(http.MethodGet, "/api/v1/publish-targets", nil, other.Cookie))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var list []api.PublishTargetResponse
-	if chkErr := json.NewDecoder(resp.Body).Decode(&list); chkErr != nil || len(list) != 0 {
-		t.Fatalf("cross-workspace list: %v %+v", chkErr, list)
 	}
 }

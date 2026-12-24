@@ -872,16 +872,29 @@ type PublishRepository interface {
 	// CountActiveRuns counts pending or running runs of a target.
 	CountActiveRuns(ctx context.Context, targetID string) (int64, error)
 
+	// CreateRun returns apperr.ErrConflict when the target already has a
+	// pending or running run (enforced by a unique index).
 	CreateRun(ctx context.Context, r PublishRun) (PublishRun, error)
 	GetRun(ctx context.Context, workspaceID, id string) (PublishRun, error)
 	ListRuns(ctx context.Context, targetID string, limit, offset int) ([]PublishRun, error)
-	StartRun(ctx context.Context, id string) error
+	// StartRun moves a pending run to running. It reports false, without
+	// error, when the run was not pending (already started or finished).
+	StartRun(ctx context.Context, id string) (bool, error)
+	// FailStaleRuns marks as failed the runs that have been running longer
+	// than runningFor, or pending longer than pendingFor, and returns how many.
+	FailStaleRuns(ctx context.Context, runningFor, pendingFor time.Duration, msg string) (int64, error)
 	UpdateRunProgress(ctx context.Context, id string, c PublishCounts) error
 	FinishRun(ctx context.Context, id, status string, c PublishCounts, errMsg *string) error
 
 	ListItems(ctx context.Context, targetID string) ([]PublishItem, error)
 	UpsertItem(ctx context.Context, it PublishItem) error
 	DeleteItem(ctx context.Context, targetID, assetID string) error
+
+	// Pending deletes are remote media whose removal was requested but not
+	// yet confirmed by the remote.
+	AddPendingDelete(ctx context.Context, targetID, remoteID string) error
+	ListPendingDeletes(ctx context.Context, targetID string) ([]string, error)
+	RemovePendingDelete(ctx context.Context, targetID, remoteID string) error
 
 	// ListCandidates returns the assets of projectID matching sel, each with
 	// its current version, ready variants and asset-scope field values.

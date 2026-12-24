@@ -27,12 +27,13 @@ const publishTestSecret = "test-secret-key-must-be-32chars!!"
 
 // fakeRemote records what a connector was asked to do.
 type fakeRemote struct {
-	mu       sync.Mutex
-	next     int
-	media    map[string]fakeMedia
-	deleted  []string
-	failFor  string // filename that fails to upload
-	authFail bool
+	mu         sync.Mutex
+	next       int
+	media      map[string]fakeMedia
+	deleted    []string
+	failFor    string // filename that fails to upload
+	authFail   bool
+	deleteFail bool
 }
 
 type fakeMedia struct {
@@ -49,6 +50,14 @@ func (f fakeFactory) New(raw []byte) (publish.Connector, error) {
 		return nil, fmt.Errorf("%w: site_url required", publish.ErrInvalidConfig)
 	}
 	return f.remote, nil
+}
+
+func (fakeFactory) Destination(raw []byte) (string, error) {
+	var cfg map[string]string
+	if err := json.Unmarshal(raw, &cfg); err != nil || cfg["site_url"] == "" {
+		return "", fmt.Errorf("%w: site_url required", publish.ErrInvalidConfig)
+	}
+	return cfg["site_url"], nil
 }
 
 func (fakeFactory) Describe(raw []byte) (map[string]string, error) {
@@ -96,6 +105,9 @@ func (r *fakeRemote) UpdateMeta(_ context.Context, id string, meta publish.Meta)
 func (r *fakeRemote) Delete(_ context.Context, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.deleteFail {
+		return errors.New("remote unavailable")
+	}
 	delete(r.media, id)
 	r.deleted = append(r.deleted, id)
 	return nil
@@ -280,7 +292,8 @@ func TestPublish_IncrementalSync(t *testing.T) {
 		t.Fatalf("first run: %+v (error %v)", run.Counts, run.Error)
 	}
 	hero := e.remote.media["1"]
-	if hero.filename != "hero.jpg" || hero.body != "one" || hero.meta.Title != "hero" ||
+	// Title is unmapped, so it is left to WordPress (never overwritten).
+	if hero.filename != "hero.jpg" || hero.body != "one" || hero.meta.Title != nil ||
 		hero.meta.AltText == nil || *hero.meta.AltText != "A hero" || hero.meta.Caption != nil {
 		t.Fatalf("unexpected published media %+v", hero)
 	}
@@ -426,13 +439,13 @@ func TestPublish_UpdateKeepsSecrets(t *testing.T) {
 
 	updated, err := e.svc.Update(ctx, e.workspaceID, target.ID, service.PublishTargetParams{
 		Label:        "Renamed",
-		TargetConfig: json.RawMessage(`{"site_url":"https://new.test","application_password":""}`),
+		TargetConfig: json.RawMessage(`{"site_url":"https://cms.test","application_password":""}`),
 		Enabled:      true,
 	})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	if updated.Label != "Renamed" || updated.Target["site_url"] != "https://new.test" {
+	if updated.Label != "Renamed" || updated.Target["site_url"] != "https://cms.test" {
 		t.Fatalf("unexpected %+v", updated)
 	}
 	for k, v := range updated.Target {
@@ -457,7 +470,7 @@ func TestPublish_UpdateKeepsSecrets(t *testing.T) {
 	if jsonErr := json.Unmarshal(plain, &cfg); jsonErr != nil {
 		t.Fatal(jsonErr)
 	}
-	if cfg["application_password"] != "s3cret" || cfg["site_url"] != "https://new.test" {
+	if cfg["application_password"] != "s3cret" || cfg["site_url"] != "https://cms.test" {
 		t.Fatalf("merged config = %v", cfg)
 	}
 
@@ -534,5 +547,111 @@ func TestPublish_EnqueueDue(t *testing.T) {
 	e.exec(t, `UPDATE publish_targets SET last_run_at = datetime('now', '-6 minutes')`)
 	if n, _ := e.svc.EnqueueDue(ctx); n != 1 {
 		t.Fatalf("periodic re-sync after quiet_minutes: got %d", n)
+	}
+}
+
+func TestPublish_UpdateDestinationChange(t *testing.T) {
+	ctx := context.Background()
+	e := newPublishEnv(t)
+	target := e.createTarget(t, service.PublishTargetParams{})
+	update := func(cfg string) error {
+		_, err := e.svc.Update(ctx, e.workspaceID, target.ID, service.PublishTargetParams{
+			Label: "Blog", TargetConfig: json.RawMessage(cfg), Enabled: true,
+		})
+		return err
+	}
+
+	// The stored password must never follow the target to another site.
+	if err := update(`{"site_url":"https://other.test","application_password":""}`); !errors.Is(
+		err, apperr.ErrInvalidInput) {
+		t.Fatalf("new site with stored password: got %v, want ErrInvalidInput", err)
+	}
+	// Nothing published yet: moving with fresh credentials is fine.
+	if err := update(`{"site_url":"https://other.test","application_password":"fresh"}`); err != nil {
+		t.Fatalf("new site with fresh password: %v", err)
+	}
+
+	// Once published, mappings belong to the site: moving is refused.
+	e.addAsset(t, "a1", "one.jpg", "", "one")
+	if run := e.runOnce(t, target.ID); run.Counts.Created != 1 {
+		t.Fatalf("publish: %+v", run.Counts)
+	}
+	if err := update(`{"site_url":"https://third.test","application_password":"fresh2"}`); !errors.Is(
+		err, apperr.ErrConflict) {
+		t.Fatalf("moving a published target: got %v, want ErrConflict", err)
+	}
+	// Same site, new password still works.
+	if err := update(`{"site_url":"https://other.test","application_password":"rotated"}`); err != nil {
+		t.Fatalf("rotate password: %v", err)
+	}
+}
+
+func TestPublish_ReplacedMediaDeletionIsRetried(t *testing.T) {
+	e := newPublishEnv(t)
+	e.addAsset(t, "a1", "one.jpg", "", "one")
+	target := e.createTarget(t, service.PublishTargetParams{DeleteRemote: true})
+	if run := e.runOnce(t, target.ID); run.Counts.Created != 1 {
+		t.Fatalf("first run: %+v", run.Counts)
+	}
+
+	// The file changes but the old media cannot be deleted right now.
+	e.replaceFile(t, "a1", "one-v2")
+	e.remote.deleteFail = true
+	if run := e.runOnce(t, target.ID); run.Counts.Updated != 1 || run.Counts.Failed != 1 {
+		t.Fatalf("replace run: %+v", run.Counts)
+	}
+	if _, still := e.remote.media["1"]; !still {
+		t.Fatal("old media should still exist after a failed delete")
+	}
+
+	// Nothing else changed, yet the next run still removes the old media.
+	e.remote.deleteFail = false
+	run := e.runOnce(t, target.ID)
+	if run.Counts.Deleted != 1 || run.Counts.Skipped != 1 {
+		t.Fatalf("retry run: %+v", run.Counts)
+	}
+	if _, still := e.remote.media["1"]; still {
+		t.Fatal("pending delete was not retried")
+	}
+	if run = e.runOnce(t, target.ID); run.Counts.Deleted != 0 {
+		t.Fatalf("pending delete should be cleared once confirmed: %+v", run.Counts)
+	}
+}
+
+func TestPublish_RunAdmissionAndRecovery(t *testing.T) {
+	ctx := context.Background()
+	e := newPublishEnv(t)
+	e.addAsset(t, "a1", "one.jpg", "", "one")
+	target := e.createTarget(t, service.PublishTargetParams{})
+
+	// A redelivered job must not execute a run a second time.
+	run := e.runOnce(t, target.ID)
+	if err := e.svc.ExecuteRun(ctx, e.workspaceID, target.ID, run.ID); err != nil {
+		t.Fatalf("redelivery: %v", err)
+	}
+	if len(e.remote.media) != 1 {
+		t.Fatalf("redelivered run uploaded again: %d media", len(e.remote.media))
+	}
+
+	// A run whose worker died stays "running" and blocks the target until the
+	// scheduler closes it as stale.
+	stuck, err := e.svc.Trigger(ctx, e.workspaceID, e.userID, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `UPDATE publish_runs SET status = 'running', started_at = datetime('now', '-3 hours') WHERE id = ?`,
+		stuck.ID)
+	if _, trigErr := e.svc.Trigger(ctx, e.workspaceID, e.userID, target.ID); !errors.Is(trigErr, apperr.ErrConflict) {
+		t.Fatalf("trigger while stuck: got %v, want ErrConflict", trigErr)
+	}
+	if _, dueErr := e.svc.EnqueueDue(ctx); dueErr != nil {
+		t.Fatal(dueErr)
+	}
+	got, err := e.svc.GetRun(ctx, e.workspaceID, stuck.ID)
+	if err != nil || got.Status != "failed" {
+		t.Fatalf("stale run: %v %+v", err, got)
+	}
+	if _, trigErr := e.svc.Trigger(ctx, e.workspaceID, e.userID, target.ID); trigErr != nil {
+		t.Fatalf("trigger after recovery: %v", trigErr)
 	}
 }

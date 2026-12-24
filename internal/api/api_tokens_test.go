@@ -188,3 +188,53 @@ func TestAPITokens_CreateValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestAPITokens_ScopeAndSessionOnlyRoutes(t *testing.T) {
+	env := th.SetupTestApp(t, th.WithBcryptMinCost())
+	owner := th.Register(t, env, "Owner", "owner@example.com", "password123")
+	tok := createAPIToken(t, env, owner, `{"name":"admin","role":"owner"}`)
+
+	// A second workspace for the same user.
+	if got := doStatus(t, env, th.AuthRequest(http.MethodPost, "/api/v1/workspace",
+		strings.NewReader(`{"name":"Second"}`), owner.Cookie)); got != http.StatusCreated {
+		t.Fatalf("create workspace: %d", got)
+	}
+
+	listWorkspaces := func(req *http.Request) []api.WorkspaceWithRoleResponse {
+		t.Helper()
+		resp, err := env.App.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []api.WorkspaceWithRoleResponse
+		if decErr := json.NewDecoder(resp.Body).Decode(&out); decErr != nil {
+			t.Fatal(decErr)
+		}
+		return out
+	}
+	if got := listWorkspaces(th.AuthRequest(http.MethodGet, "/api/v1/workspaces", nil, owner.Cookie)); len(got) != 2 {
+		t.Fatalf("session sees %d workspaces, want 2", len(got))
+	}
+	scoped := listWorkspaces(th.BearerRequest(http.MethodGet, "/api/v1/workspaces", nil, tok.Token))
+	if len(scoped) != 1 || scoped[0].ID != owner.WorkspaceID {
+		t.Fatalf("token sees %+v, want only its own workspace", scoped)
+	}
+
+	for _, tt := range []struct {
+		name string
+		req  *http.Request
+	}{
+		{"unlink google", th.BearerRequest(http.MethodDelete, "/auth/google/link", nil, tok.Token)},
+		{"cancel email change", th.BearerRequest(http.MethodDelete, "/api/v1/users/me/email/pending", nil, tok.Token)},
+		{"set AI key", th.BearerRequest(http.MethodPut, "/api/v1/workspace/settings/aiproviders/openai",
+			strings.NewReader(`{"key":"sk-x"}`), tok.Token)},
+		{"clear AI key", th.BearerRequest(http.MethodDelete, "/api/v1/workspace/settings/aiproviders/openai",
+			nil, tok.Token)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := doStatus(t, env, tt.req); got != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403", got)
+			}
+		})
+	}
+}

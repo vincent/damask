@@ -261,16 +261,19 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	)
 	api.Put(
 		"/workspace/settings/aiproviders/:provider",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleSetAIProviderKey,
 	)
 	api.Delete(
 		"/workspace/settings/aiproviders/:provider",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleClearAIProviderKey,
 	)
 	api.Post(
 		"/workspace/settings/aiproviders/:provider/test",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleTestAIProviderKey,
 	)
@@ -307,7 +310,7 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	api.Post("/users/me/avatar", s.handleUploadAvatar)
 	api.Delete("/users/me/avatar", s.handleDeleteAvatar)
 	api.Post("/users/me/email", auth.RequireSession(), s.handleRequestEmailChange)
-	api.Delete("/users/me/email/pending", s.handleCancelEmailChange)
+	api.Delete("/users/me/email/pending", auth.RequireSession(), s.handleCancelEmailChange)
 	api.Delete("/users/me", auth.RequireSession(), s.handleDeleteMe)
 
 	api.Get("/api-tokens", auth.RequireSession(), s.handleListAPITokens)
@@ -316,9 +319,9 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	app.Get("/api/v1/users/:id/avatar", s.handleGetAvatar)
 
 	// Unlink providers
-	authGroup.Delete("/oidc/link", auth.RequireAuth(tokenMaker), s.handleUnlinkOIDC)
-	authGroup.Delete("/google/link", auth.RequireAuth(tokenMaker), s.handleUnlinkGoogle)
-	authGroup.Delete("/canva/link", auth.RequireAuth(tokenMaker), s.handleUnlinkCanva)
+	authGroup.Delete("/oidc/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkOIDC)
+	authGroup.Delete("/google/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkGoogle)
+	authGroup.Delete("/canva/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkCanva)
 
 	// OAuth workspace connections
 	api.Get("/integrations/connections", s.handleListConnections)
@@ -563,16 +566,32 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	// Publish targets — push project assets into a CMS media library.
 	// Literal segments (validate, renditions) are registered before /:id.
 	api.Get("/publish-targets", s.handleListPublishTargets)
-	api.Post("/publish-targets", auth.RequireRole(getRoleFn, auth.Owner), s.handleCreatePublishTarget)
+	api.Post(
+		"/publish-targets",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleCreatePublishTarget,
+	)
 	api.Post(
 		"/publish-targets/validate",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleValidatePublishConfig,
 	)
 	api.Get("/publish-targets/renditions", s.handleListPublishRenditions)
 	api.Get("/publish-targets/:id", s.handleGetPublishTarget)
-	api.Put("/publish-targets/:id", auth.RequireRole(getRoleFn, auth.Owner), s.handleUpdatePublishTarget)
-	api.Delete("/publish-targets/:id", auth.RequireRole(getRoleFn, auth.Owner), s.handleDeletePublishTarget)
+	api.Put(
+		"/publish-targets/:id",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleUpdatePublishTarget,
+	)
+	api.Delete(
+		"/publish-targets/:id",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleDeletePublishTarget,
+	)
 	api.Post(
 		"/publish-targets/:id/validate",
 		auth.RequireRole(getRoleFn, auth.Editor),

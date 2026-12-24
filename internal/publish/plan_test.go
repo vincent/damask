@@ -74,12 +74,13 @@ func TestPlan(t *testing.T) {
 
 func TestMetaHashChangesWithMeta(t *testing.T) {
 	y, z, empty := "y", "z", ""
-	a := publish.MetaHash(publish.Meta{Title: "x", AltText: &y})
-	b := publish.MetaHash(publish.Meta{Title: "x", AltText: &z})
-	if a == b || a != publish.MetaHash(publish.Meta{Title: "x", AltText: &y}) {
+	x := "x"
+	a := publish.MetaHash(publish.Meta{Title: &x, AltText: &y})
+	b := publish.MetaHash(publish.Meta{Title: &x, AltText: &z})
+	if a == b || a != publish.MetaHash(publish.Meta{Title: &x, AltText: &y}) {
 		t.Fatal("MetaHash must be deterministic and sensitive to every field")
 	}
-	if publish.MetaHash(publish.Meta{Title: "x"}) == publish.MetaHash(publish.Meta{Title: "x", AltText: &empty}) {
+	if publish.MetaHash(publish.Meta{Title: &x}) == publish.MetaHash(publish.Meta{Title: &x, AltText: &empty}) {
 		t.Fatal("an unmapped field and a mapped-but-empty field must hash differently")
 	}
 }

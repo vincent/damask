@@ -61,20 +61,28 @@
     if (!runId) return
     let errors = 0
     const timer = setInterval(async () => {
+      let run: PublishRun
       try {
-        const run = await publishApi.getRun(target.id, runId)
-        errors = 0
-        activeRun = run
-        if (run.status === 'done' || run.status === 'failed') {
-          onChange(await publishApi.get(target.id))
-          if (showHistory) loadHistory()
-        }
+        run = await publishApi.getRun(target.id, runId)
       } catch {
         if (++errors >= MAX_POLL_ERRORS) {
           runError = 'Lost track of the run; refresh to see its result.'
           activeRun = null
         }
+        return
       }
+      errors = 0
+      activeRun = run
+      if (run.status !== 'done' && run.status !== 'failed') return
+      // Polling stops here, so a failed refresh must be shown, not retried.
+      try {
+        onChange(await publishApi.get(target.id))
+      } catch (e: unknown) {
+        runError = `The run finished, but the target could not be refreshed: ${
+          e instanceof Error ? e.message : 'unknown error'
+        }`
+      }
+      if (showHistory) loadHistory()
     }, POLL_MS)
     return () => clearInterval(timer)
   })

@@ -62,8 +62,9 @@ func TestEmbedVariants_ListAndResolve(t *testing.T) {
 			t.Errorf("variant url %q is not under %q", v.URL, dto.PublicURL)
 		}
 	}
-	// Ready variants of the current version only; duplicate manual key falls back to id.
-	wantKeys := []string{webKey, variantkey.Key("manual", nil), "var_manual_b"}
+	// Ready variants of the current version only; manual uploads are never
+	// rebuilt, so they are always addressed by their own id.
+	wantKeys := []string{webKey, "var_manual_a", "var_manual_b"}
 	if len(gotKeys) != len(wantKeys) {
 		t.Fatalf("variant keys = %v, want %v", gotKeys, wantKeys)
 	}
@@ -81,7 +82,9 @@ func TestEmbedVariants_ListAndResolve(t *testing.T) {
 	}{
 		{"by stable key", webKey, "k/web.webp", nil},
 		{"by variant id", "var_web", "k/web.webp", nil},
-		{"duplicate manual by id", "var_manual_b", "k/b.png", nil},
+		{"manual by id", "var_manual_a", "k/a.png", nil},
+		{"second manual by id", "var_manual_b", "k/b.png", nil},
+		{"manual by definition key", variantkey.Key("manual", nil), "", apperr.ErrNotFound},
 		{"not ready", "var_pending", "", apperr.ErrNotFound},
 		{"old version", "var_old", "", apperr.ErrNotFound},
 		{"unknown", "nope-12345678", "", apperr.ErrNotFound},

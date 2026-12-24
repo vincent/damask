@@ -72,6 +72,8 @@
   let quietMinutes = $state(initial?.quiet_minutes ?? 15)
 
   let folders = $state<{ id: string; name: string }[]>([])
+  // The project the folder list was loaded for ('' while loading).
+  let foldersFor = $state('')
   let collections = $state<Collection[]>([])
   let tags = $state<Tag[]>([])
   let fields = $state<FieldDefinition[]>([])
@@ -81,6 +83,8 @@
   let validating = $state(false)
   let validateResult = $state<'ok' | 'error' | null>(null)
   let validateError = $state('')
+  // Settings the shown result was obtained for; editing them hides it.
+  let validatedKey = $state('')
   let saving = $state(false)
   let saveError = $state('')
 
@@ -114,6 +118,7 @@
   // Project-scoped lists follow the selected project.
   $effect(() => {
     const pid = projectId
+    foldersFor = ''
     if (!pid) {
       folders = []
       renditions = []
@@ -124,6 +129,7 @@
       .then(([f, r]) => {
         if (cancelled) return
         folders = flattenFolders(f)
+        foldersFor = pid
         renditions = r
       })
       .catch((e: unknown) => {
@@ -135,14 +141,46 @@
     }
   })
 
+  // A user-initiated project change invalidates the chosen folder (folders
+  // belong to a project; collections and tags are workspace-wide).
+  function onProjectChange() {
+    folders = []
+    if (selectionType === 'folder') selectionValue = ''
+  }
+
+  // Credentials are bound to a site and user: changing either on an existing
+  // target requires entering the application password again (the server
+  // also refuses to reuse the stored one for another site).
+  const destinationChanged = $derived(
+    initial !== null &&
+      (siteUrl.trim().replace(/\/+$/, '') !==
+        (initial.target?.site_url ?? '') ||
+        username.trim() !== (initial.target?.username ?? ''))
+  )
+  const passwordRequired = $derived(!isEdit || destinationChanged)
+
+  const settingsKey = $derived(
+    JSON.stringify([siteUrl.trim(), username.trim(), appPassword])
+  )
+  const shownResult = $derived(
+    validatedKey === settingsKey ? validateResult : null
+  )
+
   const needsValue = $derived(selectionType !== 'project')
+  const selectionValid = $derived(
+    !needsValue ||
+      (selectionType === 'folder'
+        ? foldersFor === projectId &&
+          folders.some((f) => f.id === selectionValue)
+        : selectionValue !== '')
+  )
   const canSave = $derived(
     projectId !== '' &&
       label.trim() !== '' &&
       siteUrl.trim() !== '' &&
       username.trim() !== '' &&
-      (isEdit || appPassword !== '') &&
-      (!needsValue || selectionValue !== '')
+      (!passwordRequired || appPassword !== '') &&
+      selectionValid
   )
 
   function config() {
@@ -173,20 +211,27 @@
   }
 
   async function testConnection() {
+    const key = settingsKey
     validating = true
-    validateResult = null
-    validateError = ''
+    let result: 'ok' | 'error' = 'ok'
+    let message = ''
     try {
-      // Without a new password on edit, test the stored credentials.
-      if (initial && appPassword === '') await publishApi.validate(initial.id)
+      // Unchanged site and user without a new password: test the stored
+      // credentials. Otherwise test exactly what was typed.
+      if (initial && appPassword === '' && !destinationChanged)
+        await publishApi.validate(initial.id)
       else await publishApi.validateConfig('wordpress', config())
-      validateResult = 'ok'
     } catch (e: unknown) {
-      validateResult = 'error'
-      validateError = e instanceof Error ? e.message : 'Connection failed'
+      result = 'error'
+      message = e instanceof Error ? e.message : 'Connection failed'
     } finally {
       validating = false
     }
+    // Ignore the answer if the settings were edited while it was in flight.
+    if (key !== settingsKey) return
+    validateResult = result
+    validateError = message
+    validatedKey = key
   }
 
   async function save(e: SubmitEvent) {
@@ -243,6 +288,7 @@
           id="pub-project"
           class={inputClass}
           bind:value={projectId}
+          onchange={onProjectChange}
           disabled={isEdit}
           required
         >
@@ -302,29 +348,35 @@
             class={inputClass}
             bind:value={appPassword}
             autocomplete="new-password"
-            placeholder={isEdit ? 'Leave blank to keep the current one' : ''}
-            required={!isEdit}
+            placeholder={passwordRequired
+              ? ''
+              : 'Leave blank to keep the current one'}
+            required={passwordRequired}
             aria-describedby="pub-pass-hint"
           />
           <p
             id="pub-pass-hint"
             class="mt-1 text-xs text-gray-500 dark:text-gray-400"
           >
-            Create one in WordPress under Users → Profile → Application
-            Passwords. The user needs permission to upload files.
+            {#if destinationChanged}
+              The site or user changed: enter that user's application password.
+            {:else}
+              Create one in WordPress under Users → Profile → Application
+              Passwords. The user needs permission to upload files.
+            {/if}
           </p>
         </div>
         <div
           class="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 p-3 dark:border-gray-800 dark:bg-gray-800/50"
         >
           <div class="text-sm" aria-live="polite">
-            {#if validateResult === 'ok'}
+            {#if shownResult === 'ok'}
               <span
                 class="flex items-center gap-1.5 text-green-700 dark:text-green-400"
               >
                 <CheckCircle class="size-4 shrink-0" /> Connected
               </span>
-            {:else if validateResult === 'error'}
+            {:else if shownResult === 'error'}
               <span
                 class="flex items-center gap-1.5 text-red-600 dark:text-red-400"
               >
@@ -339,7 +391,9 @@
             variant="secondary"
             size="sm"
             loading={validating}
-            disabled={!siteUrl || !username || (!isEdit && !appPassword)}
+            disabled={!siteUrl ||
+              !username ||
+              (passwordRequired && !appPassword)}
             onclick={testConnection}
           >
             Test connection
@@ -368,7 +422,11 @@
               aria-label="Folder"
               required
             >
-              <option value="">Select a folder</option>
+              <option value=""
+                >{foldersFor === projectId
+                  ? 'Select a folder'
+                  : 'Loading folders…'}</option
+              >
               {#each folders as f (f.id)}
                 <option value={f.id}>{f.name}</option>
               {/each}

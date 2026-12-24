@@ -72,8 +72,22 @@ WHERE publish_target_id = ?
 ORDER BY created_at DESC
 LIMIT ? OFFSET ?;
 
--- name: StartPublishRun :exec
-UPDATE publish_runs SET status = 'running', started_at = datetime('now') WHERE id = ?;
+-- name: StartPublishRun :execrows
+-- Only a pending run can start, so a redelivered job cannot run twice.
+UPDATE publish_runs SET status = 'running', started_at = datetime('now')
+WHERE id = ? AND status = 'pending';
+
+-- name: FailStaleRunningPublishRuns :execrows
+-- Closes runs whose worker died (or could not record the outcome) so they do
+-- not block the target forever. The modifier is e.g. '-120 minutes'.
+UPDATE publish_runs
+SET status = 'failed', error = ?, completed_at = datetime('now')
+WHERE status = 'running' AND datetime(started_at) < datetime('now', ?);
+
+-- name: FailStalePendingPublishRuns :execrows
+UPDATE publish_runs
+SET status = 'failed', error = ?, completed_at = datetime('now')
+WHERE status = 'pending' AND datetime(created_at) < datetime('now', ?);
 
 -- name: UpdatePublishRunProgress :exec
 UPDATE publish_runs SET
@@ -103,3 +117,13 @@ ON CONFLICT (publish_target_id, asset_id) DO UPDATE SET
 
 -- name: DeletePublishItem :exec
 DELETE FROM publish_items WHERE publish_target_id = ? AND asset_id = ?;
+
+-- name: AddPublishPendingDelete :exec
+INSERT INTO publish_pending_deletes (publish_target_id, remote_id) VALUES (?, ?)
+ON CONFLICT DO NOTHING;
+
+-- name: ListPublishPendingDeletes :many
+SELECT remote_id FROM publish_pending_deletes WHERE publish_target_id = ? ORDER BY created_at;
+
+-- name: RemovePublishPendingDelete :exec
+DELETE FROM publish_pending_deletes WHERE publish_target_id = ? AND remote_id = ?;

@@ -21,7 +21,7 @@ const (
 // project_id and target_type are only read on create. On update,
 // target_config may be omitted, and empty string values inside it keep the
 // stored value (so secrets such as the WordPress application password need
-// not be re-sent).
+// not be re-sent) as long as the site does not change.
 type PublishTargetRequest struct {
 	ProjectID string `json:"project_id,omitempty"`
 	Label     string `json:"label"`
@@ -257,7 +257,7 @@ func (s *Server) handleGetPublishTarget(c fiber.Ctx) error {
 // handleUpdatePublishTarget replaces a publish target's settings.
 //
 // @Summary Update a publish target
-// @Description Full update. target_config is optional; empty values inside it keep the stored ones. Owner only.
+// @Description Full update. target_config is optional; empty values inside it keep the stored ones, unless the site changes: then every value (including the password) must be re-entered, and the change is refused once the target has published anything. Owner only, session only.
 // @Tags Publish
 // @Accept json
 // @Produce json
@@ -267,6 +267,7 @@ func (s *Server) handleGetPublishTarget(c fiber.Ctx) error {
 // @Success 200 {object} PublishTargetResponse
 // @Failure 403 {object} ErrorResponse "Not an owner"
 // @Failure 404 {object} ErrorResponse "Not found"
+// @Failure 409 {object} ErrorResponse "Site change on a target that has already published"
 // @Failure 422 {object} ErrorResponse "Validation failed"
 // @Router /api/v1/publish-targets/{id} [put].
 func (s *Server) handleUpdatePublishTarget(c fiber.Ctx) error {
@@ -411,7 +412,10 @@ func (s *Server) handleListPublishRuns(c fiber.Ctx) error {
 func (s *Server) handleGetPublishRun(c fiber.Ctx) error {
 	claims := auth.GetClaims(c)
 	run, err := s.publish.GetRun(c.Context(), claims.WorkspaceID, c.Params("runID"))
-	if err != nil || run.PublishTargetID != c.Params("id") {
+	if err != nil {
+		return ErrorStatusResponse(c, err)
+	}
+	if run.PublishTargetID != c.Params("id") {
 		return errRes(c, fiber.StatusNotFound, "publish run not found")
 	}
 	return c.JSON(publishRunToResponse(run))

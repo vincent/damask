@@ -31,6 +31,11 @@ const (
 	publishProgressEvery     = 10
 	publishMaxErrorsReported = 5
 	publishRecordTimeout     = 10 * time.Second
+	// A run's job times out after 30 minutes (queue/retry.go); a run still
+	// "running" long after that has lost its worker. Pending runs get longer
+	// because the queue may legitimately be backed up.
+	publishStaleRunning = 2 * time.Hour
+	publishStalePending = 24 * time.Hour
 
 	publishRunPending = "pending"
 	publishRunRunning = "running"
@@ -404,6 +409,80 @@ func mergeConfig(stored, update []byte) ([]byte, error) {
 	return out, nil
 }
 
+// updatedConfig returns the plaintext config resulting from an update.
+// Within the same destination, empty values keep the stored ones (secrets
+// need not be re-sent). Moving to another destination (e.g. a different
+// WordPress site) never carries stored values over, so credentials for one
+// site cannot be sent to another; and it is refused once anything has been
+// published, because the asset → remote media mapping belongs to the old
+// site. Publishing somewhere else means creating a new target.
+func (s *publishService) updatedConfig(
+	ctx context.Context,
+	existing repository.PublishTarget,
+	update json.RawMessage,
+) ([]byte, error) {
+	f, err := s.registry.Lookup(existing.TargetType)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", apperr.ErrInvalidInput, err)
+	}
+	stored, err := ingress.DecryptConfig(s.appSecret, existing.TargetConfig)
+	if err != nil {
+		return nil, fmt.Errorf("publish: decrypt target config: %w", err)
+	}
+	merged, err := mergeConfig(stored, update)
+	if err != nil {
+		return nil, err
+	}
+	oldDest, oldErr := f.Destination(stored)
+	newDest, newErr := f.Destination(merged)
+	if oldErr != nil || newErr != nil || oldDest != newDest {
+		if chkErr := s.checkDestinationChange(ctx, existing.ID, stored, update); chkErr != nil {
+			return nil, chkErr
+		}
+		merged = update
+	}
+	if parseErr := s.parseConnectorConfig(existing.TargetType, merged); parseErr != nil {
+		return nil, parseErr
+	}
+	return merged, nil
+}
+
+// checkDestinationChange allows a destination change only on a target that
+// has nothing published and no active run, with every config value re-entered.
+func (s *publishService) checkDestinationChange(
+	ctx context.Context,
+	targetID string,
+	stored, update []byte,
+) error {
+	items, err := s.repo.ListItems(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	active, err := s.repo.CountActiveRuns(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	if len(items) > 0 || active > 0 {
+		return fmt.Errorf(
+			"this target has already published to its site; create a new target to publish elsewhere: %w",
+			apperr.ErrConflict,
+		)
+	}
+	var old, upd map[string]any
+	if jsonErr := json.Unmarshal(stored, &old); jsonErr != nil {
+		return fmt.Errorf("decode stored config: %w", jsonErr)
+	}
+	if jsonErr := json.Unmarshal(update, &upd); jsonErr != nil {
+		return fmt.Errorf("target_config must be a JSON object: %w", apperr.ErrInvalidInput)
+	}
+	for k := range old {
+		if v, ok := upd[k]; !ok || v == "" {
+			return fmt.Errorf("changing the site requires re-entering %s: %w", k, apperr.ErrInvalidInput)
+		}
+	}
+	return nil
+}
+
 func (s *publishService) Update(
 	ctx context.Context,
 	workspaceID, id string,
@@ -421,16 +500,9 @@ func (s *publishService) Update(
 	}
 	enc := existing.TargetConfig
 	if len(p.TargetConfig) > 0 {
-		stored, decErr := ingress.DecryptConfig(s.appSecret, existing.TargetConfig)
-		if decErr != nil {
-			return nil, fmt.Errorf("publish: decrypt target config: %w", decErr)
-		}
-		merged, mergeErr := mergeConfig(stored, p.TargetConfig)
+		merged, mergeErr := s.updatedConfig(ctx, existing, p.TargetConfig)
 		if mergeErr != nil {
 			return nil, mergeErr
-		}
-		if parseErr := s.parseConnectorConfig(existing.TargetType, merged); parseErr != nil {
-			return nil, parseErr
 		}
 		if enc, err = ingress.EncryptConfig(s.appSecret, merged); err != nil {
 			return nil, fmt.Errorf("publish: encrypt target config: %w", err)
@@ -559,20 +631,38 @@ func (s *publishService) Trigger(ctx context.Context, workspaceID, userID, id st
 // EnqueueDue starts runs for every after_quiet target that is due. Called by
 // the scheduler; returns the number of runs enqueued.
 func (s *publishService) EnqueueDue(ctx context.Context) (int, error) {
+	// Runs whose worker died never finish on their own and would block their
+	// target (one active run per target) forever.
+	if reaped, reapErr := s.repo.FailStaleRuns(ctx, publishStaleRunning, publishStalePending,
+		"run did not complete (worker stopped or timed out)"); reapErr != nil {
+		slog.WarnContext(ctx, "publish scheduler: close stale runs", "error", reapErr)
+	} else if reaped > 0 {
+		slog.InfoContext(ctx, "publish scheduler: closed stale runs", "count", reaped)
+	}
+
 	due, err := s.repo.ListDueTargets(ctx)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, t := range due {
-		if _, runErr := s.enqueueRun(ctx, t, nil); runErr != nil {
-			slog.WarnContext(ctx, "publish scheduler: enqueue", "target_id", t.ID, "error", runErr)
-			continue
-		}
-		// Recorded at enqueue time so the target is not picked again before
+		// Recorded before the job becomes runnable so it cannot overwrite the
+		// outcome of a fast run, and so the target is not picked again before
 		// the run starts; ExecuteRun overwrites it with the final status.
 		if setErr := s.repo.SetTargetLastRun(ctx, t.ID, publishRunPending, nil); setErr != nil {
 			slog.WarnContext(ctx, "publish scheduler: set last run", "target_id", t.ID, "error", setErr)
+			continue
+		}
+		if _, runErr := s.enqueueRun(ctx, t, nil); runErr != nil {
+			if errors.Is(runErr, apperr.ErrConflict) {
+				continue // a manual run was admitted first
+			}
+			slog.WarnContext(ctx, "publish scheduler: enqueue", "target_id", t.ID, "error", runErr)
+			msg := "could not enqueue run"
+			if setErr := s.repo.SetTargetLastRun(ctx, t.ID, publishStatusFailed, &msg); setErr != nil {
+				slog.WarnContext(ctx, "publish scheduler: set last run", "target_id", t.ID, "error", setErr)
+			}
+			continue
 		}
 		n++
 	}
@@ -713,9 +803,13 @@ func (s *publishService) resolveCandidate(
 		v := c.Fields[fieldKey]
 		return &v
 	}
-	title := strings.TrimSuffix(c.OriginalFilename, filepath.Ext(c.OriginalFilename))
-	if t := field("title"); t != nil && strings.TrimSpace(*t) != "" {
-		title = *t
+	// An unmapped title is never sent: WordPress names new uploads after the
+	// file, and later syncs leave titles edited in WordPress alone. A mapped
+	// but empty field falls back to the file name rather than blanking it.
+	title := field("title")
+	if title != nil && strings.TrimSpace(*title) == "" {
+		base := strings.TrimSuffix(c.OriginalFilename, filepath.Ext(c.OriginalFilename))
+		title = &base
 	}
 	rc.meta = publish.Meta{
 		Title:       title,
@@ -749,8 +843,13 @@ type runState struct {
 
 func (r *runState) fail(assetID string, err error) {
 	r.counts.Failed++
+	r.note(fmt.Sprintf("asset %s: %s", assetID, err))
+}
+
+// note records a message without counting a failed item.
+func (r *runState) note(msg string) {
 	if len(r.errs) < publishMaxErrorsReported {
-		r.errs = append(r.errs, fmt.Sprintf("asset %s: %s", assetID, err))
+		r.errs = append(r.errs, msg)
 	}
 }
 
@@ -766,8 +865,15 @@ func (s *publishService) ExecuteRun(ctx context.Context, workspaceID, targetID, 
 	if _, stepErr := s.repo.GetRun(ctx, workspaceID, runID); stepErr != nil {
 		return fmt.Errorf("publish: load run %s: %w", runID, stepErr)
 	}
-	if stepErr := s.repo.StartRun(ctx, runID); stepErr != nil {
+	started, stepErr := s.repo.StartRun(ctx, runID)
+	if stepErr != nil {
 		return fmt.Errorf("publish: start run %s: %w", runID, stepErr)
+	}
+	if !started {
+		// Redelivered job: the run already started (or finished) elsewhere.
+		// Running it again would race the first attempt on the same mappings.
+		slog.WarnContext(ctx, "publish: run is not pending, skipping", "run_id", runID)
+		return nil
 	}
 
 	state := &runState{}
@@ -782,6 +888,9 @@ func (s *publishService) execute(ctx context.Context, t repository.PublishTarget
 		return err
 	}
 	if stepErr := conn.Validate(ctx); stepErr != nil {
+		return stepErr
+	}
+	if stepErr := s.retryPendingDeletes(ctx, conn, t.ID, st); stepErr != nil {
 		return stepErr
 	}
 	fieldMap := map[string]string{}
@@ -846,6 +955,45 @@ func (s *publishService) execute(ctx context.Context, t repository.PublishTarget
 	return nil
 }
 
+// retryPendingDeletes removes remote media whose deletion an earlier run
+// requested but could not confirm. It returns only ErrUnauthorized-class
+// errors, so the run aborts on bad credentials.
+func (s *publishService) retryPendingDeletes(
+	ctx context.Context,
+	conn publish.Connector,
+	targetID string,
+	st *runState,
+) error {
+	pending, err := s.repo.ListPendingDeletes(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	for _, remoteID := range pending {
+		if delErr := conn.Delete(ctx, remoteID); delErr != nil {
+			if errors.Is(delErr, publish.ErrUnauthorized) {
+				return delErr
+			}
+			st.note(fmt.Sprintf("delete replaced media %s: %s", remoteID, delErr))
+			continue
+		}
+		if rmErr := s.repo.RemovePendingDelete(ctx, targetID, remoteID); rmErr != nil {
+			st.note(fmt.Sprintf("record deletion of media %s: %s", remoteID, rmErr))
+			continue
+		}
+		st.counts.Deleted++
+	}
+	return nil
+}
+
+// durable runs a bookkeeping write that must survive the job context being
+// cancelled: once the remote has accepted a change, failing to record it
+// would make the next run repeat it (e.g. upload a duplicate).
+func durable(ctx context.Context, write func(context.Context) error) error {
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishRecordTimeout)
+	defer cancel()
+	return write(recordCtx)
+}
+
 // apply performs one planned action, updating counters. It returns the
 // action's error so the caller can abort on ErrUnauthorized.
 func (s *publishService) apply(
@@ -857,13 +1005,15 @@ func (s *publishService) apply(
 	st *runState,
 ) error {
 	record := func(remote publish.Remote, metaHash string) error {
-		return s.repo.UpsertItem(ctx, repository.PublishItem{
-			PublishTargetID: t.ID,
-			AssetID:         a.AssetID,
-			RemoteID:        remote.ID,
-			RemoteURL:       remote.URL,
-			ContentHash:     rc.plan.ContentHash,
-			MetaHash:        metaHash,
+		return durable(ctx, func(ctx context.Context) error {
+			return s.repo.UpsertItem(ctx, repository.PublishItem{
+				PublishTargetID: t.ID,
+				AssetID:         a.AssetID,
+				RemoteID:        remote.ID,
+				RemoteURL:       remote.URL,
+				ContentHash:     rc.plan.ContentHash,
+				MetaHash:        metaHash,
+			})
 		})
 	}
 
@@ -873,33 +1023,7 @@ func (s *publishService) apply(
 		return nil
 
 	case publish.ActionCreate, publish.ActionReplace:
-		remote, err := conn.Create(ctx, rc.media, rc.meta)
-		if remote.ID == "" {
-			st.fail(a.AssetID, err)
-			return err
-		}
-		metaHash := rc.plan.MetaHash
-		if err != nil {
-			metaHash = "" // uploaded but metadata failed: retried next run
-			st.fail(a.AssetID, err)
-		}
-		if recErr := record(remote, metaHash); recErr != nil {
-			st.fail(a.AssetID, recErr)
-			return recErr
-		}
-		if a.Kind == publish.ActionReplace && t.DeleteRemote && a.Previous != nil {
-			if delErr := conn.Delete(ctx, a.Previous.RemoteID); delErr != nil {
-				st.fail(a.AssetID, fmt.Errorf("delete replaced media %s: %w", a.Previous.RemoteID, delErr))
-			}
-		}
-		if err == nil {
-			if a.Kind == publish.ActionCreate {
-				st.counts.Created++
-			} else {
-				st.counts.Updated++
-			}
-		}
-		return err
+		return s.applyUpload(ctx, conn, t, a, rc, st, record)
 
 	case publish.ActionUpdateMeta:
 		if err := conn.UpdateMeta(ctx, a.Previous.RemoteID, rc.meta); err != nil {
@@ -933,6 +1057,61 @@ func (s *publishService) apply(
 		return nil
 	}
 	return nil
+}
+
+// applyUpload uploads a new or replaced file, records the mapping, and (for
+// replacements with delete_remote) removes the old media, keeping it as a
+// pending delete until the remote confirms.
+func (s *publishService) applyUpload(
+	ctx context.Context,
+	conn publish.Connector,
+	t repository.PublishTarget,
+	a publish.Action,
+	rc resolvedCandidate,
+	st *runState,
+	record func(publish.Remote, string) error,
+) error {
+	remote, err := conn.Create(ctx, rc.media, rc.meta)
+	if remote.ID == "" {
+		st.fail(a.AssetID, err)
+		return err
+	}
+	metaHash := rc.plan.MetaHash
+	if err != nil {
+		metaHash = "" // uploaded but metadata failed: retried next run
+		st.fail(a.AssetID, err)
+	}
+	replacing := a.Kind == publish.ActionReplace && t.DeleteRemote && a.Previous != nil
+	if replacing {
+		// Remember the old media before the mapping moves to the new one,
+		// so its deletion is retried until the remote confirms it.
+		if pdErr := durable(ctx, func(ctx context.Context) error {
+			return s.repo.AddPendingDelete(ctx, t.ID, a.Previous.RemoteID)
+		}); pdErr != nil {
+			st.fail(a.AssetID, pdErr)
+		}
+	}
+	if recErr := record(remote, metaHash); recErr != nil {
+		st.fail(a.AssetID, recErr)
+		return recErr
+	}
+	if replacing {
+		if delErr := conn.Delete(ctx, a.Previous.RemoteID); delErr != nil {
+			st.fail(a.AssetID, fmt.Errorf("delete replaced media %s (will retry): %w", a.Previous.RemoteID, delErr))
+		} else if rmErr := s.repo.RemovePendingDelete(ctx, t.ID, a.Previous.RemoteID); rmErr != nil {
+			// Harmless: the next run deletes it again and WordPress
+			// treats an already-deleted item as success.
+			slog.WarnContext(ctx, "publish: clear pending delete", "remote_id", a.Previous.RemoteID, "error", rmErr)
+		}
+	}
+	if err == nil {
+		if a.Kind == publish.ActionCreate {
+			st.counts.Created++
+		} else {
+			st.counts.Updated++
+		}
+	}
+	return err
 }
 
 // finish records the run outcome on the run and its target.

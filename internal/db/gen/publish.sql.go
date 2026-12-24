@@ -9,6 +9,21 @@ import (
 	"context"
 )
 
+const addPublishPendingDelete = `-- name: AddPublishPendingDelete :exec
+INSERT INTO publish_pending_deletes (publish_target_id, remote_id) VALUES (?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type AddPublishPendingDeleteParams struct {
+	PublishTargetID string `json:"publish_target_id"`
+	RemoteID        string `json:"remote_id"`
+}
+
+func (q *Queries) AddPublishPendingDelete(ctx context.Context, arg AddPublishPendingDeleteParams) error {
+	_, err := q.db.ExecContext(ctx, addPublishPendingDelete, arg.PublishTargetID, arg.RemoteID)
+	return err
+}
+
 const countActivePublishRuns = `-- name: CountActivePublishRuns :one
 SELECT COUNT(*) FROM publish_runs
 WHERE publish_target_id = ? AND status IN ('pending', 'running')
@@ -158,6 +173,46 @@ type DeletePublishTargetParams struct {
 
 func (q *Queries) DeletePublishTarget(ctx context.Context, arg DeletePublishTargetParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deletePublishTarget, arg.ID, arg.WorkspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const failStalePendingPublishRuns = `-- name: FailStalePendingPublishRuns :execrows
+UPDATE publish_runs
+SET status = 'failed', error = ?, completed_at = datetime('now')
+WHERE status = 'pending' AND datetime(created_at) < datetime('now', ?)
+`
+
+type FailStalePendingPublishRunsParams struct {
+	Error    *string     `json:"error"`
+	Datetime interface{} `json:"datetime"`
+}
+
+func (q *Queries) FailStalePendingPublishRuns(ctx context.Context, arg FailStalePendingPublishRunsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, failStalePendingPublishRuns, arg.Error, arg.Datetime)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const failStaleRunningPublishRuns = `-- name: FailStaleRunningPublishRuns :execrows
+UPDATE publish_runs
+SET status = 'failed', error = ?, completed_at = datetime('now')
+WHERE status = 'running' AND datetime(started_at) < datetime('now', ?)
+`
+
+type FailStaleRunningPublishRunsParams struct {
+	Error    *string     `json:"error"`
+	Datetime interface{} `json:"datetime"`
+}
+
+// Closes runs whose worker died (or could not record the outcome) so they do
+// not block the target forever. The modifier is e.g. '-120 minutes'.
+func (q *Queries) FailStaleRunningPublishRuns(ctx context.Context, arg FailStaleRunningPublishRunsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, failStaleRunningPublishRuns, arg.Error, arg.Datetime)
 	if err != nil {
 		return 0, err
 	}
@@ -371,6 +426,33 @@ func (q *Queries) ListPublishItems(ctx context.Context, publishTargetID string) 
 	return items, nil
 }
 
+const listPublishPendingDeletes = `-- name: ListPublishPendingDeletes :many
+SELECT remote_id FROM publish_pending_deletes WHERE publish_target_id = ? ORDER BY created_at
+`
+
+func (q *Queries) ListPublishPendingDeletes(ctx context.Context, publishTargetID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPublishPendingDeletes, publishTargetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var remote_id string
+		if err := rows.Scan(&remote_id); err != nil {
+			return nil, err
+		}
+		items = append(items, remote_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPublishRuns = `-- name: ListPublishRuns :many
 SELECT id, publish_target_id, workspace_id, triggered_by, status, items_total, items_created, items_updated, items_skipped, items_deleted, items_failed, error, started_at, completed_at, created_at FROM publish_runs
 WHERE publish_target_id = ?
@@ -471,6 +553,20 @@ func (q *Queries) ListPublishTargets(ctx context.Context, workspaceID string) ([
 	return items, nil
 }
 
+const removePublishPendingDelete = `-- name: RemovePublishPendingDelete :exec
+DELETE FROM publish_pending_deletes WHERE publish_target_id = ? AND remote_id = ?
+`
+
+type RemovePublishPendingDeleteParams struct {
+	PublishTargetID string `json:"publish_target_id"`
+	RemoteID        string `json:"remote_id"`
+}
+
+func (q *Queries) RemovePublishPendingDelete(ctx context.Context, arg RemovePublishPendingDeleteParams) error {
+	_, err := q.db.ExecContext(ctx, removePublishPendingDelete, arg.PublishTargetID, arg.RemoteID)
+	return err
+}
+
 const setPublishTargetLastRun = `-- name: SetPublishTargetLastRun :exec
 UPDATE publish_targets
 SET last_run_at = datetime('now'), last_run_status = ?, last_error = ?
@@ -491,13 +587,18 @@ func (q *Queries) SetPublishTargetLastRun(ctx context.Context, arg SetPublishTar
 	return err
 }
 
-const startPublishRun = `-- name: StartPublishRun :exec
-UPDATE publish_runs SET status = 'running', started_at = datetime('now') WHERE id = ?
+const startPublishRun = `-- name: StartPublishRun :execrows
+UPDATE publish_runs SET status = 'running', started_at = datetime('now')
+WHERE id = ? AND status = 'pending'
 `
 
-func (q *Queries) StartPublishRun(ctx context.Context, id string) error {
-	_, err := q.db.ExecContext(ctx, startPublishRun, id)
-	return err
+// Only a pending run can start, so a redelivered job cannot run twice.
+func (q *Queries) StartPublishRun(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, startPublishRun, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updatePublishRunProgress = `-- name: UpdatePublishRunProgress :exec

@@ -163,3 +163,29 @@ func TestAPITokenVerify_Rejects(t *testing.T) {
 		})
 	}
 }
+
+func TestAPITokenVerify_RejectsRemovedMember(t *testing.T) {
+	ctx := context.Background()
+	ws := memory.NewRealWorkspaceRepo()
+	if err := ws.CreateMember(ctx, repository.Member{
+		WorkspaceID: apiTokTestWS, UserID: apiTokTestEditor, Role: string(auth.Editor),
+	}); err != nil {
+		t.Fatalf("seed member: %v", err)
+	}
+	svc := service.NewAPITokenService(memory.NewAPITokenRepo(), ws)
+	created, err := svc.Create(ctx, apiTokTestWS, apiTokTestEditor, service.CreateAPITokenParams{
+		Name: "ci", Role: string(auth.Viewer),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, verifyErr := svc.VerifyAPIToken(ctx, created.Secret); verifyErr != nil {
+		t.Fatalf("verify while member: %v", verifyErr)
+	}
+	if delErr := ws.DeleteMember(ctx, apiTokTestWS, apiTokTestEditor); delErr != nil {
+		t.Fatalf("remove member: %v", delErr)
+	}
+	if _, verifyErr := svc.VerifyAPIToken(ctx, created.Secret); verifyErr == nil {
+		t.Fatal("token still accepted after its owner left the workspace")
+	}
+}

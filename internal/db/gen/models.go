@@ -350,6 +350,12 @@ type PublishItem struct {
 	SyncedAt        time.Time `json:"synced_at"`
 }
 
+type PublishPendingDelete struct {
+	PublishTargetID string    `json:"publish_target_id"`
+	RemoteID        string    `json:"remote_id"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+
 type PublishRun struct {
 	ID              string     `json:"id"`
 	PublishTargetID string     `json:"publish_target_id"`
