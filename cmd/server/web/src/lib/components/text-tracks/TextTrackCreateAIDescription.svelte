@@ -40,7 +40,7 @@
     if (res.languages?.length) {
       langs = res.languages
     }
-    if (res.models?.length) {
+    if (!model && res.models?.length) {
       model = res.models[0].id
     }
   })

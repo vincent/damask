@@ -84,6 +84,11 @@ export interface RecipeDraft {
     normalize: boolean
     loudness: number
   }
+  /**
+   * Order of the optional ops when emitted. Order matters (a watermark applied
+   * before fit is scaled with the frame), so a loaded recipe keeps its own.
+   */
+  order: OptionalOp[]
 }
 
 /** Field errors keyed like the server ("fit.width", "audio", "format"). */
@@ -142,6 +147,7 @@ export function emptyDraft(format = ''): RecipeDraft {
       normalize: false,
       loudness: LIMITS.defaultLUFS,
     },
+    order: [...OPTIONAL_OPS],
   }
 }
 
@@ -157,7 +163,9 @@ export function defaultDraft(
 /** Converts an API recipe into an editable draft. Unknown ops are ignored. */
 export function draftFromRecipe(recipe: Recipe): RecipeDraft {
   const d = emptyDraft()
+  const seen: OptionalOp[] = []
   for (const s of recipe.steps) {
+    if (isOptionalOp(s.op)) seen.push(s.op)
     switch (s.op) {
       case 'encode':
         d.format = s.format ?? ''
@@ -197,7 +205,12 @@ export function draftFromRecipe(recipe: Recipe): RecipeDraft {
         break
     }
   }
+  d.order = [...seen, ...OPTIONAL_OPS.filter((op) => !seen.includes(op))]
   return d
+}
+
+function isOptionalOp(op: string): op is OptionalOp {
+  return (OPTIONAL_OPS as readonly string[]).includes(op)
 }
 
 /**
@@ -210,35 +223,34 @@ export function draftToRecipe(
 ): Recipe {
   const format = formats.find((f) => f.id === draft.format)
   const kind = (format?.kind as OutputKind | undefined) ?? null
-  const steps: RecipeStep[] = []
-
-  if (draft.trim.enabled && opApplies('trim', kind)) {
-    steps.push(
-      compact({
-        op: 'trim',
-        start: draft.trim.start ?? undefined,
-        duration: draft.trim.duration ?? undefined,
-      })
-    )
-  }
-  if (draft.fit.enabled && opApplies('fit', kind)) {
-    steps.push(
-      compact({
-        op: 'fit',
-        mode: draft.fit.mode,
-        width: draft.fit.width ?? undefined,
-        height: draft.fit.height ?? undefined,
-        background: draft.fit.mode === 'pad' ? draft.fit.background : undefined,
-      })
-    )
-  }
-  if (draft.watermark.enabled && opApplies('watermark', kind)) {
-    steps.push({ op: 'watermark', opacity: draft.watermark.opacity })
-  }
-  if (draft.audio.enabled && opApplies('audio', kind)) {
-    const a = draft.audio
-    steps.push(
-      a.strip && kind === 'video'
+  const build: Record<OptionalOp, () => RecipeStep | null> = {
+    trim: () =>
+      draft.trim.enabled
+        ? compact({
+            op: 'trim',
+            start: draft.trim.start ?? undefined,
+            duration: draft.trim.duration ?? undefined,
+          })
+        : null,
+    fit: () =>
+      draft.fit.enabled
+        ? compact({
+            op: 'fit',
+            mode: draft.fit.mode,
+            width: draft.fit.width ?? undefined,
+            height: draft.fit.height ?? undefined,
+            background:
+              draft.fit.mode === 'pad' ? draft.fit.background : undefined,
+          })
+        : null,
+    watermark: () =>
+      draft.watermark.enabled
+        ? { op: 'watermark', opacity: draft.watermark.opacity }
+        : null,
+    audio: () => {
+      const a = draft.audio
+      if (!a.enabled) return null
+      return a.strip && kind === 'video'
         ? { op: 'audio', strip: true }
         : compact({
             op: 'audio',
@@ -246,7 +258,13 @@ export function draftToRecipe(
             bitrate: format?.lossless ? undefined : a.bitrate || undefined,
             loudness_lufs: a.normalize ? a.loudness : undefined,
           })
-    )
+    },
+  }
+  const steps: RecipeStep[] = []
+  for (const op of draft.order) {
+    if (!opApplies(op, kind)) continue
+    const step = build[op]()
+    if (step) steps.push(step)
   }
   const imageQuality = kind === 'image' && !!format?.supports_quality
   steps.push(

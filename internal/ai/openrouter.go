@@ -438,7 +438,7 @@ func (p *openRouterProvider) chatText(ctx context.Context, r chatTextRequest) (s
 		return "", fmt.Errorf("ai/openrouter: read %s response: %w", r.operation, err)
 	}
 
-	if resp.StatusCode >= http.StatusBadRequest {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		apiErr := fmt.Errorf("%w: status=%d body=%s", r.errAPI, resp.StatusCode, respBody)
 		endGenAISpan(span, r.model, 0, apiErr)
 		return "", apiErr

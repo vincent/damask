@@ -1372,6 +1372,7 @@
   "recipe_ai_not_configured": "No AI provider is set up for this workspace.",
   "recipe_ai_configure_link": "Set up an AI provider",
   "recipe_ai_unavailable": "The AI service did not respond. Try again in a moment.",
+  "recipe_ai_stale": "The recipe changed while the AI was working, so its suggestion was not applied. Try again.",
   "recipe_ai_invalid": "The AI could not turn that into a valid recipe. Try rephrasing.",
   "recipe_ai_prompt_too_long": "The description must be 1000 characters or fewer.",
   "recipe_ai_placeholder_image": "e.g. Square 1080px WebP thumbnail with our watermark",

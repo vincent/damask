@@ -1371,6 +1371,7 @@
   "recipe_ai_not_configured": "No hi ha cap proveïdor d'IA configurat per a aquest espai de treball.",
   "recipe_ai_configure_link": "Configura un proveïdor d'IA",
   "recipe_ai_unavailable": "El servei d'IA no ha respost. Torna-ho a provar d'aquí a un moment.",
+  "recipe_ai_stale": "La recepta ha canviat mentre la IA treballava, així que la seva proposta no s'ha aplicat. Torna-ho a provar.",
   "recipe_ai_invalid": "La IA no ho ha pogut convertir en una recepta vàlida. Prova de reformular-ho.",
   "recipe_ai_prompt_too_long": "La descripció ha de tenir 1000 caràcters com a màxim.",
   "recipe_ai_placeholder_image": "p. ex. Miniatura quadrada de 1080 px en WebP amb la nostra marca d'aigua",

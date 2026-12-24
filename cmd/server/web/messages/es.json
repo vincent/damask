@@ -1371,6 +1371,7 @@
   "recipe_ai_not_configured": "No hay ningún proveedor de IA configurado para este espacio de trabajo.",
   "recipe_ai_configure_link": "Configurar un proveedor de IA",
   "recipe_ai_unavailable": "El servicio de IA no respondió. Inténtalo de nuevo en un momento.",
+  "recipe_ai_stale": "La receta cambió mientras la IA trabajaba, así que su propuesta no se aplicó. Inténtalo de nuevo.",
   "recipe_ai_invalid": "La IA no pudo convertirlo en una receta válida. Prueba a reformularlo.",
   "recipe_ai_prompt_too_long": "La descripción debe tener 1000 caracteres como máximo.",
   "recipe_ai_placeholder_image": "p. ej. Miniatura cuadrada de 1080 px en WebP con nuestra marca de agua",

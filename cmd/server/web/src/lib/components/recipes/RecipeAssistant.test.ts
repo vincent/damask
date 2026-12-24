@@ -85,6 +85,48 @@ describe('RecipeAssistant', () => {
     expect(screen.getByText('Audio kept.')).toBeInTheDocument()
   })
 
+  it('discards the result when the recipe changed meanwhile', async () => {
+    let resolve!: (v: { recipe: Recipe; notes: string }) => void
+    generate.mockReturnValue(new Promise((r) => (resolve = r)))
+    let live: Recipe = current
+    const onGenerated = vi.fn()
+    render(RecipeAssistant, {
+      source: 'video',
+      current: () => live,
+      onGenerated,
+    })
+    await openAndType('vertical')
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Generate recipe' })
+    )
+    live = { version: 1, steps: [{ op: 'encode', format: 'mp4' }] }
+    resolve({ recipe: generated, notes: '' })
+
+    expect(
+      await screen.findByText(/The recipe changed while the AI was working/)
+    ).toBeInTheDocument()
+    expect(onGenerated).not.toHaveBeenCalled()
+  })
+
+  it('ignores a result that arrives after unmount', async () => {
+    let resolve!: (v: { recipe: Recipe; notes: string }) => void
+    generate.mockReturnValue(new Promise((r) => (resolve = r)))
+    const onGenerated = vi.fn()
+    const { unmount } = render(RecipeAssistant, {
+      source: 'video',
+      current: () => current,
+      onGenerated,
+    })
+    await openAndType('vertical')
+    await fireEvent.click(
+      screen.getByRole('button', { name: 'Generate recipe' })
+    )
+    unmount()
+    resolve({ recipe: generated, notes: '' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(onGenerated).not.toHaveBeenCalled()
+  })
+
   it('submits with Ctrl+Enter', async () => {
     generate.mockResolvedValue({ recipe: generated, notes: '' })
     render(RecipeAssistant, { source: 'image', onGenerated: vi.fn() })

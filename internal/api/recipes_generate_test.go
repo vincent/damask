@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"damask/server/internal/api"
@@ -76,6 +77,17 @@ func TestGenerateRecipe_RequestValidation(t *testing.T) {
 	if body.Fields["prompt"] == "" || body.Fields["source_kind"] == "" {
 		t.Fatalf("fields = %v", body.Fields)
 	}
+}
+
+func TestGenerateRecipe_NullBody(t *testing.T) {
+	env := testutil.NewTestEnv(t)
+	req := testutil.BearerRequest(http.MethodPost, "/api/v1/recipes/generate",
+		strings.NewReader("null"), env.MintToken(t, "usr_1", "ws_1"))
+	resp, err := env.App.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.AssertStatus(t, resp, http.StatusBadRequest)
 }
 
 func TestGenerateRecipe_ErrorStatuses(t *testing.T) {

@@ -53,15 +53,6 @@ func iso639Name(code string) string {
 	return code
 }
 
-func isCuratedVisionModel(model string) bool {
-	for _, m := range ai.CuratedVisionModels {
-		if m.ID == model {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Server) prepareAIImageDescriptionParams(
 	ctx context.Context,
 	c fiber.Ctx,
@@ -97,10 +88,9 @@ func (s *Server) prepareAIImageDescriptionParams(
 	}
 
 	// Resolve model with default, restricted to the curated allowlist.
-	model, _ := params["model"].(string)
-	if strings.TrimSpace(model) == "" {
-		model = ai.DefaultVisionModel
-	} else if !isCuratedVisionModel(model) {
+	requested, _ := params["model"].(string)
+	model, ok := ai.ResolveVisionModel(strings.TrimSpace(requested))
+	if !ok {
 		return &apiValidationError{fiber.StatusBadRequest, "unsupported_model"}
 	}
 

@@ -368,3 +368,18 @@ func TestOpenRouterProvider_GenerateJSON_APIError(t *testing.T) {
 		t.Fatalf("expected ErrGenerateJSONAPIError, got %v", err)
 	}
 }
+
+func TestOpenRouterProvider_GenerateJSON_NonSuccessStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// A 3xx without Location is returned to the caller as-is.
+		w.WriteHeader(http.StatusMultipleChoices)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"}}]}`))
+	}))
+	defer srv.Close()
+
+	p := newOR(t, srv, "sk-or-test", "", "")
+	_, err := p.GenerateJSON(context.Background(), ai.DefaultTextModel, "s", "p")
+	if !errors.Is(err, ai.ErrGenerateJSONAPIError) {
+		t.Fatalf("expected ErrGenerateJSONAPIError, got %v", err)
+	}
+}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { Sparkles } from '@lucide/svelte'
   import {
     ApiError,
@@ -35,6 +36,14 @@
   let error = $state<{ message: string; configure?: boolean } | null>(null)
   let notes = $state('')
   let done = $state(false)
+  // Bumped on every request and on destroy: a response is applied only while
+  // it is still the latest one and the editor has not moved on meanwhile.
+  let run = 0
+  onDestroy(() => run++)
+
+  function snapshot(): string {
+    return JSON.stringify({ source, recipe: current?.() ?? null })
+  }
 
   const placeholders: Record<RecipeSourceKind, () => string> = {
     image: m.recipe_ai_placeholder_image,
@@ -61,6 +70,8 @@
   async function generate() {
     const text = prompt.trim()
     if (!text || generating) return
+    const id = ++run
+    const before = snapshot()
     generating = true
     error = null
     notes = ''
@@ -71,13 +82,18 @@
         source_kind: source,
         recipe: current?.(),
       })
+      if (id !== run) return
+      if (snapshot() !== before) {
+        error = { message: m.recipe_ai_stale() }
+        return
+      }
       notes = out.notes
       done = true
       onGenerated(out.recipe, out.notes)
     } catch (e) {
-      error = errorFor(e)
+      if (id === run) error = errorFor(e)
     } finally {
-      generating = false
+      if (id === run) generating = false
     }
   }
 
