@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"log/slog"
 	"time"
 
 	"damask/server/internal/auth"
@@ -188,4 +190,52 @@ func (s *Server) handleDeleteRecipe(c fiber.Ctx) error {
 		return ErrorStatusResponse(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// GeneratedRecipeResponse is the response for POST /api/v1/recipes/generate.
+type GeneratedRecipeResponse struct {
+	// Recipe is validated for the requested source kind but not saved.
+	Recipe transform.Recipe `json:"recipe"`
+	// Notes explains assumptions or parts of the request the recipe cannot
+	// express, in the request's language. May be empty.
+	Notes string `json:"notes"`
+}
+
+// handleGenerateRecipe handles POST /api/v1/recipes/generate.
+//
+// @Summary Generate a recipe from a description
+// @Description Uses the workspace's AI provider (OpenRouter) to turn a plain-language description into a recipe for the given asset kind. The result is validated like a saved recipe but is not stored. Pass the recipe being edited as <code>recipe</code> to modify it. Requires editor role or above.
+// @Tags Recipes
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param body body GenerateRecipeRequest true "Description and asset kind"
+// @Success 200 {object} GeneratedRecipeResponse
+// @Failure 401 {object} ErrorResponse "Not authenticated"
+// @Failure 403 {object} ErrorResponse "Not an editor"
+// @Failure 409 {object} ErrorResponse "ai_not_configured: no AI provider key for the workspace"
+// @Failure 422 {object} ErrorResponse "Validation failed (prompt_required, prompt_too_long, invalid_source_kind) or ai_recipe_invalid"
+// @Failure 502 {object} ErrorResponse "ai_unavailable: the AI provider call failed"
+// @Router /api/v1/recipes/generate [post].
+func (s *Server) handleGenerateRecipe(c fiber.Ctx) error {
+	claims := auth.GetClaims(c)
+	body, ok := decodeAndValidate(c, &GenerateRecipeRequest{})
+	if !ok {
+		return nil
+	}
+	out, err := s.recipes.Generate(c.Context(), service.GenerateRecipeParams{
+		WorkspaceID: claims.WorkspaceID,
+		SourceKind:  body.SourceKind,
+		Prompt:      body.Prompt,
+		Current:     body.Recipe,
+	})
+	if errors.Is(err, service.ErrRecipeAIUnavailable) {
+		slog.WarnContext(c.Context(), "recipe ai: provider call failed",
+			"workspace_id", claims.WorkspaceID, "error", err)
+		return errRes(c, fiber.StatusBadGateway, service.ErrRecipeAIUnavailable.Error())
+	}
+	if err != nil {
+		return ErrorStatusResponse(c, err)
+	}
+	return c.JSON(GeneratedRecipeResponse{Recipe: out.Recipe, Notes: out.Notes})
 }

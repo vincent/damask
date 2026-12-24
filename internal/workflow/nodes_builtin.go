@@ -1118,15 +1118,6 @@ func snapshotContinuation(rc *RunContext) *NodeContinuation {
 	return &cont
 }
 
-func isCuratedVisionModel(model string) bool {
-	for _, m := range ai.CuratedVisionModels {
-		if m.ID == model {
-			return true
-		}
-	}
-	return false
-}
-
 // resolveImageVersionForDescription validates node dependencies, resolves
 // the asset (must be an image with a current version and a configured
 // description provider), and returns its current version.
@@ -1188,12 +1179,10 @@ func parseImageDescriptionConfig(cfg json.RawMessage) (model, prompt, lang strin
 		return "", "", "", fmt.Errorf("invalid node config: %w", apperr.ErrInvalidInput)
 	}
 
-	model = strings.TrimSpace(nodeCfg.Model)
-	switch {
-	case model == "":
-		model = ai.DefaultVisionModel
-	case !isCuratedVisionModel(model):
-		return "", "", "", fmt.Errorf("unsupported model %q: %w", model, apperr.ErrInvalidInput)
+	requested := strings.TrimSpace(nodeCfg.Model)
+	model, ok := ai.ResolveVisionModel(requested)
+	if !ok {
+		return "", "", "", fmt.Errorf("unsupported model %q: %w", requested, apperr.ErrInvalidInput)
 	}
 
 	prompt = nodeCfg.Prompt

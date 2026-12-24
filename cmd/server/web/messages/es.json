@@ -1360,5 +1360,21 @@
   "recipe_error_description_too_long": "La descripción debe tener 500 caracteres como máximo.",
   "recipe_error_name_taken": "Ya existe una receta con este nombre.",
   "recipe_error_builtin_readonly": "Las recetas integradas no se pueden modificar. Duplícala en su lugar.",
-  "recipe_error_no_watermark": "No hay imagen de marca de agua en este espacio de trabajo. Etiqueta primero una imagen como marca de agua."
+  "recipe_error_no_watermark": "No hay imagen de marca de agua en este espacio de trabajo. Etiqueta primero una imagen como marca de agua.",
+  "recipe_ai_toggle": "Describir con IA",
+  "recipe_ai_prompt_label": "Describe el resultado que quieres",
+  "recipe_ai_hint": "La receta se rellena abajo para que la revises. No se crea nada hasta que confirmes. Ctrl+Intro para generar.",
+  "recipe_ai_generate": "Generar receta",
+  "recipe_ai_generating": "Generando…",
+  "recipe_ai_done": "Receta actualizada a partir de tu descripción. Revísala abajo.",
+  "recipe_ai_failed": "No se pudo generar una receta.",
+  "recipe_ai_not_configured": "No hay ningún proveedor de IA configurado para este espacio de trabajo.",
+  "recipe_ai_configure_link": "Configurar un proveedor de IA",
+  "recipe_ai_unavailable": "El servicio de IA no respondió. Inténtalo de nuevo en un momento.",
+  "recipe_ai_stale": "La receta cambió mientras la IA trabajaba, así que su propuesta no se aplicó. Inténtalo de nuevo.",
+  "recipe_ai_invalid": "La IA no pudo convertirlo en una receta válida. Prueba a reformularlo.",
+  "recipe_ai_prompt_too_long": "La descripción debe tener 1000 caracteres como máximo.",
+  "recipe_ai_placeholder_image": "p. ej. Miniatura cuadrada de 1080 px en WebP con nuestra marca de agua",
+  "recipe_ai_placeholder_video": "p. ej. Clip vertical para TikTok, primeros 30 segundos, sin sonido",
+  "recipe_ai_placeholder_audio": "p. ej. MP3 mono listo para pódcast a -16 LUFS"
 }

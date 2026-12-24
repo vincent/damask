@@ -1360,5 +1360,21 @@
   "recipe_error_description_too_long": "La descripció ha de tenir 500 caràcters com a màxim.",
   "recipe_error_name_taken": "Ja existeix una recepta amb aquest nom.",
   "recipe_error_builtin_readonly": "Les receptes integrades no es poden modificar. Duplica-la.",
-  "recipe_error_no_watermark": "No hi ha cap imatge de marca d'aigua en aquest espai de treball. Etiqueta primer una imatge com a marca d'aigua."
+  "recipe_error_no_watermark": "No hi ha cap imatge de marca d'aigua en aquest espai de treball. Etiqueta primer una imatge com a marca d'aigua.",
+  "recipe_ai_toggle": "Descriu-ho amb IA",
+  "recipe_ai_prompt_label": "Descriu el resultat que vols",
+  "recipe_ai_hint": "La recepta s'omple a sota perquè la revisis. No es crea res fins que ho confirmis. Ctrl+Retorn per generar.",
+  "recipe_ai_generate": "Genera la recepta",
+  "recipe_ai_generating": "Generant…",
+  "recipe_ai_done": "Recepta actualitzada a partir de la teva descripció. Revisa-la a sota.",
+  "recipe_ai_failed": "No s'ha pogut generar una recepta.",
+  "recipe_ai_not_configured": "No hi ha cap proveïdor d'IA configurat per a aquest espai de treball.",
+  "recipe_ai_configure_link": "Configura un proveïdor d'IA",
+  "recipe_ai_unavailable": "El servei d'IA no ha respost. Torna-ho a provar d'aquí a un moment.",
+  "recipe_ai_stale": "La recepta ha canviat mentre la IA treballava, així que la seva proposta no s'ha aplicat. Torna-ho a provar.",
+  "recipe_ai_invalid": "La IA no ho ha pogut convertir en una recepta vàlida. Prova de reformular-ho.",
+  "recipe_ai_prompt_too_long": "La descripció ha de tenir 1000 caràcters com a màxim.",
+  "recipe_ai_placeholder_image": "p. ex. Miniatura quadrada de 1080 px en WebP amb la nostra marca d'aigua",
+  "recipe_ai_placeholder_video": "p. ex. Clip vertical per a TikTok, primers 30 segons, sense so",
+  "recipe_ai_placeholder_audio": "p. ex. MP3 mono a punt per a pòdcast a -16 LUFS"
 }

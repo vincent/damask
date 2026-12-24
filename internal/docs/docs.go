@@ -5197,6 +5197,75 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/recipes/generate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Uses the workspace's AI provider (OpenRouter) to turn a plain-language description into a recipe for the given asset kind. The result is validated like a saved recipe but is not stored. Pass the recipe being edited as \u003ccode\u003erecipe\u003c/code\u003e to modify it. Requires editor role or above.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Recipes"
+                ],
+                "summary": "Generate a recipe from a description",
+                "parameters": [
+                    {
+                        "description": "Description and asset kind",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/api.GenerateRecipeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.GeneratedRecipeResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not an editor",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "ai_not_configured: no AI provider key for the workspace",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed (prompt_required, prompt_too_long, invalid_source_kind) or ai_recipe_invalid",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "ai_unavailable: the AI provider call failed",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/recipes/{id}": {
             "get": {
                 "security": [
@@ -9646,6 +9715,48 @@ const docTemplate = `{
                 },
                 "workspace_id": {
                     "type": "string"
+                }
+            }
+        },
+        "api.GenerateRecipeRequest": {
+            "type": "object",
+            "required": [
+                "prompt",
+                "source_kind"
+            ],
+            "properties": {
+                "prompt": {
+                    "description": "Prompt describes the wanted output in plain language (max 1000 characters).",
+                    "type": "string"
+                },
+                "recipe": {
+                    "description": "Recipe is the recipe currently being edited, if any; the assistant\nmodifies it when the prompt describes a change.",
+                    "type": "object"
+                },
+                "source_kind": {
+                    "description": "SourceKind is the asset kind the recipe applies to: image, video or audio.",
+                    "type": "string"
+                }
+            }
+        },
+        "api.GeneratedRecipeResponse": {
+            "type": "object",
+            "required": [
+                "notes",
+                "recipe"
+            ],
+            "properties": {
+                "notes": {
+                    "description": "Notes explains assumptions or parts of the request the recipe cannot\nexpress, in the request's language. May be empty.",
+                    "type": "string"
+                },
+                "recipe": {
+                    "description": "Recipe is validated for the requested source kind but not saved.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/transform.Recipe"
+                        }
+                    ]
                 }
             }
         },

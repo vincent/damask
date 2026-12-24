@@ -11,6 +11,7 @@
   import Modal from '$lib/components/ui/Modal.svelte'
   import Button from '$lib/components/ui/Button.svelte'
   import RecipeEditor from './RecipeEditor.svelte'
+  import RecipeAssistant from './RecipeAssistant.svelte'
   import {
     defaultDraft,
     draftFromRecipe,
@@ -212,6 +213,18 @@
             </p>
           {/if}
         </div>
+
+        <RecipeAssistant
+          {source}
+          current={() => draftToRecipe(draft, formats)}
+          disabled={saving}
+          onGenerated={(recipe) => {
+            serverErrors = {}
+            attempted = false
+            draft = draftFromRecipe(recipe)
+          }}
+          idPrefix="recipe-form-ai"
+        />
       </div>
 
       <RecipeEditor

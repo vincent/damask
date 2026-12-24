@@ -368,6 +368,9 @@ type RecipeService interface {
 	Update(ctx context.Context, p UpdateRecipeParams) (*RecipeDTO, error)
 	// Delete returns a forbidden error for built-in recipes.
 	Delete(ctx context.Context, p DeleteRecipeParams) error
+	// Generate turns a text description into a validated, unsaved recipe
+	// using the workspace's AI provider.
+	Generate(ctx context.Context, p GenerateRecipeParams) (*GeneratedRecipeDTO, error)
 }
 
 // EmbedTokenService handles business logic for public asset embed tokens.

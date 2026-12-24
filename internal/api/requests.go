@@ -1000,6 +1000,31 @@ func (r *CreateRecipeRequest) Valid(_ context.Context) map[string]string {
 	return p
 }
 
+// GenerateRecipeRequest asks the AI assistant for a recipe.
+type GenerateRecipeRequest struct {
+	// Prompt describes the wanted output in plain language (max 1000 characters).
+	Prompt string `json:"prompt"`
+	// SourceKind is the asset kind the recipe applies to: image, video or audio.
+	SourceKind string `json:"source_kind"`
+	// Recipe is the recipe currently being edited, if any; the assistant
+	// modifies it when the prompt describes a change.
+	Recipe json.RawMessage `json:"recipe,omitempty" swaggertype:"object"`
+}
+
+func (r *GenerateRecipeRequest) Valid(_ context.Context) map[string]string {
+	p := map[string]string{}
+	if strings.TrimSpace(r.Prompt) == "" {
+		p["prompt"] = validationRequired
+	}
+	if r.SourceKind == "" {
+		p["source_kind"] = validationRequired
+	}
+	if len(r.Recipe) > 0 && !json.Valid(r.Recipe) {
+		p["recipe"] = msgInvalidJSON
+	}
+	return p
+}
+
 // UpdateRecipeRequest changes only the fields that are present. The source
 // kind cannot change.
 type UpdateRecipeRequest struct {

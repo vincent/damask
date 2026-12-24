@@ -30,6 +30,8 @@ const (
 
 	describeMaxTokens = 1024
 	tagTextMaxTokens  = 512
+	// generateJSONMaxTokens leaves room for reasoning tokens on thinking models.
+	generateJSONMaxTokens = 4096
 )
 
 type openRouterProvider struct {
@@ -83,7 +85,8 @@ func (p *openRouterProvider) ID() ProviderID       { return ProviderOpenRouter }
 func (p *openRouterProvider) IsConfigured() bool   { return p.apiKey != "" }
 func (p *openRouterProvider) KeySource() KeySource { return p.keySource }
 func (p *openRouterProvider) Capabilities() Capability {
-	return CapBgRemove | CapImageToImage | CapImageDescription | CapVisionTag | CapTextTag | CapAudioTranscription
+	return CapBgRemove | CapImageToImage | CapImageDescription | CapVisionTag | CapTextTag |
+		CapAudioTranscription | CapTextGeneration
 }
 
 const bgRemovePrompt = "Remove the background from this image. Return only the foreground on a transparent background."
@@ -265,6 +268,8 @@ var (
 	ErrTranscribeAudioAPIError = errors.New("openrouter: transcribe audio API returned non-2xx")
 	ErrTagTextAPIError         = errors.New("openrouter: tag text API returned non-2xx")
 	ErrTagTextNoContent        = errors.New("openrouter: tag text response has no choices")
+	ErrGenerateJSONAPIError    = errors.New("openrouter: generate JSON API returned non-2xx")
+	ErrGenerateJSONNoContent   = errors.New("openrouter: generate JSON response has no choices")
 )
 
 // TranscribeAudio sends audioData to the OpenRouter speech-to-text endpoint
@@ -343,56 +348,99 @@ func (p *openRouterProvider) TranscribeAudio(
 // TagText sends a text-only prompt to the OpenRouter chat completions API
 // using the given model. Returns the model's text response.
 func (p *openRouterProvider) TagText(ctx context.Context, model, prompt string) (string, error) {
+	return p.chatText(ctx, chatTextRequest{
+		operation: "tag-text",
+		model:     model,
+		messages:  []map[string]any{{"role": "user", "content": prompt}},
+		maxTokens: tagTextMaxTokens,
+		errAPI:    ErrTagTextAPIError,
+		errEmpty:  ErrTagTextNoContent,
+	})
+}
+
+// GenerateJSON sends system instructions and a user prompt to the OpenRouter
+// chat completions API in JSON mode and returns the raw content, which the
+// caller must still parse and validate.
+func (p *openRouterProvider) GenerateJSON(ctx context.Context, model, system, prompt string) (string, error) {
+	return p.chatText(ctx, chatTextRequest{
+		operation: "generate-json",
+		model:     model,
+		messages: []map[string]any{
+			{"role": "system", "content": system},
+			{"role": "user", "content": prompt},
+		},
+		maxTokens: generateJSONMaxTokens,
+		jsonMode:  true,
+		errAPI:    ErrGenerateJSONAPIError,
+		errEmpty:  ErrGenerateJSONNoContent,
+	})
+}
+
+// chatTextRequest is a text-only chat completion call.
+type chatTextRequest struct {
+	operation string // span name suffix
+	model     string
+	messages  []map[string]any
+	maxTokens int
+	jsonMode  bool  // ask for a single JSON object (response_format json_object)
+	errAPI    error // wrapped on non-2xx responses
+	errEmpty  error // returned when the response has no choices
+}
+
+func (p *openRouterProvider) chatText(ctx context.Context, r chatTextRequest) (string, error) {
 	if strings.TrimSpace(p.apiKey) == "" {
 		return "", errors.New("ai/openrouter: API key not configured")
 	}
 
-	ctx, span := startGenAISpan(ctx, "tag-text", model, prompt)
+	lastPrompt, _ := r.messages[len(r.messages)-1]["content"].(string)
+	ctx, span := startGenAISpan(ctx, r.operation, r.model, lastPrompt)
 
-	tagCtx, cancel := context.WithTimeout(ctx, openRouterTagTextTimeout)
+	chatCtx, cancel := context.WithTimeout(ctx, openRouterTagTextTimeout)
 	defer cancel()
 
-	payload, err := json.Marshal(map[string]any{
-		"model":      model,
-		"max_tokens": tagTextMaxTokens,
-		"messages": []map[string]any{
-			{"role": "user", "content": prompt},
-		},
-	})
+	body := map[string]any{
+		"model":      r.model,
+		"max_tokens": r.maxTokens,
+		"messages":   r.messages,
+	}
+	if r.jsonMode {
+		body["response_format"] = map[string]string{"type": "json_object"}
+	}
+	payload, err := json.Marshal(body)
 	if err != nil {
-		endGenAISpan(span, model, 0, err)
-		return "", fmt.Errorf("ai/openrouter: encode tag text request: %w", err)
+		endGenAISpan(span, r.model, 0, err)
+		return "", fmt.Errorf("ai/openrouter: encode %s request: %w", r.operation, err)
 	}
 
 	req, err := http.NewRequestWithContext(
-		tagCtx,
+		chatCtx,
 		http.MethodPost,
 		p.baseURL+"/chat/completions",
 		bytes.NewReader(payload),
 	)
 	if err != nil {
-		endGenAISpan(span, model, 0, err)
-		return "", fmt.Errorf("ai/openrouter: build tag text request: %w", err)
+		endGenAISpan(span, r.model, 0, err)
+		return "", fmt.Errorf("ai/openrouter: build %s request: %w", r.operation, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	p.setHeaders(req)
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		endGenAISpan(span, model, 0, err)
-		return "", fmt.Errorf("ai/openrouter: tag text request failed: %w", err)
+		endGenAISpan(span, r.model, 0, err)
+		return "", fmt.Errorf("ai/openrouter: %s request failed: %w", r.operation, err)
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		endGenAISpan(span, model, 0, err)
-		return "", fmt.Errorf("ai/openrouter: read tag text response: %w", err)
+		endGenAISpan(span, r.model, 0, err)
+		return "", fmt.Errorf("ai/openrouter: read %s response: %w", r.operation, err)
 	}
 
-	if resp.StatusCode >= http.StatusBadRequest {
-		apiErr := fmt.Errorf("%w: status=%d body=%s", ErrTagTextAPIError, resp.StatusCode, body)
-		endGenAISpan(span, model, 0, apiErr)
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		apiErr := fmt.Errorf("%w: status=%d body=%s", r.errAPI, resp.StatusCode, respBody)
+		endGenAISpan(span, r.model, 0, apiErr)
 		return "", apiErr
 	}
 
@@ -403,15 +451,15 @@ func (p *openRouterProvider) TagText(ctx context.Context, model, prompt string) 
 			} `json:"message"`
 		} `json:"choices"`
 	}
-	if err = json.Unmarshal(body, &chatResp); err != nil {
-		endGenAISpan(span, model, 0, err)
-		return "", fmt.Errorf("ai/openrouter: decode tag text response: %w", err)
+	if err = json.Unmarshal(respBody, &chatResp); err != nil {
+		endGenAISpan(span, r.model, 0, err)
+		return "", fmt.Errorf("ai/openrouter: decode %s response: %w", r.operation, err)
 	}
 	if len(chatResp.Choices) == 0 {
-		endGenAISpan(span, model, 0, ErrTagTextNoContent)
-		return "", ErrTagTextNoContent
+		endGenAISpan(span, r.model, 0, r.errEmpty)
+		return "", r.errEmpty
 	}
-	endGenAISpan(span, model, 0, nil)
+	endGenAISpan(span, r.model, 0, nil)
 	return chatResp.Choices[0].Message.Content, nil
 }
 

@@ -20,7 +20,7 @@ const (
 
 func newRecipeSvc(t *testing.T) service.RecipeService {
 	t.Helper()
-	return service.NewRecipeService(memory.NewRecipeRepo(), nil)
+	return service.NewRecipeService(memory.NewRecipeRepo(), nil, nil)
 }
 
 func mustCreateRecipe(t *testing.T, svc service.RecipeService, ws, name, kind, recipe string) *service.RecipeDTO {

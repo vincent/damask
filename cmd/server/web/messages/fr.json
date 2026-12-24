@@ -1360,5 +1360,21 @@
   "recipe_error_description_too_long": "La description doit comporter 500 caractères au maximum.",
   "recipe_error_name_taken": "Une recette porte déjà ce nom.",
   "recipe_error_builtin_readonly": "Les recettes intégrées ne peuvent pas être modifiées. Dupliquez-la plutôt.",
-  "recipe_error_no_watermark": "Aucune image de filigrane n'est définie pour cet espace de travail. Taguez d'abord une image comme filigrane."
+  "recipe_error_no_watermark": "Aucune image de filigrane n'est définie pour cet espace de travail. Taguez d'abord une image comme filigrane.",
+  "recipe_ai_toggle": "Décrire avec l'IA",
+  "recipe_ai_prompt_label": "Décrivez le résultat souhaité",
+  "recipe_ai_hint": "La recette est remplie ci-dessous pour relecture. Rien n'est créé avant votre confirmation. Ctrl+Entrée pour générer.",
+  "recipe_ai_generate": "Générer la recette",
+  "recipe_ai_generating": "Génération…",
+  "recipe_ai_done": "Recette mise à jour d'après votre description. Vérifiez-la ci-dessous.",
+  "recipe_ai_failed": "Impossible de générer une recette.",
+  "recipe_ai_not_configured": "Aucun fournisseur d'IA n'est configuré pour cet espace de travail.",
+  "recipe_ai_configure_link": "Configurer un fournisseur d'IA",
+  "recipe_ai_unavailable": "Le service d'IA n'a pas répondu. Réessayez dans un instant.",
+  "recipe_ai_stale": "La recette a changé pendant que l'IA travaillait : sa proposition n'a pas été appliquée. Réessayez.",
+  "recipe_ai_invalid": "L'IA n'a pas pu en faire une recette valide. Essayez de reformuler.",
+  "recipe_ai_prompt_too_long": "La description doit comporter 1000 caractères au maximum.",
+  "recipe_ai_placeholder_image": "ex. Miniature carrée 1080 px en WebP avec notre filigrane",
+  "recipe_ai_placeholder_video": "ex. Clip vertical pour TikTok, 30 premières secondes, sans son",
+  "recipe_ai_placeholder_audio": "ex. MP3 mono prêt pour podcast à -16 LUFS"
 }

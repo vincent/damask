@@ -465,7 +465,7 @@ func TestActionAIImageDescription_Execute_OK(t *testing.T) {
 	if updates["track_id"] != "trk_1" {
 		t.Errorf("expected track_id=trk_1 in updates, got %v", updates)
 	}
-	if tracks.lastCall.Model != "google/gemini-2.5-flash" {
+	if tracks.lastCall.Model != "google/gemini-2.5-flash-lite" {
 		t.Errorf("expected default model, got %q", tracks.lastCall.Model)
 	}
 }

@@ -22,8 +22,13 @@
     english: string
     native: string
   }
+  interface AiModel {
+    id: string
+    name: string
+  }
   interface VisionModelsResponse {
     languages: SupportedLang[]
+    models: AiModel[]
   }
 
   let langs = $state<SupportedLang[]>([
@@ -34,6 +39,9 @@
     const res = await apiFetch<VisionModelsResponse>('/api/v1/ai/vision-models')
     if (res.languages?.length) {
       langs = res.languages
+    }
+    if (!model && res.models?.length) {
+      model = res.models[0].id
     }
   })
 

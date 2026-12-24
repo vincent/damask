@@ -76,6 +76,24 @@ describe('draft ↔ recipe', () => {
     expect(draftToRecipe(draftFromRecipe(r), formats)).toEqual(r)
   })
 
+  it('keeps the step order of a loaded recipe', () => {
+    const r: Recipe = {
+      version: 1,
+      steps: [
+        { op: 'watermark', opacity: 0.5 },
+        { op: 'fit', mode: 'contain', width: 800, height: 600 },
+        { op: 'encode', format: 'png' },
+      ],
+    }
+    const d = draftFromRecipe(r)
+    expect(draftToRecipe(d, formats)).toEqual(r)
+    // Enabling another op later appends it after the recipe's own ops.
+    d.trim = { enabled: true, start: 1, duration: 2 }
+    expect(
+      draftToRecipe({ ...d, format: 'mp4' }, formats).steps.map((s) => s.op)
+    ).toEqual(['watermark', 'fit', 'trim', 'encode'])
+  })
+
   it('sets image quality only for formats that support it', () => {
     const d = emptyDraft('jpeg')
     d.quality = 70

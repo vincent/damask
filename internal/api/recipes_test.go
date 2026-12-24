@@ -214,3 +214,19 @@ func TestRecipes_ChangesAppearInActivityFeed(t *testing.T) {
 		t.Errorf("export is missing the recipe events:\n%s", body)
 	}
 }
+
+func TestRecipes_GenerateWithoutAIKey(t *testing.T) {
+	env := th.SetupTestApp(t)
+	res := th.Register(t, env, "Recipe AI", "recipe-ai@test.com", "password123")
+
+	resp, err := env.App.Test(th.AuthRequest(http.MethodPost, "/api/v1/recipes/generate",
+		th.JSONBody(map[string]any{"prompt": "vertical video for tiktok", "source_kind": "video"}), res.Cookie))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), `"ai_not_configured"`) {
+		t.Fatalf("got %d %s, want 409 ai_not_configured", resp.StatusCode, body)
+	}
+}
