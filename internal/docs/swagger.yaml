@@ -577,6 +577,25 @@ definitions:
     - email
     - role
     type: object
+  api.CreatePersonalTokenRequest:
+    properties:
+      expires_at:
+        description: ExpiresAt is an optional RFC3339 timestamp; omit for a non-expiring
+          token.
+        type: string
+      name:
+        type: string
+      role:
+        description: Role caps what the token can do; it may not exceed your own role.
+        enum:
+        - viewer
+        - editor
+        - owner
+        type: string
+    required:
+    - name
+    - role
+    type: object
   api.CreateProjectRequest:
     properties:
       color:
@@ -665,6 +684,35 @@ definitions:
         type: string
     required:
     - name
+    type: object
+  api.CreatedPersonalTokenResponse:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      last_used_at:
+        type: string
+      name:
+        type: string
+      revoked_at:
+        type: string
+      role:
+        type: string
+      token:
+        description: Token is the plaintext secret. It is never retrievable again.
+        type: string
+      token_prefix:
+        type: string
+    required:
+    - created_at
+    - id
+    - name
+    - role
+    - token
+    - token_prefix
     type: object
   api.DraftGenerateResponse:
     properties:
@@ -1227,6 +1275,31 @@ definitions:
         type: array
     required:
     - values
+    type: object
+  api.PersonalTokenResponse:
+    properties:
+      created_at:
+        type: string
+      expires_at:
+        type: string
+      id:
+        type: string
+      last_used_at:
+        type: string
+      name:
+        type: string
+      revoked_at:
+        type: string
+      role:
+        type: string
+      token_prefix:
+        type: string
+    required:
+    - created_at
+    - id
+    - name
+    - role
+    - token_prefix
     type: object
   api.ProjectResponse:
     properties:
@@ -2646,6 +2719,100 @@ paths:
       summary: List AI providers
       tags:
       - AIProviders
+  /api/v1/api-tokens:
+    get:
+      description: Returns the caller's tokens (including revoked ones) for the current
+        workspace, newest first. Secrets are never returned. Not callable with an
+        API token.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/api.PersonalTokenResponse'
+            type: array
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Called with an API token
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List my API tokens
+      tags:
+      - API Tokens
+    post:
+      consumes:
+      - application/json
+      description: 'Issues a long-lived bearer token (prefixed "dmk_") for integrations
+        such as CMS plugins and scripts. Send it as "Authorization: Bearer <token>".
+        The token''s role caps your workspace role. The plaintext token is only returned
+        in this response. Not callable with an API token.'
+      parameters:
+      - description: Token settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/api.CreatePersonalTokenRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/api.CreatedPersonalTokenResponse'
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Role exceeds yours, or called with an API token
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/api.ValidationErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create an API token
+      tags:
+      - API Tokens
+  /api/v1/api-tokens/{id}:
+    delete:
+      description: Immediately invalidates the token. Not callable with an API token.
+      parameters:
+      - description: Token ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Not authenticated
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "403":
+          description: Called with an API token
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "404":
+          description: Token not found or already revoked
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Revoke an API token
+      tags:
+      - API Tokens
   /api/v1/assets:
     get:
       description: 'Returns a paginated list of assets. The behaviour is controlled

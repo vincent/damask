@@ -68,6 +68,7 @@ type Server struct {
 	storageSvc          service.StorageService
 	visualSimilaritySvc *visualsimilarity.Service
 	embedTokens         service.EmbedTokenService
+	apiTokens           service.APITokenService
 	recipes             service.RecipeService
 	autoTag             service.AutoTagService
 	bcryptCost          int
@@ -121,6 +122,7 @@ func NewHTTPServer(
 		storageSvc:          deps.StorageSvc,
 		visualSimilaritySvc: deps.VisualSimilarity,
 		embedTokens:         deps.EmbedTokens,
+		apiTokens:           deps.APITokens,
 		recipes:             deps.Recipes,
 		autoTag:             deps.AutoTag,
 		bcryptCost:          bcryptCost,
@@ -153,6 +155,9 @@ func NewRouter(
 	uiFS fs.FS,
 ) *fiber.App {
 	s := NewHTTPServer(deps, tokenMaker, demoSeeder, bcrypt.DefaultCost)
+	if deps.APITokens != nil {
+		tokenMaker.SetAPITokenVerifier(deps.APITokens)
+	}
 
 	cfg := deps.Config
 	bodyLimit := defaultBodyLimitBytes
@@ -193,10 +198,16 @@ func NewRouter(
 	authGroup.Post("/register", s.handleRegister)
 	authGroup.Post("/login", s.handleLogin)
 	authGroup.Post("/logout", s.handleLogout)
-	authGroup.Post("/refresh", auth.RequireAuth(tokenMaker), s.handleRefresh)
+	authGroup.Post("/refresh", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleRefresh)
 	authGroup.Post("/forgot-password", s.handleForgotPassword)
 	authGroup.Post("/reset-password", s.handleResetPassword)
-	authGroup.Patch("/password", auth.RequireAuth(tokenMaker), demoBlockMiddleware(), s.handleChangePassword)
+	authGroup.Patch(
+		"/password",
+		auth.RequireAuth(tokenMaker),
+		auth.RequireSession(),
+		demoBlockMiddleware(),
+		s.handleChangePassword,
+	)
 	authGroup.Get("/confirm-email-change", s.handleConfirmEmailChange)
 	app.Get("/api/v1/users/:id/avatar", s.handleGetAvatar)
 	app.Post("/api/v1/workflows/:id/webhook", s.handleInboundWorkflowWebhook)
@@ -206,9 +217,9 @@ func NewRouter(
 
 	// Workspace
 	api.Get("/workspace/me", s.handleWorkspaceMe)
-	api.Post("/workspace", s.handleCreateWorkspace)
+	api.Post("/workspace", auth.RequireSession(), s.handleCreateWorkspace)
 	api.Get("/workspaces", s.handleListWorkspaces)
-	api.Post("/workspace/switch", s.handleSwitchWorkspace)
+	api.Post("/workspace/switch", auth.RequireSession(), s.handleSwitchWorkspace)
 
 	getRoleFn := s.getRole
 
@@ -291,9 +302,14 @@ func NewRouter(
 	api.Patch("/users/me", s.handleUpdateMe)
 	api.Post("/users/me/avatar", s.handleUploadAvatar)
 	api.Delete("/users/me/avatar", s.handleDeleteAvatar)
-	api.Post("/users/me/email", s.handleRequestEmailChange)
+	api.Post("/users/me/email", auth.RequireSession(), s.handleRequestEmailChange)
 	api.Delete("/users/me/email/pending", s.handleCancelEmailChange)
-	api.Delete("/users/me", s.handleDeleteMe)
+	api.Delete("/users/me", auth.RequireSession(), s.handleDeleteMe)
+
+	// Personal API tokens — session-only so a token cannot mint or list tokens.
+	api.Get("/api-tokens", auth.RequireSession(), s.handleListAPITokens)
+	api.Post("/api-tokens", auth.RequireSession(), demoBlockMiddleware(), s.handleCreateAPIToken)
+	api.Delete("/api-tokens/:id", auth.RequireSession(), s.handleRevokeAPIToken)
 
 	// Unlink identity providers (authenticated)
 	authGroup.Delete("/oidc/link", auth.RequireAuth(tokenMaker), s.handleUnlinkOIDC)
@@ -307,7 +323,7 @@ func NewRouter(
 		auth.RequireRole(getRoleFn, auth.Editor),
 		s.handleDeleteConnection,
 	)
-	intGroup := app.Group("/integrations", auth.RequireAuth(tokenMaker))
+	intGroup := app.Group("/integrations", auth.RequireAuth(tokenMaker), auth.RequireSession())
 	intGroup.Get("/connect/google", s.handleConnectGoogle)
 	intGroup.Get("/callback/google", s.handleCallbackGoogle)
 	intGroup.Get("/connect/canva", s.handleConnectCanva)

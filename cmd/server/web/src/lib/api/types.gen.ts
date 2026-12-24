@@ -85,6 +85,79 @@ export interface paths {
       };
     };
   };
+  readonly "/api/v1/api-tokens": {
+    /** Returns the caller's tokens (including revoked ones) for the current workspace, newest first. Secrets are never returned. Not callable with an API token. */
+    readonly get: {
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: readonly definitions["api.PersonalTokenResponse"][];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Called with an API token */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+    /** Issues a long-lived bearer token (prefixed "dmk_") for integrations such as CMS plugins and scripts. Send it as "Authorization: Bearer <token>". The token's role caps your workspace role. The plaintext token is only returned in this response. Not callable with an API token. */
+    readonly post: {
+      readonly parameters: {
+        readonly body: {
+          /** Token settings */
+          readonly body: definitions["api.CreatePersonalTokenRequest"];
+        };
+      };
+      readonly responses: {
+        /** Created */
+        readonly 201: {
+          readonly schema: definitions["api.CreatedPersonalTokenResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Role exceeds yours, or called with an API token */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Validation failed */
+        readonly 422: {
+          readonly schema: definitions["api.ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/api-tokens/{id}": {
+    /** Immediately invalidates the token. Not callable with an API token. */
+    readonly delete: {
+      readonly parameters: {
+        readonly path: {
+          /** Token ID */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** No Content */
+        readonly 204: never;
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Called with an API token */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Token not found or already revoked */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
   readonly "/api/v1/assets": {
     /** Returns a paginated list of assets. The behaviour is controlled by query parameters: <ul> <li><strong>q</strong> — Full-text search across filenames and custom field text values.</li> <li><strong>tags</strong> — Comma-separated tag names. Returns only assets that have ALL listed tags (AND logic).</li> <li><strong>folder_id</strong> — Filter by folder. Use <code>root</code> to list assets with no folder in a project.</li> <li><strong>project_id</strong> — Filter by project (required when folder_id=root).</li> <li><strong>mime</strong> — Filter by MIME type prefix (e.g. <code>image/</code> or <code>video/mp4</code>).</li> <li><strong>sort</strong> — Sort order: <code>created_at_desc</code> (default), <code>created_at_asc</code>, <code>size_asc</code>, <code>size_desc</code>, <code>id_asc</code>, <code>id_desc</code>, <code>taken_at</code>, <code>taken_at_desc</code>.</li> <li><strong>limit</strong> — Page size, 1–100 (default 50).</li> <li><strong>cursor</strong> — Opaque cursor from the previous page's <code>next_cursor</code> field.</li> <li><strong>field[key]</strong> — Filter by custom field value, e.g. <code>field[status]=published</code>.</li> </ul> */
     readonly get: {
@@ -4553,6 +4626,16 @@ export interface definitions {
     /** @description "editor" or "viewer" */
     readonly role: string;
   };
+  readonly "api.CreatePersonalTokenRequest": {
+    /** @description ExpiresAt is an optional RFC3339 timestamp; omit for a non-expiring token. */
+    readonly expires_at?: string;
+    readonly name: string;
+    /**
+     * @description Role caps what the token can do; it may not exceed your own role.
+     * @enum {string}
+     */
+    readonly role: "viewer" | "editor" | "owner";
+  };
   readonly "api.CreateProjectRequest": {
     readonly color: string;
     readonly description: string;
@@ -4589,6 +4672,18 @@ export interface definitions {
   };
   readonly "api.CreateWorkspaceRequest": {
     readonly name: string;
+  };
+  readonly "api.CreatedPersonalTokenResponse": {
+    readonly created_at: string;
+    readonly expires_at?: string;
+    readonly id: string;
+    readonly last_used_at?: string;
+    readonly name: string;
+    readonly revoked_at?: string;
+    readonly role: string;
+    /** @description Token is the plaintext secret. It is never retrievable again. */
+    readonly token: string;
+    readonly token_prefix: string;
   };
   readonly "api.DraftGenerateResponse": {
     readonly draft_key: string;
@@ -4805,6 +4900,16 @@ export interface definitions {
   };
   readonly "api.PatchProjectFieldsRequest": {
     readonly values: readonly definitions["api.FieldValueInput"][];
+  };
+  readonly "api.PersonalTokenResponse": {
+    readonly created_at: string;
+    readonly expires_at?: string;
+    readonly id: string;
+    readonly last_used_at?: string;
+    readonly name: string;
+    readonly revoked_at?: string;
+    readonly role: string;
+    readonly token_prefix: string;
   };
   readonly "api.ProjectResponse": {
     readonly asset_count: number;

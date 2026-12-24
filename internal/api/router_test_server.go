@@ -65,6 +65,7 @@ type TestServerConfig struct {
 	Workflows        service.WorkflowService
 	VisualSimilarity *visualsimilarity.Service
 	EmbedTokens      service.EmbedTokenService
+	APITokens        service.APITokenService
 	Recipes          service.RecipeService
 	AutoTag          service.AutoTagService
 }
@@ -152,6 +153,7 @@ func NewTestServer(cfg *TestServerConfig) (*Server, *fiber.App) {
 		workflows:           cfg.Workflows,
 		visualSimilaritySvc: cfg.VisualSimilarity,
 		embedTokens:         cfg.EmbedTokens,
+		apiTokens:           cfg.APITokens,
 		recipes:             cfg.Recipes,
 		autoTag:             cfg.AutoTag,
 		roleCache:           newRoleCache(),
@@ -215,10 +217,16 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	authGroup.Post("/register", s.handleRegister)
 	authGroup.Post("/login", s.handleLogin)
 	authGroup.Post("/logout", s.handleLogout)
-	authGroup.Post("/refresh", auth.RequireAuth(tokenMaker), s.handleRefresh)
+	authGroup.Post("/refresh", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleRefresh)
 	authGroup.Post("/forgot-password", s.handleForgotPassword)
 	authGroup.Post("/reset-password", s.handleResetPassword)
-	authGroup.Patch("/password", auth.RequireAuth(tokenMaker), demoBlockMiddleware(), s.handleChangePassword)
+	authGroup.Patch(
+		"/password",
+		auth.RequireAuth(tokenMaker),
+		auth.RequireSession(),
+		demoBlockMiddleware(),
+		s.handleChangePassword,
+	)
 	authGroup.Get("/confirm-email-change", s.handleConfirmEmailChange)
 	app.Post("/api/v1/workflows/:id/webhook", s.handleInboundWorkflowWebhook)
 
@@ -227,9 +235,9 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 
 	// Workspace
 	api.Get("/workspace/me", s.handleWorkspaceMe)
-	api.Post("/workspace", s.handleCreateWorkspace)
+	api.Post("/workspace", auth.RequireSession(), s.handleCreateWorkspace)
 	api.Get("/workspaces", s.handleListWorkspaces)
-	api.Post("/workspace/switch", s.handleSwitchWorkspace)
+	api.Post("/workspace/switch", auth.RequireSession(), s.handleSwitchWorkspace)
 
 	getRoleFn := func(ctx context.Context, workspaceID, userID string) (auth.Role, error) {
 		if s.workspace == nil {
@@ -296,9 +304,13 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	api.Patch("/users/me", s.handleUpdateMe)
 	api.Post("/users/me/avatar", s.handleUploadAvatar)
 	api.Delete("/users/me/avatar", s.handleDeleteAvatar)
-	api.Post("/users/me/email", s.handleRequestEmailChange)
+	api.Post("/users/me/email", auth.RequireSession(), s.handleRequestEmailChange)
 	api.Delete("/users/me/email/pending", s.handleCancelEmailChange)
-	api.Delete("/users/me", s.handleDeleteMe)
+	api.Delete("/users/me", auth.RequireSession(), s.handleDeleteMe)
+
+	api.Get("/api-tokens", auth.RequireSession(), s.handleListAPITokens)
+	api.Post("/api-tokens", auth.RequireSession(), demoBlockMiddleware(), s.handleCreateAPIToken)
+	api.Delete("/api-tokens/:id", auth.RequireSession(), s.handleRevokeAPIToken)
 	app.Get("/api/v1/users/:id/avatar", s.handleGetAvatar)
 
 	// Unlink providers
@@ -309,7 +321,7 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	// OAuth workspace connections
 	api.Get("/integrations/connections", s.handleListConnections)
 	api.Delete("/integrations/connections/:id", auth.RequireRole(getRoleFn, auth.Editor), s.handleDeleteConnection)
-	intGroup := app.Group("/integrations", auth.RequireAuth(tokenMaker))
+	intGroup := app.Group("/integrations", auth.RequireAuth(tokenMaker), auth.RequireSession())
 	intGroup.Get("/connect/google", s.handleConnectGoogle)
 	intGroup.Get("/callback/google", s.handleCallbackGoogle)
 	intGroup.Get("/connect/canva", s.handleConnectCanva)

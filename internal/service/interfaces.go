@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"damask/server/internal/ai"
+	"damask/server/internal/auth"
 	"damask/server/internal/repository"
 	"damask/server/internal/workflow"
 )
@@ -385,6 +386,20 @@ type EmbedTokenService interface {
 	// ResolveCurrentFile is called by the public /e/:token endpoints. No workspace
 	// auth — the token id is the only key. Returns apperr.ErrNotFound or ErrGone.
 	ResolveCurrentFile(ctx context.Context, tokenID string) (*ResolvedEmbed, error)
+}
+
+// APITokenService manages personal API tokens and verifies them for the auth
+// middleware (it satisfies auth.APITokenVerifier).
+type APITokenService interface {
+	// Create issues a token for userID. The token role may not exceed the
+	// user's membership role. The plaintext secret is only ever returned here.
+	Create(ctx context.Context, workspaceID, userID string, p CreateAPITokenParams) (*CreatedAPITokenDTO, error)
+	// List returns the user's tokens in the workspace, newest first, without secrets.
+	List(ctx context.Context, workspaceID, userID string) ([]*APITokenDTO, error)
+	// Revoke revokes one of the user's tokens. Returns apperr.ErrNotFound if
+	// the token does not exist, belongs to someone else, or is already revoked.
+	Revoke(ctx context.Context, workspaceID, userID, id string) error
+	auth.APITokenVerifier
 }
 
 // WorkflowTriggerPublisher publishes workflow trigger events.

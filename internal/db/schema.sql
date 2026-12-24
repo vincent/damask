@@ -656,3 +656,20 @@ CREATE TABLE recipes (
 );
 
 CREATE UNIQUE INDEX idx_recipes_workspace_name ON recipes(workspace_id, name COLLATE NOCASE);
+
+-- Personal API tokens (migration 000057). Only sha256(secret) is stored.
+CREATE TABLE api_tokens (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    token_prefix TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    role         TEXT NOT NULL CHECK(role IN ('viewer', 'editor', 'owner')),
+    expires_at   DATETIME,
+    last_used_at DATETIME,
+    revoked_at   DATETIME,
+    created_at   DATETIME NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX idx_api_tokens_user ON api_tokens(workspace_id, user_id, created_at DESC);

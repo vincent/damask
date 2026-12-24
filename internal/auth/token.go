@@ -18,6 +18,12 @@ type Claims struct {
 	UserID      string `json:"user_id"`
 	WorkspaceID string `json:"workspace_id"`
 	IsDemo      bool   `json:"is_demo,omitempty"`
+
+	// APITokenID and TokenRole are set only when the request authenticated
+	// with a personal API token (never serialised into a JWT). TokenRole caps
+	// the user's workspace role — see CapRole.
+	APITokenID string `json:"-"`
+	TokenRole  Role   `json:"-"`
 }
 
 // ShareClaims is the payload stored in a short-lived share session token.
@@ -36,7 +42,8 @@ type ShareClaims struct {
 
 // Maker creates and verifies tokens.
 type Maker struct {
-	secret []byte
+	secret      []byte
+	apiVerifier APITokenVerifier
 }
 
 // NewMaker returns a Maker using the provided secret key.
