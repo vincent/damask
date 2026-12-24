@@ -122,6 +122,33 @@
       {/if}
     </div>
 
+    {#if token && token.variants.length > 0}
+      <div
+        class="space-y-1"
+        role="group"
+        aria-labelledby="embed-variants-heading"
+      >
+        <p
+          id="embed-variants-heading"
+          class="px-1 text-xs font-medium text-[var(--text-muted)]"
+        >
+          {m.embed_variants_heading()}
+        </p>
+        {#each token.variants as variant (variant.key)}
+          {@const name = variant.title || variant.type}
+          <button
+            class="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+            onclick={() => copyToClipboard(variant.url)}
+            aria-label={m.embed_variant_copy_label({ name })}
+            title={variant.url}
+          >
+            <Link class="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <span class="truncate">{name}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
     {#if confirmingRevoke}
       <div
         class="rounded-lg border border-[var(--border)] bg-[var(--bg-hover)] p-3 text-sm"

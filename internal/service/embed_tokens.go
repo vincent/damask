@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"damask/server/internal/repository"
 	"damask/server/internal/slug"
 	"damask/server/internal/token"
+	"damask/server/internal/variantkey"
 )
 
 const (
@@ -49,6 +53,18 @@ type EmbedTokenDTO struct {
 	ThumbURL  string
 	CreatedAt time.Time
 	Revoked   bool
+	// Variants lists public URLs for the current version's ready variants.
+	Variants []EmbedVariantDTO
+}
+
+// EmbedVariantDTO is a public URL for one variant rendition of an embedded asset.
+// Key is version-independent (see variantkey.Key) so URL keeps working —
+// and serves the rebuilt rendition — after a new version is uploaded.
+type EmbedVariantDTO struct {
+	Key   string
+	Type  string
+	Title *string
+	URL   string
 }
 
 // ResolvedEmbed carries the file-serving data needed by the public /e/:token endpoints.
@@ -65,6 +81,7 @@ type embedTokenService struct {
 	tokens   repository.EmbedTokenRepository
 	assets   repository.AssetRepository
 	versions repository.VersionRepository
+	variants repository.VariantRepository
 	baseURL  string
 }
 
@@ -73,9 +90,16 @@ func NewEmbedTokenService(
 	tokens repository.EmbedTokenRepository,
 	assets repository.AssetRepository,
 	versions repository.VersionRepository,
+	variants repository.VariantRepository,
 	baseURL string,
 ) EmbedTokenService {
-	return &embedTokenService{tokens: tokens, assets: assets, versions: versions, baseURL: baseURL}
+	return &embedTokenService{
+		tokens:   tokens,
+		assets:   assets,
+		versions: versions,
+		variants: variants,
+		baseURL:  baseURL,
+	}
 }
 
 // GetOrCreate tries GetActiveByAssetID first. On ErrNotFound, generates a new
@@ -175,19 +199,136 @@ func (s *embedTokenService) ResolveCurrentFile(ctx context.Context, tokenID stri
 	}, nil
 }
 
+// ResolveVariantFile resolves a variant of the token's asset by its
+// version-independent key (or, as a fallback, by variant id), always against
+// the asset's current version. Only ready variants are served.
+func (s *embedTokenService) ResolveVariantFile(
+	ctx context.Context,
+	tokenID, key string,
+) (*ResolvedEmbed, error) {
+	t, err := s.tokens.GetByID(ctx, tokenID)
+	if err != nil {
+		return nil, err
+	}
+	if t.RevokedAt != nil {
+		return nil, ErrGone
+	}
+	asset, err := s.assets.GetByID(ctx, t.WorkspaceID, t.AssetID)
+	if err != nil {
+		return nil, err
+	}
+	keyed, err := s.currentVariants(ctx, asset)
+	if err != nil {
+		return nil, err
+	}
+	for _, kv := range keyed {
+		if kv.key != key && kv.variant.ID != key {
+			continue
+		}
+		v := kv.variant
+		return &ResolvedEmbed{
+			StorageKey:           v.StorageKey,
+			ThumbnailKey:         v.ThumbnailKey,
+			MimeType:             inferMimeTypeFromKey(v.StorageKey),
+			ThumbnailContentType: v.ThumbnailContentType,
+			Filename:             embedVariantFilename(asset.OriginalFilename, v.Type, v.StorageKey),
+			ContentHash:          variantETag(v),
+		}, nil
+	}
+	return nil, apperr.ErrNotFound
+}
+
+// variantETag prefers the stored content hash. Legacy rows predate content
+// hashing; for those, id + storage key + size still changes whenever the
+// file is regenerated.
+func variantETag(v repository.Variant) string {
+	if v.ContentHash != "" {
+		return v.ContentHash
+	}
+	var size int64
+	if v.Size != nil {
+		size = *v.Size
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%s\x00%d", v.ID, v.StorageKey, size))
+	return hex.EncodeToString(sum[:16])
+}
+
+// embedVariantFilename builds "{original base}-{variant type}{variant ext}".
+func embedVariantFilename(original, variantType, storageKey string) string {
+	base := strings.TrimSuffix(original, filepath.Ext(original))
+	if base == "" {
+		base = "file"
+	}
+	return base + "-" + variantType + strings.ToLower(filepath.Ext(storageKey))
+}
+
+type keyedVariant struct {
+	key     string
+	variant repository.Variant
+}
+
+// currentVariants returns the ready variants of the asset's current version,
+// each with its public key. When two variants share a definition key (e.g.
+// several manual uploads), the oldest keeps it and the others are addressed
+// by their variant id, so every key is unambiguous.
+func (s *embedTokenService) currentVariants(ctx context.Context, asset repository.Asset) ([]keyedVariant, error) {
+	if asset.CurrentVersionID == nil {
+		return nil, nil
+	}
+	all, err := s.variants.ListByAsset(ctx, asset.WorkspaceID, asset.ID)
+	if err != nil {
+		return nil, fmt.Errorf("embed token: list variants: %w", err)
+	}
+	seen := map[string]bool{}
+	out := make([]keyedVariant, 0, len(all))
+	for _, v := range all {
+		if v.AssetVersionID != *asset.CurrentVersionID || v.Status != variantStatusReady {
+			continue
+		}
+		k := variantkey.Key(v.Type, v.TransformParams)
+		if seen[k] {
+			k = v.ID
+		}
+		seen[k] = true
+		out = append(out, keyedVariant{key: k, variant: v})
+	}
+	return out, nil
+}
+
 func (s *embedTokenService) toDTO(ctx context.Context, t repository.EmbedToken) *EmbedTokenDTO {
 	path := t.ID
-	if asset, err := s.assets.GetByID(ctx, t.WorkspaceID, t.AssetID); err == nil {
+	asset, assetErr := s.assets.GetByID(ctx, t.WorkspaceID, t.AssetID)
+	if assetErr == nil {
 		if slugPart := embedSlugFor(asset.OriginalFilename); slugPart != "" {
 			path = slugPart + "-" + t.ID
 		}
 	}
-	return &EmbedTokenDTO{
+	base := s.baseURL + "/e/" + path
+	dto := &EmbedTokenDTO{
 		ID:        t.ID,
 		AssetID:   t.AssetID,
-		PublicURL: s.baseURL + "/e/" + path,
-		ThumbURL:  s.baseURL + "/e/" + path + "/thumb",
+		PublicURL: base,
+		ThumbURL:  base + "/thumb",
 		CreatedAt: t.CreatedAt,
 		Revoked:   t.RevokedAt != nil,
+		Variants:  []EmbedVariantDTO{},
 	}
+	if assetErr != nil || t.RevokedAt != nil {
+		return dto
+	}
+	keyed, err := s.currentVariants(ctx, asset)
+	if err != nil {
+		// The token itself is still valid; variant URLs are an enhancement.
+		slog.WarnContext(ctx, "embed token: list variant urls", "asset_id", asset.ID, "error", err)
+		return dto
+	}
+	for _, kv := range keyed {
+		dto.Variants = append(dto.Variants, EmbedVariantDTO{
+			Key:   kv.key,
+			Type:  kv.variant.Type,
+			Title: kv.variant.Title,
+			URL:   base + "/variants/" + kv.key,
+		})
+	}
+	return dto
 }

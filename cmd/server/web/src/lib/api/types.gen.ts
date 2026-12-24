@@ -4105,6 +4105,35 @@ export interface paths {
       };
     };
   };
+  readonly "/e/{token}/variants/{key}": {
+    /** Unauthenticated. key is the version-independent variant key from EmbedTokenResponse.variants (e.g. "image_resize-1a2b3c4d"): after a new version is uploaded and its variants rebuilt, the same URL serves the new rendition. Same cache semantics as GET /e/:token. */
+    readonly get: {
+      readonly parameters: {
+        readonly path: {
+          /** 16-char base62 embed token (optionally slug-prefixed) */
+          readonly token: string;
+          /** Variant key */
+          readonly key: string;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: unknown;
+        };
+        /** Not Modified (ETag matched) */
+        readonly 304: never;
+        /** Token or variant not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Token revoked */
+        readonly 410: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
   readonly "/healthz": {
     /** get the status of server. */
     readonly get: {
@@ -4710,6 +4739,14 @@ export interface definitions {
     readonly public_url: string;
     readonly revoked: boolean;
     readonly thumb_url: string;
+    /** @description Variants are public URLs for the current version's ready variants. */
+    readonly variants: readonly definitions["api.EmbedVariantResponse"][];
+  };
+  readonly "api.EmbedVariantResponse": {
+    readonly key: string;
+    readonly title?: string;
+    readonly type: string;
+    readonly url: string;
   };
   readonly "api.ErrorResponse": {
     readonly error: string;

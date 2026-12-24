@@ -774,6 +774,11 @@ definitions:
         type: boolean
       thumb_url:
         type: string
+      variants:
+        description: Variants are public URLs for the current version's ready variants.
+        items:
+          $ref: '#/definitions/api.EmbedVariantResponse'
+        type: array
     required:
     - asset_id
     - created_at
@@ -781,6 +786,22 @@ definitions:
     - public_url
     - revoked
     - thumb_url
+    - variants
+    type: object
+  api.EmbedVariantResponse:
+    properties:
+      key:
+        type: string
+      title:
+        type: string
+      type:
+        type: string
+      url:
+        type: string
+    required:
+    - key
+    - type
+    - url
     type: object
   api.ErrorResponse:
     properties:
@@ -7983,6 +8004,41 @@ paths:
           schema:
             $ref: '#/definitions/api.ErrorResponse'
       summary: Stream the current-version thumbnail for a public embed token
+      tags:
+      - Public Embed
+  /e/{token}/variants/{key}:
+    get:
+      description: 'Unauthenticated. key is the version-independent variant key from
+        EmbedTokenResponse.variants (e.g. "image_resize-1a2b3c4d"): after a new version
+        is uploaded and its variants rebuilt, the same URL serves the new rendition.
+        Same cache semantics as GET /e/:token.'
+      parameters:
+      - description: 16-char base62 embed token (optionally slug-prefixed)
+        in: path
+        name: token
+        required: true
+        type: string
+      - description: Variant key
+        in: path
+        name: key
+        required: true
+        type: string
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "304":
+          description: Not Modified (ETag matched)
+        "404":
+          description: Token or variant not found
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+        "410":
+          description: Token revoked
+          schema:
+            $ref: '#/definitions/api.ErrorResponse'
+      summary: Stream a variant rendition for a public embed token
       tags:
       - Public Embed
   /healthz:

@@ -1284,6 +1284,8 @@
   "embed_revoke_failed": "Could not revoke public link",
   "embed_create_failed": "Could not create public link",
   "embed_copy_failed": "Could not copy link",
+  "embed_variants_heading": "Variant links",
+  "embed_variant_copy_label": "Copy public URL for variant {name}",
   "project_tab_details": "Details",
   "project_tab_guidelines": "Guidelines",
   "project_guidelines_intro": "Describe the project and the rules its assets should follow. This text is added in front of the prompt on AI image edits.",

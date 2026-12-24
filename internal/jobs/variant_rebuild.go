@@ -2,17 +2,15 @@ package jobs
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/queue"
+	"damask/server/internal/variantkey"
 )
 
 // RebuildVariantsPayload is the job payload for rebuild_variants.
@@ -22,35 +20,10 @@ type RebuildVariantsPayload struct {
 	SourceVersionID string `json:"source_version_id"` // version whose variant params to copy
 }
 
+// CanonicalParamsHash returns the 8-char params hash used in variant storage
+// keys. See variantkey.ParamsHash.
 func CanonicalParamsHash(paramsJSON string) string {
-	// Parse into a generic map so we can sort keys deterministically.
-	var m map[string]any
-	if err := json.Unmarshal([]byte(paramsJSON), &m); err != nil {
-		// Fall back to hashing the raw string.
-		h := sha256.Sum256([]byte(paramsJSON))
-		return hex.EncodeToString(h[:])[:8]
-	}
-	b, _ := json.Marshal(sortedMapJSON(m))
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])[:8]
-}
-
-// sortedMapJSON recursively sorts map keys so JSON marshalling is deterministic.
-func sortedMapJSON(m map[string]any) map[string]any {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	out := make(map[string]any, len(m))
-	for _, k := range keys {
-		v := m[k]
-		if sub, ok := v.(map[string]any); ok {
-			v = sortedMapJSON(sub)
-		}
-		out[k] = v
-	}
-	return out
+	return variantkey.ParamsHash(paramsJSON)
 }
 
 // jobRebuildVariants copies all non-manual variant definitions from

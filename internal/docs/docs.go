@@ -8020,6 +8020,54 @@ const docTemplate = `{
                 }
             }
         },
+        "/e/{token}/variants/{key}": {
+            "get": {
+                "description": "Unauthenticated. key is the version-independent variant key from EmbedTokenResponse.variants (e.g. \"image_resize-1a2b3c4d\"): after a new version is uploaded and its variants rebuilt, the same URL serves the new rendition. Same cache semantics as GET /e/:token.",
+                "tags": [
+                    "Public Embed"
+                ],
+                "summary": "Stream a variant rendition for a public embed token",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "16-char base62 embed token (optionally slug-prefixed)",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Variant key",
+                        "name": "key",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "304": {
+                        "description": "Not Modified (ETag matched)"
+                    },
+                    "404": {
+                        "description": "Token or variant not found",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "Token revoked",
+                        "schema": {
+                            "$ref": "#/definitions/api.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/healthz": {
             "get": {
                 "description": "get the status of server.",
@@ -9689,7 +9737,8 @@ const docTemplate = `{
                 "id",
                 "public_url",
                 "revoked",
-                "thumb_url"
+                "thumb_url",
+                "variants"
             ],
             "properties": {
                 "asset_id": {
@@ -9708,6 +9757,35 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "thumb_url": {
+                    "type": "string"
+                },
+                "variants": {
+                    "description": "Variants are public URLs for the current version's ready variants.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.EmbedVariantResponse"
+                    }
+                }
+            }
+        },
+        "api.EmbedVariantResponse": {
+            "type": "object",
+            "required": [
+                "key",
+                "type",
+                "url"
+            ],
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "url": {
                     "type": "string"
                 }
             }

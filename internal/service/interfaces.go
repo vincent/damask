@@ -386,6 +386,10 @@ type EmbedTokenService interface {
 	// ResolveCurrentFile is called by the public /e/:token endpoints. No workspace
 	// auth — the token id is the only key. Returns apperr.ErrNotFound or ErrGone.
 	ResolveCurrentFile(ctx context.Context, tokenID string) (*ResolvedEmbed, error)
+	// ResolveVariantFile is called by the public /e/:token/variants/:key endpoint.
+	// key is a variantkey.Key (stable across versions) or a variant id of the
+	// current version. Returns apperr.ErrNotFound or ErrGone.
+	ResolveVariantFile(ctx context.Context, tokenID, key string) (*ResolvedEmbed, error)
 }
 
 // APITokenService manages personal API tokens and verifies them for the auth

@@ -59,6 +59,11 @@ func (s *Server) handlePublicEmbedFile(c fiber.Ctx) error {
 		return err
 	}
 
+	return s.streamPublicEmbed(c, resolved)
+}
+
+// streamPublicEmbed applies embed cache headers and streams the resolved file inline.
+func (s *Server) streamPublicEmbed(c fiber.Ctx, resolved *service.ResolvedEmbed) error {
 	if setEmbedCacheHeaders(c, resolved.ContentHash) {
 		return nil
 	}
@@ -71,6 +76,31 @@ func (s *Server) handlePublicEmbedFile(c fiber.Ctx) error {
 	c.Set("Content-Type", resolved.MimeType)
 	c.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{apiFilenameKey: resolved.Filename}))
 	return c.SendStream(rc)
+}
+
+// handlePublicEmbedVariant streams a variant of the current version for a public embed token.
+//
+// @Summary Stream a variant rendition for a public embed token
+// @Description Unauthenticated. key is the version-independent variant key from EmbedTokenResponse.variants (e.g. "image_resize-1a2b3c4d"): after a new version is uploaded and its variants rebuilt, the same URL serves the new rendition. Same cache semantics as GET /e/:token.
+// @Tags Public Embed
+// @Param token path string true "16-char base62 embed token (optionally slug-prefixed)"
+// @Param key path string true "Variant key"
+// @Success 200 {file} binary
+// @Success 304 "Not Modified (ETag matched)"
+// @Failure 404 {object} ErrorResponse "Token or variant not found"
+// @Failure 410 {object} ErrorResponse "Token revoked"
+// @Router /e/{token}/variants/{key} [get].
+func (s *Server) handlePublicEmbedVariant(c fiber.Ctx) error {
+	resolved, err := s.embedTokens.ResolveVariantFile(
+		c.Context(), service.ExtractTokenID(c.Params("token")), c.Params("key"),
+	)
+	if err != nil {
+		if errors.Is(err, service.ErrGone) {
+			return fiber.NewError(fiber.StatusGone, "link_revoked")
+		}
+		return fiber.NewError(fiber.StatusNotFound, "embed variant not found")
+	}
+	return s.streamPublicEmbed(c, resolved)
 }
 
 // handlePublicEmbedThumb streams the current-version thumbnail for a public embed token.

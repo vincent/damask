@@ -1,5 +1,13 @@
 import { ApiError, apiFetch } from './client'
 
+/** A public URL for one variant of the embedded asset. `key` is stable across asset versions. */
+export interface EmbedVariantResponse {
+  key: string
+  type: string
+  title?: string
+  url: string
+}
+
 export interface EmbedTokenResponse {
   id: string
   asset_id: string
@@ -7,6 +15,7 @@ export interface EmbedTokenResponse {
   thumb_url: string
   created_at: string
   revoked: boolean
+  variants: EmbedVariantResponse[]
 }
 
 /** Public asset embed token endpoints — durable unauthenticated links to an asset's current version. */

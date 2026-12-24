@@ -235,10 +235,12 @@ func Build(
 			q,
 			service.WorkflowServiceDeps{Assets: r.asset, Variants: r.variant, Versions: r.version},
 		),
-		StorageSvc:  storageSvc,
-		AutoTag:     autoTagSvc,
-		EmbedTokens: service.NewEmbedTokenService(r.embedToken, r.asset, r.version, cfg.BaseURL.String()),
-		APITokens:   service.NewAPITokenService(r.apiToken, r.workspace),
+		StorageSvc: storageSvc,
+		AutoTag:    autoTagSvc,
+		EmbedTokens: service.NewEmbedTokenService(
+			r.embedToken, r.asset, r.version, r.variant, cfg.BaseURL.String(),
+		),
+		APITokens: service.NewAPITokenService(r.apiToken, r.workspace),
 		Recipes: service.NewRecipeService(
 			r.recipe, auditWriter, service.NewAIRecipeModel(keyResolver, ai.NewProvider),
 		),

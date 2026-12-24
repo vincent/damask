@@ -1283,6 +1283,8 @@
   "embed_revoke_failed": "Impossible de révoquer le lien public",
   "embed_create_failed": "Impossible de créer le lien public",
   "embed_copy_failed": "Impossible de copier le lien",
+  "embed_variants_heading": "Liens des variantes",
+  "embed_variant_copy_label": "Copier l'URL publique de la variante {name}",
   "project_tab_details": "Détails",
   "project_tab_guidelines": "Directives",
   "project_guidelines_intro": "Décrivez le projet et les règles que ses ressources doivent suivre. Ce texte est ajouté avant le prompt lors des retouches d'image par IA.",

@@ -588,6 +588,7 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	// Public embed token routes
 	app.Get("/e/:token", s.handlePublicEmbedFile)
 	app.Get("/e/:token/thumb", s.handlePublicEmbedThumb)
+	app.Get("/e/:token/variants/:key", s.handlePublicEmbedVariant)
 
 	return app
 }
