@@ -696,6 +696,80 @@ func (q *Queries) UpdatePublishTarget(ctx context.Context, arg UpdatePublishTarg
 	return i, err
 }
 
+const updatePublishTargetMovingSite = `-- name: UpdatePublishTargetMovingSite :one
+UPDATE publish_targets SET
+    label = ?, target_config = ?, selection_type = ?, selection_value = ?,
+    rendition = ?, field_map = ?, delete_remote = ?, schedule_type = ?,
+    quiet_minutes = ?, enabled = ?, updated_at = datetime('now')
+WHERE id = ? AND workspace_id = ?
+  AND NOT EXISTS (SELECT 1 FROM publish_items i WHERE i.publish_target_id = publish_targets.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM publish_runs r
+      WHERE r.publish_target_id = publish_targets.id AND r.status IN ('pending', 'running'))
+  AND NOT EXISTS (SELECT 1 FROM publish_pending_deletes d WHERE d.publish_target_id = publish_targets.id)
+RETURNING id, workspace_id, project_id, created_by, label, target_type, target_config, selection_type, selection_value, rendition, field_map, delete_remote, schedule_type, quiet_minutes, enabled, last_run_at, last_run_status, last_error, created_at, updated_at
+`
+
+type UpdatePublishTargetMovingSiteParams struct {
+	Label          string  `json:"label"`
+	TargetConfig   string  `json:"target_config"`
+	SelectionType  string  `json:"selection_type"`
+	SelectionValue *string `json:"selection_value"`
+	Rendition      string  `json:"rendition"`
+	FieldMap       string  `json:"field_map"`
+	DeleteRemote   int64   `json:"delete_remote"`
+	ScheduleType   string  `json:"schedule_type"`
+	QuietMinutes   *int64  `json:"quiet_minutes"`
+	Enabled        int64   `json:"enabled"`
+	ID             string  `json:"id"`
+	WorkspaceID    string  `json:"workspace_id"`
+}
+
+// Same as UpdatePublishTarget, for a change of destination site: applies only
+// while the target has no mapping, no active run and no pending delete, all
+// checked in this one statement so a run admitted concurrently (against the
+// old site) cannot slip in between the check and the update.
+func (q *Queries) UpdatePublishTargetMovingSite(ctx context.Context, arg UpdatePublishTargetMovingSiteParams) (PublishTarget, error) {
+	row := q.db.QueryRowContext(ctx, updatePublishTargetMovingSite,
+		arg.Label,
+		arg.TargetConfig,
+		arg.SelectionType,
+		arg.SelectionValue,
+		arg.Rendition,
+		arg.FieldMap,
+		arg.DeleteRemote,
+		arg.ScheduleType,
+		arg.QuietMinutes,
+		arg.Enabled,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	var i PublishTarget
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ProjectID,
+		&i.CreatedBy,
+		&i.Label,
+		&i.TargetType,
+		&i.TargetConfig,
+		&i.SelectionType,
+		&i.SelectionValue,
+		&i.Rendition,
+		&i.FieldMap,
+		&i.DeleteRemote,
+		&i.ScheduleType,
+		&i.QuietMinutes,
+		&i.Enabled,
+		&i.LastRunAt,
+		&i.LastRunStatus,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const upsertPublishItem = `-- name: UpsertPublishItem :exec
 INSERT INTO publish_items (publish_target_id, asset_id, remote_id, remote_url, content_hash, meta_hash, synced_at)
 VALUES (?, ?, ?, ?, ?, ?, datetime('now'))

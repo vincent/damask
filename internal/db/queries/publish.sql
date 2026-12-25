@@ -20,6 +20,23 @@ UPDATE publish_targets SET
 WHERE id = ? AND workspace_id = ?
 RETURNING *;
 
+-- name: UpdatePublishTargetMovingSite :one
+-- Same as UpdatePublishTarget, for a change of destination site: applies only
+-- while the target has no mapping, no active run and no pending delete, all
+-- checked in this one statement so a run admitted concurrently (against the
+-- old site) cannot slip in between the check and the update.
+UPDATE publish_targets SET
+    label = ?, target_config = ?, selection_type = ?, selection_value = ?,
+    rendition = ?, field_map = ?, delete_remote = ?, schedule_type = ?,
+    quiet_minutes = ?, enabled = ?, updated_at = datetime('now')
+WHERE id = ? AND workspace_id = ?
+  AND NOT EXISTS (SELECT 1 FROM publish_items i WHERE i.publish_target_id = publish_targets.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM publish_runs r
+      WHERE r.publish_target_id = publish_targets.id AND r.status IN ('pending', 'running'))
+  AND NOT EXISTS (SELECT 1 FROM publish_pending_deletes d WHERE d.publish_target_id = publish_targets.id)
+RETURNING *;
+
 -- name: DeletePublishTarget :execrows
 DELETE FROM publish_targets WHERE id = ? AND workspace_id = ?;
 

@@ -17,6 +17,7 @@ import (
 	"damask/server/internal/ingress"
 	"damask/server/internal/publish"
 	"damask/server/internal/queue"
+	"damask/server/internal/repository"
 	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
@@ -590,6 +591,79 @@ func TestPublish_UpdateDestinationChange(t *testing.T) {
 	// Same site, new password still works.
 	if err := update(`{"site_url":"https://other.test","application_password":"rotated"}`); err != nil {
 		t.Fatalf("rotate password: %v", err)
+	}
+}
+
+// racingPublishRepo admits a run against the old site between the service's
+// destination pre-check and the guarded update, as a concurrent Trigger or
+// the scheduler could.
+type racingPublishRepo struct {
+	repository.PublishRepository
+
+	runID string
+}
+
+func (r *racingPublishRepo) UpdateTargetMovingSite(
+	ctx context.Context,
+	t repository.PublishTarget,
+) (repository.PublishTarget, error) {
+	if _, err := r.CreateRun(ctx, repository.PublishRun{
+		ID: r.runID, PublishTargetID: t.ID, WorkspaceID: t.WorkspaceID, Status: "pending",
+	}); err != nil {
+		return repository.PublishTarget{}, err
+	}
+	return r.PublishRepository.UpdateTargetMovingSite(ctx, t)
+}
+
+func TestPublish_DestinationChangeRacesRunAdmission(t *testing.T) {
+	ctx := context.Background()
+	e := newPublishEnv(t)
+	target := e.createTarget(t, service.PublishTargetParams{})
+	svc := service.NewPublishService(service.PublishServiceDeps{
+		Repo:        &racingPublishRepo{PublishRepository: reposqlc.NewPublishRepo(e.database), runID: "run_race"},
+		Projects:    reposqlc.NewProjectRepo(e.database),
+		Folders:     reposqlc.NewFolderRepo(e.database),
+		Collections: reposqlc.NewCollectionRepo(e.database),
+		Storage:     e.stor,
+		Queue:       e.queue,
+		Registry:    publish.Registry{"wordpress": fakeFactory{remote: e.remote}},
+		AppSecret:   publishTestSecret,
+	})
+
+	_, err := svc.Update(ctx, e.workspaceID, target.ID, service.PublishTargetParams{
+		Label:        "Blog",
+		TargetConfig: json.RawMessage(`{"site_url":"https://other.test","application_password":"fresh"}`),
+		Enabled:      true,
+	})
+	if !errors.Is(err, apperr.ErrConflict) {
+		t.Fatalf("move while a run was admitted: got %v, want ErrConflict", err)
+	}
+	// The admitted run still sees the site it was admitted for.
+	var stored string
+	if scanErr := e.database.Reader.QueryRowContext(ctx,
+		`SELECT target_config FROM publish_targets WHERE id = ?`, target.ID).Scan(&stored); scanErr != nil {
+		t.Fatal(scanErr)
+	}
+	plain, decErr := ingress.DecryptConfig(publishTestSecret, stored)
+	if decErr != nil {
+		t.Fatal(decErr)
+	}
+	if !strings.Contains(string(plain), "https://cms.test") {
+		t.Fatalf("target moved under an admitted run: %s", plain)
+	}
+
+	// A plain edit (same site) is not guarded by runs.
+	if _, editErr := svc.Update(ctx, e.workspaceID, target.ID, service.PublishTargetParams{
+		Label: "Renamed", Enabled: true,
+	}); editErr != nil {
+		t.Fatalf("same-site edit: %v", editErr)
+	}
+	// A missing target is still not found, not a conflict.
+	repo := reposqlc.NewPublishRepo(e.database)
+	if _, missErr := repo.UpdateTargetMovingSite(ctx, repository.PublishTarget{
+		ID: "missing", WorkspaceID: e.workspaceID,
+	}); !errors.Is(missErr, apperr.ErrNotFound) {
+		t.Fatalf("missing target: got %v, want ErrNotFound", missErr)
 	}
 }
 

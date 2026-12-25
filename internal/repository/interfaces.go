@@ -861,6 +861,10 @@ type PublishRepository interface {
 	GetTarget(ctx context.Context, workspaceID, id string) (PublishTarget, error)
 	ListTargets(ctx context.Context, workspaceID string) ([]PublishTarget, error)
 	UpdateTarget(ctx context.Context, t PublishTarget) (PublishTarget, error)
+	// UpdateTargetMovingSite is UpdateTarget for a change of destination: it
+	// applies atomically only while the target has no mapping, active run or
+	// pending delete, and returns apperr.ErrConflict otherwise.
+	UpdateTargetMovingSite(ctx context.Context, t PublishTarget) (PublishTarget, error)
 	DeleteTarget(ctx context.Context, workspaceID, id string) error
 	// SetTargetLastRun records the outcome of a run, stamping last_run_at with
 	// the database clock.

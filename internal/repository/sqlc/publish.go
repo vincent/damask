@@ -95,6 +95,40 @@ func (r *publishRepo) UpdateTarget(ctx context.Context, t repository.PublishTarg
 	return toPublishTarget(row), nil
 }
 
+func (r *publishRepo) UpdateTargetMovingSite(
+	ctx context.Context,
+	t repository.PublishTarget,
+) (repository.PublishTarget, error) {
+	row, err := r.d.WQ.UpdatePublishTargetMovingSite(ctx, dbgen.UpdatePublishTargetMovingSiteParams{
+		Label:          t.Label,
+		TargetConfig:   t.TargetConfig,
+		SelectionType:  t.SelectionType,
+		SelectionValue: t.SelectionValue,
+		Rendition:      t.Rendition,
+		FieldMap:       t.FieldMap,
+		DeleteRemote:   boolToInt(t.DeleteRemote),
+		ScheduleType:   t.ScheduleType,
+		QuietMinutes:   t.QuietMinutes,
+		Enabled:        boolToInt(t.Enabled),
+		ID:             t.ID,
+		WorkspaceID:    t.WorkspaceID,
+	})
+	if err == nil {
+		return toPublishTarget(row), nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return repository.PublishTarget{}, fmt.Errorf("update publish target site: %w", err)
+	}
+	// No row: either the target is gone or the guard refused the move.
+	if _, getErr := r.GetTarget(ctx, t.WorkspaceID, t.ID); getErr != nil {
+		return repository.PublishTarget{}, getErr
+	}
+	return repository.PublishTarget{}, fmt.Errorf(
+		"this target has already published to its site; create a new target to publish elsewhere: %w",
+		apperr.ErrConflict,
+	)
+}
+
 func (r *publishRepo) DeleteTarget(ctx context.Context, workspaceID, id string) error {
 	n, err := r.d.WQ.DeletePublishTarget(ctx, dbgen.DeletePublishTargetParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {

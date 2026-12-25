@@ -420,31 +420,31 @@ func (s *publishService) updatedConfig(
 	ctx context.Context,
 	existing repository.PublishTarget,
 	update json.RawMessage,
-) ([]byte, error) {
+) (cfg []byte, moved bool, err error) {
 	f, err := s.registry.Lookup(existing.TargetType)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", apperr.ErrInvalidInput, err)
+		return nil, false, fmt.Errorf("%w: %w", apperr.ErrInvalidInput, err)
 	}
 	stored, err := ingress.DecryptConfig(s.appSecret, existing.TargetConfig)
 	if err != nil {
-		return nil, fmt.Errorf("publish: decrypt target config: %w", err)
+		return nil, false, fmt.Errorf("publish: decrypt target config: %w", err)
 	}
 	merged, err := mergeConfig(stored, update)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	oldDest, oldErr := f.Destination(stored)
 	newDest, newErr := f.Destination(merged)
 	if oldErr != nil || newErr != nil || oldDest != newDest {
 		if chkErr := s.checkDestinationChange(ctx, existing.ID, stored, update); chkErr != nil {
-			return nil, chkErr
+			return nil, false, chkErr
 		}
-		merged = update
+		merged, moved = update, true
 	}
 	if parseErr := s.parseConnectorConfig(existing.TargetType, merged); parseErr != nil {
-		return nil, parseErr
+		return nil, false, parseErr
 	}
-	return merged, nil
+	return merged, moved, nil
 }
 
 // checkDestinationChange allows a destination change only on a target that
@@ -505,8 +505,11 @@ func (s *publishService) Update(
 		return nil, stepErr
 	}
 	enc := existing.TargetConfig
+	moved := false
 	if len(p.TargetConfig) > 0 {
-		merged, mergeErr := s.updatedConfig(ctx, existing, p.TargetConfig)
+		var merged []byte
+		var mergeErr error
+		merged, moved, mergeErr = s.updatedConfig(ctx, existing, p.TargetConfig)
 		if mergeErr != nil {
 			return nil, mergeErr
 		}
@@ -528,7 +531,14 @@ func (s *publishService) Update(
 	existing.ScheduleType = p.ScheduleType
 	existing.QuietMinutes = p.QuietMinutes
 	existing.Enabled = p.Enabled
-	updated, err := s.repo.UpdateTarget(ctx, existing)
+	save := s.repo.UpdateTarget
+	if moved {
+		// checkDestinationChange is only the friendly early answer; the
+		// guarded update is what keeps a run admitted meanwhile (which would
+		// publish to the old site) from ending up under the new one.
+		save = s.repo.UpdateTargetMovingSite
+	}
+	updated, err := save(ctx, existing)
 	if err != nil {
 		return nil, err
 	}
