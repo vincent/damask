@@ -655,3 +655,26 @@ func TestPublish_RunAdmissionAndRecovery(t *testing.T) {
 		t.Fatalf("trigger after recovery: %v", trigErr)
 	}
 }
+
+// A pending delete outlives its mapping (the asset was removed after a
+// failed cleanup); it still pins the target to its site.
+func TestPublish_PendingDeletePinsDestination(t *testing.T) {
+	ctx := context.Background()
+	e := newPublishEnv(t)
+	e.addAsset(t, "a1", "one.jpg", "", "one")
+	target := e.createTarget(t, service.PublishTargetParams{DeleteRemote: true})
+	e.runOnce(t, target.ID)
+	e.replaceFile(t, "a1", "one-v2")
+	e.remote.deleteFail = true
+	e.runOnce(t, target.ID) // old media 1 is now a pending delete
+	e.exec(t, `DELETE FROM publish_items WHERE publish_target_id = ?`, target.ID)
+
+	_, err := e.svc.Update(ctx, e.workspaceID, target.ID, service.PublishTargetParams{
+		Label:        "Blog",
+		TargetConfig: json.RawMessage(`{"site_url":"https://other.test","application_password":"fresh"}`),
+		Enabled:      true,
+	})
+	if !errors.Is(err, apperr.ErrConflict) {
+		t.Fatalf("site change with a pending delete: got %v, want ErrConflict", err)
+	}
+}

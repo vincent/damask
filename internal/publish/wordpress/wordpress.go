@@ -168,7 +168,10 @@ func (c *connector) do(req *http.Request, out any) error {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= http.StatusBadRequest {
+	// Only 2xx confirms the change. A terminal 3xx (e.g. 302 without
+	// Location, which net/http returns as-is) must not count as success, or
+	// callers would record metadata or deletions WordPress never applied.
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return responseError(req, resp)
 	}
 	if out == nil {

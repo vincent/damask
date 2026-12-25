@@ -462,7 +462,13 @@ func (s *publishService) checkDestinationChange(
 	if err != nil {
 		return err
 	}
-	if len(items) > 0 || active > 0 {
+	// Pending deletes are old-site media ids too: retried on another site
+	// they would delete unrelated media there.
+	pending, err := s.repo.ListPendingDeletes(ctx, targetID)
+	if err != nil {
+		return err
+	}
+	if len(items) > 0 || active > 0 || len(pending) > 0 {
 		return fmt.Errorf(
 			"this target has already published to its site; create a new target to publish elsewhere: %w",
 			apperr.ErrConflict,
