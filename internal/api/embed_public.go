@@ -37,10 +37,34 @@ func embedInlineSafe(mimeType string) bool {
 	return false
 }
 
-// setEmbedSecurityHeaders forbids MIME sniffing and sandboxes the response.
-func setEmbedSecurityHeaders(c fiber.Ctx) {
+// embedSecurityHeaders is route middleware for every public embed route. It
+// runs before the handler so that every response — files, 304s, the 202
+// "thumbnail pending" reply and errors — forbids MIME sniffing and is
+// sandboxed.
+func embedSecurityHeaders(c fiber.Ctx) error {
 	c.Set("X-Content-Type-Options", "nosniff")
 	c.Set("Content-Security-Policy", embedCSP)
+	return c.Next()
+}
+
+// setEmbedFileHeaders sets Content-Type and Content-Disposition. It must run
+// before the If-None-Match check: a 304 updates the headers a cache stored
+// with the full response (RFC 9111 §4.3.4), which is how responses cached
+// before a policy change (e.g. inline HTML) receive the current disposition.
+func setEmbedFileHeaders(c fiber.Ctx, contentType, filename string) {
+	if contentType == "" {
+		contentType = contentTypeOctetStream
+	}
+	disposition := "attachment"
+	if embedInlineSafe(contentType) {
+		disposition = "inline"
+	}
+	c.Set("Content-Type", contentType)
+	params := map[string]string{}
+	if filename != "" {
+		params[apiFilenameKey] = filename
+	}
+	c.Set("Content-Disposition", mime.FormatMediaType(disposition, params))
 }
 
 // resolvePublicEmbed loads the token's current-version file metadata, mapping
@@ -97,6 +121,7 @@ func (s *Server) handlePublicEmbedFile(c fiber.Ctx) error {
 // streamPublicEmbed applies embed cache and security headers and streams the
 // resolved file: inline for passive media, as an attachment otherwise.
 func (s *Server) streamPublicEmbed(c fiber.Ctx, resolved *service.ResolvedEmbed) error {
+	setEmbedFileHeaders(c, resolved.MimeType, resolved.Filename)
 	if setEmbedCacheHeaders(c, resolved.ContentHash) {
 		return nil
 	}
@@ -105,21 +130,6 @@ func (s *Server) streamPublicEmbed(c fiber.Ctx, resolved *service.ResolvedEmbed)
 	if err != nil {
 		return errRes(c, fiber.StatusInternalServerError, "could not read file")
 	}
-
-	contentType := resolved.MimeType
-	if contentType == "" {
-		contentType = contentTypeOctetStream
-	}
-	disposition := "attachment"
-	if embedInlineSafe(contentType) {
-		disposition = "inline"
-	}
-	setEmbedSecurityHeaders(c)
-	c.Set("Content-Type", contentType)
-	c.Set(
-		"Content-Disposition",
-		mime.FormatMediaType(disposition, map[string]string{apiFilenameKey: resolved.Filename}),
-	)
 	return c.SendStream(rc)
 }
 
@@ -174,6 +184,11 @@ func (s *Server) handlePublicEmbedThumb(c fiber.Ctx) error {
 		})
 	}
 
+	ct := resolved.ThumbnailContentType
+	if ct == "" {
+		ct = contentTypeImageJPEG
+	}
+	setEmbedFileHeaders(c, ct, "")
 	if setEmbedCacheHeaders(c, resolved.ContentHash) {
 		return nil
 	}
@@ -182,12 +197,5 @@ func (s *Server) handlePublicEmbedThumb(c fiber.Ctx) error {
 	if err != nil {
 		return errRes(c, fiber.StatusInternalServerError, "could not read thumbnail")
 	}
-
-	ct := resolved.ThumbnailContentType
-	if ct == "" {
-		ct = contentTypeImageJPEG
-	}
-	setEmbedSecurityHeaders(c)
-	c.Set("Content-Type", ct)
 	return c.SendStream(rc)
 }

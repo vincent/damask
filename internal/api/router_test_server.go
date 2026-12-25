@@ -630,9 +630,9 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	shareGroup.Get("/assets/:aid/comments", s.handleShareListAssetComments)
 
 	// Public embed token routes
-	app.Get("/e/:token", s.handlePublicEmbedFile)
-	app.Get("/e/:token/thumb", s.handlePublicEmbedThumb)
-	app.Get("/e/:token/variants/:key", s.handlePublicEmbedVariant)
+	app.Get("/e/:token", embedSecurityHeaders, s.handlePublicEmbedFile)
+	app.Get("/e/:token/thumb", embedSecurityHeaders, s.handlePublicEmbedThumb)
+	app.Get("/e/:token/variants/:key", embedSecurityHeaders, s.handlePublicEmbedVariant)
 
 	return app
 }

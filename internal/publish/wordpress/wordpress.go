@@ -80,11 +80,21 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// noDowngradeRedirects refuses redirects from https to http, which would
+// checkRedirect is the redirect policy of every connector client.
+//
+// Mutations (POST, DELETE) are never followed: net/http re-issues them as a
+// GET on 301/302/303, and a 2xx answer to that read would be taken as
+// confirmation of a change WordPress never applied. Returning
+// ErrUseLastResponse hands the 3xx back to do(), which rejects it.
+//
+// Reads may follow redirects, but never from https to http, which would
 // resend the Basic Auth credentials in clear text. (net/http already drops
 // the Authorization header on redirects to another host.)
-func noDowngradeRedirects(req *http.Request, via []*http.Request) error {
+func checkRedirect(req *http.Request, via []*http.Request) error {
 	const maxRedirects = 10
+	if m := via[0].Method; m != http.MethodGet && m != http.MethodHead {
+		return http.ErrUseLastResponse
+	}
 	if len(via) >= maxRedirects {
 		return errors.New("wordpress: too many redirects")
 	}
@@ -107,10 +117,14 @@ func (f Factory) New(configJSON []byte) (publish.Connector, error) {
 	if err != nil {
 		return nil, err
 	}
-	client := f.Client
-	if client == nil {
-		client = &http.Client{Timeout: defaultTimeout, CheckRedirect: noDowngradeRedirects}
+	client := &http.Client{Timeout: defaultTimeout}
+	if f.Client != nil {
+		client = new(http.Client)
+		*client = *f.Client // copy: never mutate the caller's client
 	}
+	// The redirect policy guards credentials and mutation confirmation, so it
+	// applies to injected clients too.
+	client.CheckRedirect = checkRedirect
 	return &connector{cfg: cfg, base: u, client: client}, nil
 }
 

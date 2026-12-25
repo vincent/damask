@@ -753,9 +753,9 @@ func NewRouter(
 
 	// Public embed token routes — durable, unauthenticated links to an asset's
 	// current version. Always serve whatever is_current points to at request time.
-	app.Get("/e/:token", s.handlePublicEmbedFile)                  // public by design — no auth
-	app.Get("/e/:token/thumb", s.handlePublicEmbedThumb)           // public by design — no auth
-	app.Get("/e/:token/variants/:key", s.handlePublicEmbedVariant) // public by design — no auth
+	app.Get("/e/:token", embedSecurityHeaders, s.handlePublicEmbedFile)                  // public by design — no auth
+	app.Get("/e/:token/thumb", embedSecurityHeaders, s.handlePublicEmbedThumb)           // public by design — no auth
+	app.Get("/e/:token/variants/:key", embedSecurityHeaders, s.handlePublicEmbedVariant) // public by design — no auth
 
 	// Mount the UI with the default configuration under /swagger
 	app.Get("/swagger/*", swaggo.HandlerDefault)
