@@ -1000,6 +1000,17 @@ func durable(ctx context.Context, write func(context.Context) error) error {
 	return write(recordCtx)
 }
 
+func itemFor(targetID, assetID string, remote publish.Remote, contentHash, metaHash string) repository.PublishItem {
+	return repository.PublishItem{
+		PublishTargetID: targetID,
+		AssetID:         assetID,
+		RemoteID:        remote.ID,
+		RemoteURL:       remote.URL,
+		ContentHash:     contentHash,
+		MetaHash:        metaHash,
+	}
+}
+
 // apply performs one planned action, updating counters. It returns the
 // action's error so the caller can abort on ErrUnauthorized.
 func (s *publishService) apply(
@@ -1012,14 +1023,7 @@ func (s *publishService) apply(
 ) error {
 	record := func(remote publish.Remote, metaHash string) error {
 		return durable(ctx, func(ctx context.Context) error {
-			return s.repo.UpsertItem(ctx, repository.PublishItem{
-				PublishTargetID: t.ID,
-				AssetID:         a.AssetID,
-				RemoteID:        remote.ID,
-				RemoteURL:       remote.URL,
-				ContentHash:     rc.plan.ContentHash,
-				MetaHash:        metaHash,
-			})
+			return s.repo.UpsertItem(ctx, itemFor(t.ID, a.AssetID, remote, rc.plan.ContentHash, metaHash))
 		})
 	}
 
@@ -1088,16 +1092,20 @@ func (s *publishService) applyUpload(
 		st.fail(a.AssetID, err)
 	}
 	replacing := a.Kind == publish.ActionReplace && t.DeleteRemote && a.Previous != nil
+	var recErr error
 	if replacing {
-		// Remember the old media before the mapping moves to the new one,
-		// so its deletion is retried until the remote confirms it.
-		if pdErr := durable(ctx, func(ctx context.Context) error {
-			return s.repo.AddPendingDelete(ctx, t.ID, a.Previous.RemoteID)
-		}); pdErr != nil {
-			st.fail(a.AssetID, pdErr)
-		}
+		// The mapping moves to the new media and the old media is queued for
+		// deletion in one transaction: a queued delete must never target the
+		// media the mapping still points at. The queue entry is retried every
+		// run until the remote confirms the deletion.
+		recErr = durable(ctx, func(ctx context.Context) error {
+			return s.repo.ReplaceItem(ctx, itemFor(t.ID, a.AssetID, remote, rc.plan.ContentHash, metaHash),
+				a.Previous.RemoteID)
+		})
+	} else {
+		recErr = record(remote, metaHash)
 	}
-	if recErr := record(remote, metaHash); recErr != nil {
+	if recErr != nil {
 		st.fail(a.AssetID, recErr)
 		return recErr
 	}

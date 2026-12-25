@@ -678,3 +678,43 @@ func TestPublish_PendingDeletePinsDestination(t *testing.T) {
 		t.Fatalf("site change with a pending delete: got %v, want ErrConflict", err)
 	}
 }
+
+// If recording the replacement fails, the old media must not be queued for
+// deletion: the mapping still points at it.
+func TestPublish_ReplaceIsAtomic(t *testing.T) {
+	e := newPublishEnv(t)
+	e.addAsset(t, "a1", "one.jpg", "", "one")
+	target := e.createTarget(t, service.PublishTargetParams{DeleteRemote: true})
+	if run := e.runOnce(t, target.ID); run.Counts.Created != 1 {
+		t.Fatalf("first run: %+v", run.Counts)
+	}
+
+	// The file changes, but the mapping write fails.
+	e.replaceFile(t, "a1", "one-v2")
+	e.exec(t, `CREATE TRIGGER fail_item_update BEFORE UPDATE ON publish_items
+		BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+	if run := e.runOnce(t, target.ID); run.Counts.Failed != 1 {
+		t.Fatalf("replace run: %+v", run.Counts)
+	}
+	e.exec(t, `DROP TRIGGER fail_item_update`)
+
+	var pending int
+	if err := e.database.Reader.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM publish_pending_deletes`).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	if pending != 0 {
+		t.Fatalf("old media queued for deletion although the mapping still points at it (%d pending)", pending)
+	}
+
+	// The asset returns to the published content: the next run skips it and
+	// the media it maps to must still exist.
+	e.exec(t, `UPDATE asset_versions SET is_current = CASE id WHEN 'a1_v1' THEN 1 ELSE 0 END WHERE asset_id = 'a1'`)
+	e.exec(t, `UPDATE assets SET current_version_id = 'a1_v1' WHERE id = 'a1'`)
+	if run := e.runOnce(t, target.ID); run.Counts.Skipped != 1 || run.Counts.Deleted != 0 {
+		t.Fatalf("revert run: %+v", run.Counts)
+	}
+	if _, ok := e.remote.media["1"]; !ok {
+		t.Fatal("mapped media was deleted")
+	}
+}

@@ -892,7 +892,10 @@ type PublishRepository interface {
 
 	// Pending deletes are remote media whose removal was requested but not
 	// yet confirmed by the remote.
-	AddPendingDelete(ctx context.Context, targetID, remoteID string) error
+	// ReplaceItem moves an asset's mapping to a new remote item and queues
+	// the previous remote item for deletion, atomically: either both change
+	// or neither does.
+	ReplaceItem(ctx context.Context, it PublishItem, previousRemoteID string) error
 	ListPendingDeletes(ctx context.Context, targetID string) ([]string, error)
 	RemovePendingDelete(ctx context.Context, targetID, remoteID string) error
 

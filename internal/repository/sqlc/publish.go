@@ -275,15 +275,40 @@ func (r *publishRepo) ListItems(ctx context.Context, targetID string) ([]reposit
 	return out, nil
 }
 
-func (r *publishRepo) UpsertItem(ctx context.Context, it repository.PublishItem) error {
-	if err := r.d.WQ.UpsertPublishItem(ctx, dbgen.UpsertPublishItemParams{
+func upsertItemParams(it repository.PublishItem) dbgen.UpsertPublishItemParams {
+	return dbgen.UpsertPublishItemParams{
 		PublishTargetID: it.PublishTargetID,
 		AssetID:         it.AssetID,
 		RemoteID:        it.RemoteID,
 		RemoteUrl:       it.RemoteURL,
 		ContentHash:     it.ContentHash,
 		MetaHash:        it.MetaHash,
+	}
+}
+
+func (r *publishRepo) ReplaceItem(ctx context.Context, it repository.PublishItem, previousRemoteID string) error {
+	tx, err := r.d.Writer.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("replace publish item: begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	qtx := r.d.WQ.WithTx(tx)
+	if err = qtx.AddPublishPendingDelete(ctx, dbgen.AddPublishPendingDeleteParams{
+		PublishTargetID: it.PublishTargetID, RemoteID: previousRemoteID,
 	}); err != nil {
+		return fmt.Errorf("replace publish item: queue delete: %w", err)
+	}
+	if err = qtx.UpsertPublishItem(ctx, upsertItemParams(it)); err != nil {
+		return fmt.Errorf("replace publish item: upsert: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("replace publish item: commit: %w", err)
+	}
+	return nil
+}
+
+func (r *publishRepo) UpsertItem(ctx context.Context, it repository.PublishItem) error {
+	if err := r.d.WQ.UpsertPublishItem(ctx, upsertItemParams(it)); err != nil {
 		return fmt.Errorf("upsert publish item: %w", err)
 	}
 	return nil
@@ -295,15 +320,6 @@ func (r *publishRepo) DeleteItem(ctx context.Context, targetID, assetID string) 
 		AssetID:         assetID,
 	}); err != nil {
 		return fmt.Errorf("delete publish item: %w", err)
-	}
-	return nil
-}
-
-func (r *publishRepo) AddPendingDelete(ctx context.Context, targetID, remoteID string) error {
-	if err := r.d.WQ.AddPublishPendingDelete(ctx, dbgen.AddPublishPendingDeleteParams{
-		PublishTargetID: targetID, RemoteID: remoteID,
-	}); err != nil {
-		return fmt.Errorf("add publish pending delete: %w", err)
 	}
 	return nil
 }
