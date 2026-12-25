@@ -117,14 +117,21 @@ func (r *fakeRemote) Delete(_ context.Context, id string) error {
 type capturingQueue struct {
 	mu   sync.Mutex
 	jobs []string
+	// cancelOnEnqueue, when set, simulates the caller's request being
+	// cancelled while the job is being enqueued.
+	cancelOnEnqueue context.CancelFunc
 }
 
 func (q *capturingQueue) Register(string, queue.HandlerFunc) {}
 func (q *capturingQueue) Start(context.Context)              {}
 func (q *capturingQueue) Stop()                              {}
-func (q *capturingQueue) Enqueue(_ context.Context, _, _, payload string) (dbgen.Job, error) {
+func (q *capturingQueue) Enqueue(ctx context.Context, _, _, payload string) (dbgen.Job, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.cancelOnEnqueue != nil {
+		q.cancelOnEnqueue()
+		return dbgen.Job{}, ctx.Err()
+	}
 	q.jobs = append(q.jobs, payload)
 	return dbgen.Job{}, nil
 }
@@ -716,5 +723,31 @@ func TestPublish_ReplaceIsAtomic(t *testing.T) {
 	}
 	if _, ok := e.remote.media["1"]; !ok {
 		t.Fatal("mapped media was deleted")
+	}
+}
+
+// A run whose job could not be enqueued (here: the request was cancelled
+// mid-enqueue) must be closed, or it would block the target as "pending".
+func TestPublish_UnqueuedRunIsClosed(t *testing.T) {
+	e := newPublishEnv(t)
+	target := e.createTarget(t, service.PublishTargetParams{})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	e.queue.cancelOnEnqueue = cancel
+	if _, err := e.svc.Trigger(ctx, e.workspaceID, e.userID, target.ID); err == nil {
+		t.Fatal("trigger should fail when the job cannot be enqueued")
+	}
+	e.queue.cancelOnEnqueue = nil
+
+	var status string
+	if err := e.database.Reader.QueryRowContext(context.Background(),
+		`SELECT status FROM publish_runs WHERE publish_target_id = ?`, target.ID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" {
+		t.Fatalf("unqueued run status = %q, want failed", status)
+	}
+	if _, err := e.svc.Trigger(context.Background(), e.workspaceID, e.userID, target.ID); err != nil {
+		t.Fatalf("target still blocked after a failed enqueue: %v", err)
 	}
 }

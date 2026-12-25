@@ -608,8 +608,16 @@ func (s *publishService) enqueueRun(
 		return repository.PublishRun{}, fmt.Errorf("publish: encode job payload: %w", err)
 	}
 	if _, stepErr := s.queue.Enqueue(ctx, t.WorkspaceID, queue.JobTypePublishRun, string(payload)); stepErr != nil {
+		// Close the run even if ctx is what failed the enqueue (e.g. the
+		// request was cancelled): a pending run without a job would block the
+		// target until the stale-run sweep.
 		msg := "could not enqueue run"
-		_ = s.repo.FinishRun(ctx, run.ID, publishRunFailed, repository.PublishCounts{}, &msg)
+		if finErr := durable(ctx, func(ctx context.Context) error {
+			return s.repo.FinishRun(ctx, run.ID, publishRunFailed, repository.PublishCounts{}, &msg)
+		}); finErr != nil {
+			return repository.PublishRun{}, fmt.Errorf(
+				"publish: enqueue run: %w (and closing run %s failed: %w)", stepErr, run.ID, finErr)
+		}
 		return repository.PublishRun{}, fmt.Errorf("publish: enqueue run: %w", stepErr)
 	}
 	return run, nil
