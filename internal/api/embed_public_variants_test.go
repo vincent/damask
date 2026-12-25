@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"damask/server/internal/apperr"
@@ -77,12 +78,56 @@ func TestPublicEmbedVariant(t *testing.T) {
 			if ct := resp.Header.Get("Content-Type"); ct != "image/webp" {
 				t.Errorf("Content-Type = %q", ct)
 			}
+			if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q", got)
+			}
+			if csp := resp.Header.Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox") {
+				t.Errorf("Content-Security-Policy = %q, want a sandbox", csp)
+			}
 			if cc := resp.Header.Get("Cache-Control"); cc != "public, no-cache" {
 				t.Errorf("Cache-Control = %q", cc)
 			}
 			body, _ := io.ReadAll(resp.Body)
 			if string(body) != tt.wantBody {
 				t.Errorf("body = %q, want %q", body, tt.wantBody)
+			}
+		})
+	}
+}
+
+// An uploaded active format (HTML, SVG) must not render on the app origin.
+func TestPublicEmbedVariant_ActiveFormatsAreDownloadsInSandbox(t *testing.T) {
+	const token = "AbCdEfGhIjKlMnOp"
+	for _, tt := range []struct {
+		name, mime, file string
+	}{
+		{"html", "text/html", "page.html"},
+		{"svg", "image/svg+xml", "logo.svg"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := testutil.NewTestEnv(t)
+			if err := env.Server.StorageForTest().
+				Put(t.Context(), "k/"+tt.file, bytes.NewReader([]byte("<script>alert(1)</script>"))); err != nil {
+				t.Fatalf("seed storage: %v", err)
+			}
+			env.EmbedTokens.ResolveVariantFn = func(context.Context, string, string) (*service.ResolvedEmbed, error) {
+				return &service.ResolvedEmbed{
+					StorageKey: "k/" + tt.file, MimeType: tt.mime, Filename: tt.file, ContentHash: "h",
+				}, nil
+			}
+			resp, err := env.App.Test(testutil.AuthRequest(http.MethodGet, "/e/"+token+"/variants/var_1", nil, nil))
+			if err != nil {
+				t.Fatalf("request: %v", err)
+			}
+			testutil.AssertStatus(t, resp, http.StatusOK)
+			if cd := resp.Header.Get("Content-Disposition"); !strings.HasPrefix(cd, "attachment") {
+				t.Errorf("Content-Disposition = %q, want attachment", cd)
+			}
+			if csp := resp.Header.Get("Content-Security-Policy"); !strings.HasPrefix(csp, "sandbox") {
+				t.Errorf("Content-Security-Policy = %q, want a sandbox", csp)
+			}
+			if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q", got)
 			}
 		})
 	}

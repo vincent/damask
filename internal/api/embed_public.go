@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"mime"
+	"strings"
 
 	"damask/server/internal/service"
 
@@ -10,6 +11,37 @@ import (
 )
 
 const embedThumbRetryAfterSeconds = 5
+
+// embedCSP is sent with every public embed response. Public files are
+// uploaded by workspace members and served from the app origin, so a file a
+// browser renders as a document (HTML, SVG, XML...) must never run script or
+// reach the API with a visitor's session cookie. The sandbox gives the
+// response an opaque origin; images and media still display.
+const embedCSP = "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'"
+
+// embedInlineSafe reports whether a MIME type is passive media that browsers
+// display without executing content: raster images, video and audio. Other
+// types (SVG, HTML, PDF, anything unknown) are served as attachments;
+// <img>/<video> embeds ignore Content-Disposition, so SVG logos still render.
+func embedInlineSafe(mimeType string) bool {
+	mt, _, err := mime.ParseMediaType(mimeType)
+	if err != nil {
+		return false
+	}
+	switch {
+	case strings.HasPrefix(mt, "video/"), strings.HasPrefix(mt, "audio/"):
+		return true
+	case strings.HasPrefix(mt, "image/"):
+		return !strings.Contains(mt, "svg") && !strings.Contains(mt, "xml")
+	}
+	return false
+}
+
+// setEmbedSecurityHeaders forbids MIME sniffing and sandboxes the response.
+func setEmbedSecurityHeaders(c fiber.Ctx) {
+	c.Set("X-Content-Type-Options", "nosniff")
+	c.Set("Content-Security-Policy", embedCSP)
+}
 
 // resolvePublicEmbed loads the token's current-version file metadata, mapping
 // service.ErrGone to 410 (revoked) and anything else to 404 (unknown token).
@@ -45,7 +77,7 @@ func setEmbedCacheHeaders(c fiber.Ctx, etag string) bool {
 // handlePublicEmbedFile streams the current-version file for a public embed token.
 //
 // @Summary Stream the current-version file for a public embed token
-// @Description Unauthenticated. Always serves whatever version is current at request time. Returns Cache-Control: public, no-cache so CDNs revalidate on every request, but sets ETag from the version's content hash so a CDN can serve a 304 when the content hasn't changed.
+// @Description Unauthenticated. Always serves whatever version is current at request time. Returns Cache-Control: public, no-cache so CDNs revalidate on every request, but sets ETag from the version's content hash so a CDN can serve a 304 when the content hasn't changed. Raster images, video and audio are served inline; other types (SVG, HTML, PDF...) as attachments. Every response is sandboxed (CSP sandbox, nosniff).
 // @Tags Public Embed
 // @Param token path string true "16-char base62 embed token"
 // @Success 200 {file} binary
@@ -62,7 +94,8 @@ func (s *Server) handlePublicEmbedFile(c fiber.Ctx) error {
 	return s.streamPublicEmbed(c, resolved)
 }
 
-// streamPublicEmbed applies embed cache headers and streams the resolved file inline.
+// streamPublicEmbed applies embed cache and security headers and streams the
+// resolved file: inline for passive media, as an attachment otherwise.
 func (s *Server) streamPublicEmbed(c fiber.Ctx, resolved *service.ResolvedEmbed) error {
 	if setEmbedCacheHeaders(c, resolved.ContentHash) {
 		return nil
@@ -73,8 +106,20 @@ func (s *Server) streamPublicEmbed(c fiber.Ctx, resolved *service.ResolvedEmbed)
 		return errRes(c, fiber.StatusInternalServerError, "could not read file")
 	}
 
-	c.Set("Content-Type", resolved.MimeType)
-	c.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{apiFilenameKey: resolved.Filename}))
+	contentType := resolved.MimeType
+	if contentType == "" {
+		contentType = contentTypeOctetStream
+	}
+	disposition := "attachment"
+	if embedInlineSafe(contentType) {
+		disposition = "inline"
+	}
+	setEmbedSecurityHeaders(c)
+	c.Set("Content-Type", contentType)
+	c.Set(
+		"Content-Disposition",
+		mime.FormatMediaType(disposition, map[string]string{apiFilenameKey: resolved.Filename}),
+	)
 	return c.SendStream(rc)
 }
 
@@ -142,6 +187,7 @@ func (s *Server) handlePublicEmbedThumb(c fiber.Ctx) error {
 	if ct == "" {
 		ct = contentTypeImageJPEG
 	}
+	setEmbedSecurityHeaders(c)
 	c.Set("Content-Type", ct)
 	return c.SendStream(rc)
 }
