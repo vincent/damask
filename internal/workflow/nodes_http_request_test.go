@@ -499,3 +499,50 @@ func TestHTTPRequestNode_ConvergingBranchesSettleTheirOwnStep(t *testing.T) {
 		t.Errorf("second step = status %q attempt %d, want completed/1", got.Status, got.Attempt)
 	}
 }
+
+// failingStepRuns fails the step writes that record a settled outcome.
+type failingStepRuns struct {
+	repository.WorkflowRunRepository
+	err error
+}
+
+func (f failingStepRuns) SetStepFailed(context.Context, string, string) error    { return f.err }
+func (f failingStepRuns) SetStepCompleted(context.Context, string, string) error { return f.err }
+
+func TestHTTPRequestNode_SettleReturnsStepPersistFailureWithoutContinuing(t *testing.T) {
+	for name, sendErr := range map[string]error{"success": nil, "failure": errors.New("receiver down")} {
+		t.Run(name, func(t *testing.T) {
+			env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+			p := env.payload(t)
+			persistErr := errors.New("database is locked")
+			faulty := NewExecutor(Deps{
+				Workflows: env.exec.deps.Workflows,
+				Runs:      failingStepRuns{WorkflowRunRepository: env.runs, err: persistErr},
+				Queue:     env.queue,
+			})
+			resp := &webhook.Response{Status: 200}
+			if sendErr != nil {
+				resp = nil
+			}
+			err := faulty.SettleHTTPRequest(context.Background(), p.Continuation, resp, sendErr)
+			if !errors.Is(err, persistErr) {
+				t.Fatalf("expected the persist failure, got %v", err)
+			}
+			if len(*env.seen) != 0 {
+				t.Fatal("successors must not run when the outcome could not be recorded")
+			}
+			if run, _ := env.runs.GetByID(context.Background(), "run_1"); run.Status != workflowRunStatusCompleted {
+				t.Fatalf("run must keep its provisional status, got %q", run.Status)
+			}
+		})
+	}
+}
+
+func TestHTTPRequestNode_SettleWithoutStepIDIsAnError(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	cont := env.payload(t).Continuation
+	cont.StepID = ""
+	if err := env.exec.SettleHTTPRequest(context.Background(), cont, &webhook.Response{Status: 200}, nil); err == nil {
+		t.Fatal("expected an error for a continuation without a step id")
+	}
+}

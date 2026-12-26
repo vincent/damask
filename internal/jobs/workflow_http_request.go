@@ -47,7 +47,10 @@ func (s *JobServer) jobWorkflowHTTPRequest(ctx context.Context, job dbgen.Job) e
 
 	resp, sendErr := s.webhookClient.Send(ctx, req)
 	if sendErr != nil && webhook.IsRetryable(sendErr) && job.Attempts < queue.MaxAttemptsFor(job.Type) {
-		s.workflowExec.MarkHTTPRequestAttempt(ctx, p.Continuation)
+		if markErr := s.workflowExec.MarkHTTPRequestAttempt(ctx, p.Continuation); markErr != nil {
+			slog.WarnContext(ctx, "workflow http_request attempt counter not updated",
+				"run_id", p.Continuation.RunID, "node_id", p.Continuation.NodeID, "error", markErr)
+		}
 		slog.WarnContext(ctx, "workflow http_request attempt failed; will retry",
 			"run_id", p.Continuation.RunID, "node_id", p.Continuation.NodeID,
 			"attempt", job.Attempts, "error", sendErr)

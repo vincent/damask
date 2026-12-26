@@ -350,7 +350,11 @@ func (e *Executor) SettleHTTPRequest(
 	}
 	rc.Merge(httpOutcomeUpdates(resp, sendErr))
 
-	e.settleHTTPStep(ctx, cont, rc, sendErr)
+	// Persist the step first: if that fails nothing has been continued yet,
+	// so the caller can retry settlement without duplicating downstream work.
+	if err = e.settleHTTPStep(ctx, cont, rc, sendErr); err != nil {
+		return fmt.Errorf("record http_request step outcome: %w", err)
+	}
 
 	port := portOut
 	if sendErr != nil {
@@ -382,23 +386,23 @@ func (e *Executor) SettleHTTPRequest(
 
 // settleHTTPStep moves the invoking step (completed with the "continued"
 // port when the job was queued) to its real outcome.
-func (e *Executor) settleHTTPStep(ctx context.Context, cont NodeContinuation, rc *RunContext, sendErr error) {
+func (e *Executor) settleHTTPStep(ctx context.Context, cont NodeContinuation, rc *RunContext, sendErr error) error {
 	if cont.StepID == "" {
-		return
+		return errors.New("continuation has no step id")
 	}
 	if sendErr != nil {
-		_ = e.deps.Runs.SetStepFailed(ctx, cont.StepID, sendErr.Error())
-	} else {
-		_ = e.deps.Runs.SetStepCompleted(ctx, cont.StepID, mustJSON(rc))
+		return e.deps.Runs.SetStepFailed(ctx, cont.StepID, sendErr.Error())
 	}
+	return e.deps.Runs.SetStepCompleted(ctx, cont.StepID, mustJSON(rc))
 }
 
 // MarkHTTPRequestAttempt bumps the step's attempt counter when the queue
 // schedules a retry, so the run view shows delivery attempts.
-func (e *Executor) MarkHTTPRequestAttempt(ctx context.Context, cont NodeContinuation) {
-	if cont.StepID != "" {
-		_ = e.deps.Runs.IncrementStepAttempt(ctx, cont.StepID)
+func (e *Executor) MarkHTTPRequestAttempt(ctx context.Context, cont NodeContinuation) error {
+	if cont.StepID == "" {
+		return errors.New("continuation has no step id")
 	}
+	return e.deps.Runs.IncrementStepAttempt(ctx, cont.StepID)
 }
 
 func httpOutcomeUpdates(resp *webhook.Response, sendErr error) map[string]any {
