@@ -201,6 +201,7 @@ type Workspace struct {
 	ExifKeepGps              bool
 	LockedTaxonomy           bool
 	AutoTagEnabled           bool
+	MCPEnabled               bool
 	AutoTagMode              string
 	DuplicateDetectionMode   string
 	CreatedAt                time.Time

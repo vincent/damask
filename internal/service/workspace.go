@@ -29,6 +29,7 @@ type WorkspaceDTO struct {
 	ExifKeepGps              bool
 	LockedTaxonomy           bool
 	AutoTagEnabled           bool
+	MCPEnabled               bool
 	AutoTagMode              string
 	DuplicateDetectionMode   string
 	CreatedAt                time.Time
@@ -83,6 +84,7 @@ type UpdateWorkspaceParams struct {
 	ExifKeepGps            *bool
 	LockedTaxonomy         *bool
 	AutoTagEnabled         *bool
+	MCPEnabled             *bool
 	AutoTagMode            *string
 	DuplicateDetectionMode *string
 }
@@ -180,6 +182,12 @@ func (s *workspaceService) Update(
 			mode = *p.AutoTagMode
 		}
 		updated, err = s.workspaces.UpdateAutoTagSettings(ctx, workspaceID, enabled, mode)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if p.MCPEnabled != nil {
+		updated, err = s.workspaces.UpdateMCPEnabled(ctx, workspaceID, *p.MCPEnabled)
 		if err != nil {
 			return nil, err
 		}
@@ -515,6 +523,7 @@ func toWorkspaceDTO(ws repository.Workspace) *WorkspaceDTO {
 		ExifKeepGps:              ws.ExifKeepGps,
 		LockedTaxonomy:           ws.LockedTaxonomy,
 		AutoTagEnabled:           ws.AutoTagEnabled,
+		MCPEnabled:               ws.MCPEnabled,
 		AutoTagMode:              ws.AutoTagMode,
 		DuplicateDetectionMode:   ws.DuplicateDetectionMode,
 		CreatedAt:                ws.CreatedAt,

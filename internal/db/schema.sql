@@ -14,6 +14,7 @@ CREATE TABLE workspaces (
     locked_taxonomy             INTEGER NOT NULL DEFAULT 0,
     storage_limit_bytes         INTEGER,
     auto_tag_enabled            INTEGER NOT NULL DEFAULT 0,
+    mcp_enabled                 INTEGER NOT NULL DEFAULT 1,
     auto_tag_mode               TEXT    NOT NULL DEFAULT 'pending'
                                 CHECK (auto_tag_mode IN ('pending', 'silent')),
     duplicate_detection_mode    TEXT    NOT NULL DEFAULT 'warn'

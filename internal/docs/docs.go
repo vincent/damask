@@ -12085,6 +12085,7 @@ const docTemplate = `{
                 "exif_keep",
                 "exif_keep_gps",
                 "locked_taxonomy",
+                "mcp_enabled",
                 "version_retention_count"
             ],
             "properties": {
@@ -12104,6 +12105,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "locked_taxonomy": {
+                    "type": "boolean"
+                },
+                "mcp_enabled": {
                     "type": "boolean"
                 },
                 "version_retention_count": {
@@ -12742,6 +12746,7 @@ const docTemplate = `{
                 "exif_keep_gps",
                 "id",
                 "locked_taxonomy",
+                "mcp_enabled",
                 "name",
                 "updated_at",
                 "version_retention_count"
@@ -12781,6 +12786,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "locked_taxonomy": {
+                    "type": "boolean"
+                },
+                "mcp_enabled": {
                     "type": "boolean"
                 },
                 "name": {

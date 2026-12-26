@@ -272,6 +272,7 @@ type UpdateWorkspaceSettingsRequest struct {
 	ExifKeepGPS            bool    `json:"exif_keep_gps"`
 	LockedTaxonomy         *bool   `json:"locked_taxonomy"`
 	AutoTagEnabled         *bool   `json:"auto_tag_enabled"`
+	MCPEnabled             *bool   `json:"mcp_enabled"`
 	AutoTagMode            *string `json:"auto_tag_mode"`
 	DuplicateDetectionMode *string `json:"duplicate_detection_mode"`
 }

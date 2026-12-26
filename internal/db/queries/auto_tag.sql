@@ -27,3 +27,9 @@ SET auto_tag_enabled = ?,
     auto_tag_mode    = ?,
     updated_at       = datetime('now')
 WHERE id = ?;
+
+-- name: UpdateWorkspaceMCPEnabled :exec
+UPDATE workspaces
+SET mcp_enabled = ?,
+    updated_at  = datetime('now')
+WHERE id = ?;
