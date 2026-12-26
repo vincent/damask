@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -206,5 +207,66 @@ func TestJobWorkflowHTTPRequest_WorkflowDeletedIsPermanentNoop(t *testing.T) {
 	}
 	if hits.Load() != 0 {
 		t.Fatal("no request may be sent for a deleted workflow")
+	}
+}
+
+// failingStepRuns fails the step writes that record a settled outcome.
+type failingStepRuns struct {
+	repository.WorkflowRunRepository
+	err error
+}
+
+func (f failingStepRuns) SetStepFailed(context.Context, string, string) error    { return f.err }
+func (f failingStepRuns) SetStepCompleted(context.Context, string, string) error { return f.err }
+
+// breakSettlement makes the job server's executor unable to save outcomes.
+func breakSettlement(js *JobServer, workflows *memory.WorkflowRepo, runs *memory.WorkflowRunRepo) {
+	js.workflowExec = workflow.NewExecutor(workflow.Deps{
+		Workflows: workflows,
+		Runs:      failingStepRuns{WorkflowRunRepository: runs, err: errors.New("database is locked")},
+		Queue:     &captureQueue{},
+	})
+}
+
+func TestJobWorkflowHTTPRequest_SettlementFailureIsNotReportedAsSuccess(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+	}{
+		"delivered": {http.StatusOK},
+		"rejected":  {http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := statusServer(t, tc.status, &hits)
+			js, job, runs, workflows := newHTTPRequestJobEnvWF(t, srv.URL)
+			breakSettlement(js, workflows, runs)
+
+			job.Attempts = 1
+			err := js.jobWorkflowHTTPRequest(context.Background(), job)
+			if err == nil || queue.IsPermanent(err) || !strings.Contains(err.Error(), "database is locked") {
+				t.Fatalf("expected a retryable settlement error while attempts remain, got %v", err)
+			}
+
+			job.Attempts = queue.MaxAttemptsFor(job.Type)
+			err = js.jobWorkflowHTTPRequest(context.Background(), job)
+			if !queue.IsPermanent(err) || !strings.Contains(err.Error(), "database is locked") {
+				t.Fatalf("expected a permanent settlement error on the last attempt, got %v", err)
+			}
+		})
+	}
+}
+
+func TestJobWorkflowHTTPRequest_DownstreamRunFailureDoesNotRetryDelivery(t *testing.T) {
+	// A delivered request whose run then fails is a recorded outcome, not a
+	// settlement failure: the job must not ask the queue to send it again.
+	var hits atomic.Int32
+	srv := statusServer(t, http.StatusOK, &hits)
+	js, job, _, _ := newHTTPRequestJobEnvWF(t, srv.URL)
+	job.Attempts = 1
+	if err := js.jobWorkflowHTTPRequest(context.Background(), job); err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("expected a single delivery, got %d", hits.Load())
 	}
 }

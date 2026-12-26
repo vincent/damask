@@ -302,6 +302,21 @@ func (e *Executor) finalizeRun(
 	rc *RunContext,
 	runErr error,
 ) error {
+	runErr, _ = e.finalizeRunDetailed(ctx, wf, runID, rc, runErr)
+	return runErr
+}
+
+// finalizeRunDetailed persists the run's final state and reports failures.
+// It returns the run error (including a failure to persist when the run
+// itself succeeded) and, separately, the persistence error alone, for
+// callers that must tell "the run failed" from "the result was not saved".
+func (e *Executor) finalizeRunDetailed(
+	ctx context.Context,
+	wf repository.Workflow,
+	runID string,
+	rc *RunContext,
+	runErr error,
+) (error, error) { //nolint:revive // (run error, persist error) are deliberately distinct
 	status := workflowRunStatusCompleted
 	if runErr != nil {
 		status = workflowRunStatusFailed
@@ -320,7 +335,7 @@ func (e *Executor) finalizeRun(
 	if runErr != nil {
 		e.reportRunFailure(ctx, wf, runID, rc, runErr)
 	}
-	return runErr
+	return runErr, finalErr
 }
 
 func (e *Executor) reportRunFailure(

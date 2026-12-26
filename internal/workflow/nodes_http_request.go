@@ -324,6 +324,9 @@ type httpEventData struct {
 // SettleHTTPRequest records the final outcome of a queued http_request node
 // and continues the run from its out port (success) or error port (sendErr
 // non-nil, after the queue's retries are exhausted or for a permanent error).
+// It returns an error only when settlement did not take effect (workflow or
+// step could not be loaded or saved); a run that fails as a result is
+// recorded on the run and is not an error here.
 func (e *Executor) SettleHTTPRequest(
 	ctx context.Context,
 	cont NodeContinuation,
@@ -381,7 +384,13 @@ func (e *Executor) SettleHTTPRequest(
 			return nil
 		}
 	}
-	return e.finalizeRun(ctx, wf, cont.RunID, rc, runErr)
+	// A failing run (including this node's own failed delivery) is recorded
+	// on the run itself; only a failure to save that result is returned, so
+	// the caller retries settlement exactly when it did not take effect.
+	if _, persistErr := e.finalizeRunDetailed(ctx, wf, cont.RunID, rc, runErr); persistErr != nil {
+		return fmt.Errorf("record run result: %w", persistErr)
+	}
+	return nil
 }
 
 // settleHTTPStep moves the invoking step (completed with the "continued"

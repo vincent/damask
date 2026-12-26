@@ -315,8 +315,8 @@ func TestHTTPRequestNode_SettleFailureWithoutErrorPortFailsRun(t *testing.T) {
 	_ = json.Unmarshal([]byte(q.jobs[0].Payload), &p)
 
 	sendErr := errors.New("connection refused")
-	if err := exec.SettleHTTPRequest(context.Background(), p.Continuation, nil, sendErr); !errors.Is(err, sendErr) {
-		t.Fatalf("expected sendErr, got %v", err)
+	if err := exec.SettleHTTPRequest(context.Background(), p.Continuation, nil, sendErr); err != nil {
+		t.Fatalf("a failed run is recorded, not returned: %v", err)
 	}
 	run, _ := runs.GetByID(context.Background(), "run_1")
 	if run.Status != workflowRunStatusFailed {
