@@ -368,6 +368,11 @@ func (e *Executor) SettleHTTPRequest(
 		return fmt.Errorf("record http_request step outcome: %w", err)
 	}
 	if !claimed {
+		// An earlier delivery already continued the run; never run the
+		// successors again, but repair the run's result if saving it failed.
+		if err = e.reconcileRun(ctx, wf, &graph, cont.RunID); err != nil {
+			return fmt.Errorf("record run result: %w", err)
+		}
 		return nil
 	}
 
@@ -383,23 +388,15 @@ func (e *Executor) SettleHTTPRequest(
 
 	successors := graph.Successors(cont.NodeID, port)
 	ctx = WithTriggerDepth(ctx, TriggerDepthFrom(ctx)+1)
-	runErr := e.walkSuccessors(ctx, &graph, successors, rc, cont.RunID, cont.WorkspaceID, cont.WorkflowID)
+	st := &runState{}
+	runErr := e.walkSuccessors(ctx, st, &graph, successors, rc, cont.RunID, cont.WorkspaceID, cont.WorkflowID)
 	if sendErr != nil && len(successors) == 0 {
 		runErr = sendErr
-	}
-
-	// The run was provisionally completed when the node paused. A failure
-	// always wins; a success must never turn a failure recorded meanwhile
-	// by a sibling settlement back into "completed" - so it is written
-	// only over a run that is not failed, checked atomically with the write.
-	var onlyIf []string
-	if runErr == nil {
-		onlyIf = []string{workflowRunStatusPending, workflowRunStatusRunning, workflowRunStatusCompleted}
 	}
 	// A failing run (including this node's own failed delivery) is recorded
 	// on the run itself; only a failure to save that result is returned, so
 	// the caller retries settlement exactly when it did not take effect.
-	if _, persistErr := e.finalizeRunDetailed(ctx, wf, cont.RunID, rc, runErr, onlyIf...); persistErr != nil {
+	if persistErr := e.finishInvocation(ctx, st, wf, cont.RunID, rc, runErr); persistErr != nil {
 		return fmt.Errorf("record run result: %w", persistErr)
 	}
 	return nil

@@ -72,7 +72,7 @@ func (s *JobServer) jobAutoTag(ctx context.Context, job dbgen.Job) error {
 
 	tags, err := s.runAutoTag(ctx, p)
 	if err != nil {
-		s.failContinuation(ctx, p.Continuation, err)
+		s.failContinuation(ctx, job, p.Continuation, err)
 		return err
 	}
 
@@ -89,8 +89,11 @@ func (s *JobServer) jobAutoTag(ctx context.Context, job dbgen.Job) error {
 			"node_id", p.Continuation.NodeID,
 			"error", resumeErr,
 		)
-		s.failContinuation(ctx, p.Continuation, resumeErr)
-		return fmt.Errorf("jobAutoTag: resume workflow: %w", resumeErr)
+		// Tags are applied: retrying would redo tagging and re-run
+		// downstream nodes, so the resume failure is terminal for the job.
+		resumeErr = queue.Permanent(fmt.Errorf("jobAutoTag: resume workflow: %w", resumeErr))
+		s.failContinuation(ctx, job, p.Continuation, resumeErr)
+		return resumeErr
 	}
 	return nil
 }

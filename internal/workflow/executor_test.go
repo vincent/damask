@@ -262,10 +262,14 @@ func TestExecutorFailAt_NoOpIfAlreadyFinalized(t *testing.T) {
 		TriggerData: `{}`,
 		Context:     `{}`,
 	})
+	// A failure is final: a later one is neither recorded nor reported.
+	// (A "completed" status is not final for a failure: it may be the
+	// provisional status an earlier executor wrote for a paused run.)
 	if err := runs.SetFinal(context.Background(), repository.SetWorkflowRunFinalParams{
 		ID:          "run_1",
-		Status:      "completed",
+		Status:      "failed",
 		Context:     `{}`,
+		Error:       ptr("first failure"),
 		CompletedAt: nowPtr(),
 	}); err != nil {
 		t.Fatalf("SetFinal() unexpected error: %v", err)
@@ -280,7 +284,7 @@ func TestExecutorFailAt_NoOpIfAlreadyFinalized(t *testing.T) {
 	})
 
 	cont := NodeContinuation{RunID: "run_1", NodeID: "would_be_next", WorkflowID: "wf_1", WorkspaceID: "ws_1"}
-	cause := errors.New("resume failed after run already completed")
+	cause := errors.New("resume failed after run already failed")
 	err := exec.FailAt(context.Background(), cont, cause)
 	if !errors.Is(err, cause) {
 		t.Fatalf("expected FailAt to return the cause error, got %v", err)
@@ -290,8 +294,8 @@ func TestExecutorFailAt_NoOpIfAlreadyFinalized(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByID() unexpected error: %v", err)
 	}
-	if run.Status != "completed" {
-		t.Fatalf("expected run status to remain completed, got %q", run.Status)
+	if run.Status != "failed" || run.Error == nil || *run.Error != "first failure" {
+		t.Fatalf("expected the first failure to remain, got %q %v", run.Status, run.Error)
 	}
 	if len(hub.published) != 0 {
 		t.Fatalf("expected no events published for an already-finalized run, got %+v", hub.published)

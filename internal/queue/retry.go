@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	dbgen "damask/server/internal/db/gen"
 )
 
 // permanentError marks an error as non-retryable.
@@ -27,6 +29,14 @@ func Permanent(err error) error {
 func IsPermanent(err error) bool {
 	var p *permanentError
 	return errors.As(err, &p)
+}
+
+// IsFinalAttempt reports whether returning err from this attempt of job will
+// fail it terminally (no more retries). job.Attempts is post-claim. Handlers
+// use it to defer terminal side effects (e.g. failing a paused workflow run)
+// until the queue has actually given up on the job.
+func IsFinalAttempt(job dbgen.Job, err error) bool {
+	return IsPermanent(err) || job.Attempts >= MaxAttemptsFor(job.Type)
 }
 
 const (

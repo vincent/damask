@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 
+	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/jobspec"
+	"damask/server/internal/queue"
 	"damask/server/internal/workflow"
 )
 
@@ -24,9 +26,9 @@ type OCRTextTrackPayload struct {
 	Continuation *workflow.NodeContinuation `json:"continuation,omitempty"`
 }
 
-func (s *JobServer) jobOCRTextTrack(ctx context.Context, rawPayload string) error {
+func (s *JobServer) jobOCRTextTrack(ctx context.Context, job dbgen.Job) error {
 	var p OCRTextTrackPayload
-	if err := json.Unmarshal([]byte(rawPayload), &p); err != nil {
+	if err := json.Unmarshal([]byte(job.Payload), &p); err != nil {
 		return fmt.Errorf("jobOCRTextTrack: unmarshal: %w", err)
 	}
 	text, wordCount, err := s.textTrackSvc.RunOCR(
@@ -41,7 +43,7 @@ func (s *JobServer) jobOCRTextTrack(ctx context.Context, rawPayload string) erro
 		p.OutputFormat,
 	)
 	if err != nil {
-		s.failContinuation(ctx, p.Continuation, err)
+		s.failContinuation(ctx, job, p.Continuation, err)
 		return err
 	}
 
@@ -59,8 +61,11 @@ func (s *JobServer) jobOCRTextTrack(ctx context.Context, rawPayload string) erro
 			"node_id", p.Continuation.NodeID,
 			"error", resumeErr,
 		)
-		s.failContinuation(ctx, p.Continuation, resumeErr)
-		return fmt.Errorf("jobOCRTextTrack: resume workflow: %w", resumeErr)
+		// The OCR text is stored: retrying would redo it and re-run
+		// downstream nodes, so the resume failure is terminal for the job.
+		resumeErr = queue.Permanent(fmt.Errorf("jobOCRTextTrack: resume workflow: %w", resumeErr))
+		s.failContinuation(ctx, job, p.Continuation, resumeErr)
+		return resumeErr
 	}
 	return nil
 }

@@ -106,7 +106,7 @@ func (s *JobServer) jobVariant(ctx context.Context, job dbgen.Job) error {
 		return fmt.Errorf("parse payload: %w", err)
 	}
 	if err := s.runVariantJob(ctx, job, p); err != nil {
-		s.failContinuation(ctx, p.Continuation, err)
+		s.failContinuation(ctx, job, p.Continuation, err)
 		return err
 	}
 	return nil
@@ -273,7 +273,9 @@ func (s *JobServer) finalizeVariant(
 					"node_id", p.Continuation.NodeID,
 					"error", resumeErr,
 				)
-				return resumeErr
+				// The variant is stored: retrying would rebuild it and re-run
+				// downstream nodes, so the resume failure is terminal.
+				return queue.Permanent(fmt.Errorf("resume workflow: %w", resumeErr))
 			}
 		}
 	}

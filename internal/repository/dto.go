@@ -534,9 +534,9 @@ type SetWorkflowRunFinalParams struct {
 	CompletedAt *time.Time
 	// OnlyIfStatusIn makes the write conditional on the run's current
 	// status being one of these (checked atomically with the update). When
-	// the condition does not hold the write is skipped without error. Empty
-	// means unconditional. It stops a stale writer, e.g. the provisional
-	// completion of a run that raced with an asynchronous node's settlement,
+	// the condition does not hold the write is skipped and SetFinal returns
+	// ErrRunAlreadyFinal. Empty means unconditional. It stops a stale
+	// writer, e.g. a branch finishing after a sibling recorded a failure,
 	// from overwriting a result that is already recorded.
 	OnlyIfStatusIn []string
 }

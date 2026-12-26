@@ -515,7 +515,7 @@ func TestActionAIImageDescription_Execute_WithContinuation(t *testing.T) {
 	triggerRC.Set(rcKeyContinuation, NodeContinuation{
 		RunID: "run_1", NodeID: "n_tag", WorkflowID: "wf_1", WorkspaceID: "ws_1",
 	})
-	port, updates, err := node.Execute(context.Background(), triggerRC, cfg(`{}`))
+	port, updates, err := node.Execute(withStepID(context.Background(), "step_1"), triggerRC, cfg(`{}`))
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -527,6 +527,9 @@ func TestActionAIImageDescription_Execute_WithContinuation(t *testing.T) {
 	}
 	if tracks.lastCall.Continuation == nil {
 		t.Fatal("expected continuation to be passed to TextTracks.CreateAIImageDescription")
+	}
+	if c := tracks.lastCall.Continuation; c.StepID != "step_1" {
+		t.Errorf("expected continuation to carry the step id, got %q", c.StepID)
 	}
 }
 
@@ -608,7 +611,7 @@ func TestActionOCR_Execute_WithContinuation(t *testing.T) {
 	triggerRC.Set(rcKeyContinuation, NodeContinuation{
 		RunID: "run_1", NodeID: "n_tag", WorkflowID: "wf_1", WorkspaceID: "ws_1",
 	})
-	port, updates, err := node.Execute(context.Background(), triggerRC, cfg(`{}`))
+	port, updates, err := node.Execute(withStepID(context.Background(), "step_1"), triggerRC, cfg(`{}`))
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -620,6 +623,9 @@ func TestActionOCR_Execute_WithContinuation(t *testing.T) {
 	}
 	if tracks.lastOCR.Continuation == nil {
 		t.Fatal("expected continuation to be passed to TextTracks.CreateOCR")
+	}
+	if c := tracks.lastOCR.Continuation; c.StepID != "step_1" {
+		t.Errorf("expected continuation to carry the step id, got %q", c.StepID)
 	}
 }
 
@@ -746,7 +752,7 @@ func TestActionAutoTag_Execute_WithContinuation(t *testing.T) {
 	triggerRC.Set(rcKeyContinuation, NodeContinuation{
 		RunID: "run_1", NodeID: "n_next", WorkflowID: "wf_1", WorkspaceID: "ws_1",
 	})
-	port, _, err := node.Execute(context.Background(), triggerRC, cfg(`{}`))
+	port, _, err := node.Execute(withStepID(context.Background(), "step_1"), triggerRC, cfg(`{}`))
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -755,6 +761,9 @@ func TestActionAutoTag_Execute_WithContinuation(t *testing.T) {
 	}
 	if autoTag.lastContinuation == nil {
 		t.Fatal("expected continuation to be passed to AutoTag.Enqueue")
+	}
+	if c := autoTag.lastContinuation; c.StepID != "step_1" {
+		t.Errorf("expected continuation to carry the step id, got %q", c.StepID)
 	}
 }
 
@@ -804,5 +813,21 @@ func TestActionShare_Execute_OK(t *testing.T) {
 	}
 	if updates["share_id"] == "" {
 		t.Errorf("expected non-empty share_id in updates, got %v", updates)
+	}
+}
+
+func TestAsyncNodes_ContinuationWithoutStepIDIsAnError(t *testing.T) {
+	t.Parallel()
+	tracks := &stubTextTrackManager{trackID: "trk_1"}
+	node := ocrNode{deps: ocrDeps(tracks), schema: ocrSchemaFn()}
+	triggerRC := rc("workspace_id", "ws_1", "asset_id", "ast_1")
+	triggerRC.Set(rcKeyContinuation, NodeContinuation{
+		RunID: "run_1", NodeID: "n_tag", WorkflowID: "wf_1", WorkspaceID: "ws_1",
+	})
+	if _, _, err := node.Execute(context.Background(), triggerRC, cfg(`{}`)); err == nil {
+		t.Fatal("a deferred step without a step id could never be settled")
+	}
+	if tracks.lastOCR.Continuation != nil {
+		t.Fatal("no job may be queued without a step id")
 	}
 }

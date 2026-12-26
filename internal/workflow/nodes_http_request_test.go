@@ -540,8 +540,8 @@ func TestHTTPRequestNode_SettleReturnsStepPersistFailureWithoutContinuing(t *tes
 			if len(*env.seen) != 0 {
 				t.Fatal("successors must not run when the outcome could not be recorded")
 			}
-			if run, _ := env.runs.GetByID(context.Background(), "run_1"); run.Status != workflowRunStatusCompleted {
-				t.Fatalf("run must keep its provisional status, got %q", run.Status)
+			if run, _ := env.runs.GetByID(context.Background(), "run_1"); run.Status != workflowRunStatusRunning {
+				t.Fatalf("paused run must stay running, got %q", run.Status)
 			}
 		})
 	}
@@ -560,8 +560,7 @@ func TestHTTPRequestNode_SettleSuccessNeverOverwritesRecordedFailure(t *testing.
 	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
 	p := env.payload(t)
 
-	// A sibling settlement recorded a failure between the provisional
-	// completion and this settlement.
+	// A sibling settlement recorded a failure while this node was paused.
 	failure := "sibling delivery failed"
 	if err := env.runs.SetFinal(context.Background(), repository.SetWorkflowRunFinalParams{
 		ID: "run_1", Status: workflowRunStatusFailed, Context: "{}", Error: &failure,
