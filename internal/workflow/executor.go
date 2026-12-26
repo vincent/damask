@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	workflowRunStatusPending    = "pending"
 	workflowRunStatusRunning    = "running"
 	workflowRunStatusCompleted  = "completed"
 	workflowRunStatusFailed     = "failed"
@@ -135,6 +136,7 @@ func (e *Executor) executeNode(
 		return err
 	}
 
+	ctx = withStepID(ctx, step.ID)
 	policy := retryPolicyFromConfig(node.Config)
 	var outPort string
 	var updates map[string]any
@@ -181,8 +183,14 @@ func (e *Executor) executeNode(
 	rc.Delete(rcKeyContinuation)
 
 	span.SetAttributes(attribute.String("workflow.output_port", outPort))
-	_ = e.deps.Runs.SetStepCompleted(ctx, stepID, mustJSON(rc))
-	e.publishStepEvent(ctx, workspaceID, rc, runID, workflowID, node.ID, workflowRunStatusCompleted, "")
+	if d, ok := n.(StepDeferrer); ok && outPort == portContinued && d.DefersStepCompletion() {
+		// The queued job may already have settled this step by now; writing
+		// "completed" here could overwrite its outcome. It records the result.
+		span.SetAttributes(attribute.Bool("workflow.step_deferred", true))
+	} else {
+		_ = e.deps.Runs.SetStepCompleted(ctx, stepID, mustJSON(rc))
+		e.publishStepEvent(ctx, workspaceID, rc, runID, workflowID, node.ID, workflowRunStatusCompleted, "")
+	}
 
 	err = e.walkSuccessors(ctx, g, g.Successors(node.ID, outPort), rc, runID, workspaceID, workflowID)
 	return err
@@ -301,6 +309,25 @@ func (e *Executor) finalizeRun(
 	rc *RunContext,
 	runErr error,
 ) error {
+	// Only a run that has not been given a result yet: when an asynchronous
+	// node (http_request) settled first, its result must not be overwritten.
+	runErr, _ = e.finalizeRunDetailed(ctx, wf, runID, rc, runErr,
+		workflowRunStatusPending, workflowRunStatusRunning)
+	return runErr
+}
+
+// finalizeRunDetailed persists the run's final state and reports failures.
+// It returns the run error (including a failure to persist when the run
+// itself succeeded) and, separately, the persistence error alone, for
+// callers that must tell "the run failed" from "the result was not saved".
+func (e *Executor) finalizeRunDetailed(
+	ctx context.Context,
+	wf repository.Workflow,
+	runID string,
+	rc *RunContext,
+	runErr error,
+	onlyIfStatusIn ...string,
+) (error, error) {
 	status := workflowRunStatusCompleted
 	if runErr != nil {
 		status = workflowRunStatusFailed
@@ -311,6 +338,8 @@ func (e *Executor) finalizeRun(
 		Context:     mustJSON(rc),
 		Error:       errStringPtr(runErr),
 		CompletedAt: nowPtr(),
+
+		OnlyIfStatusIn: onlyIfStatusIn,
 	})
 	if finalErr != nil && runErr == nil {
 		runErr = finalErr
@@ -319,7 +348,7 @@ func (e *Executor) finalizeRun(
 	if runErr != nil {
 		e.reportRunFailure(ctx, wf, runID, rc, runErr)
 	}
-	return runErr
+	return runErr, finalErr
 }
 
 func (e *Executor) reportRunFailure(

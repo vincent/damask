@@ -36,6 +36,9 @@ const (
 	localMaxAttempts = 2
 	// AI/network-bound work: 429s and provider blips deserve more retries.
 	networkMaxAttempts = 4
+	// Outbound webhooks: receivers are often briefly down for deploys;
+	// 5 attempts spans ~7.5 min of backoff (30s, 1m, 2m, 4m).
+	webhookMaxAttempts = 5
 
 	retryBackoffBase = 30 * time.Second
 	retryBackoffCap  = 15 * time.Minute
@@ -59,6 +62,7 @@ var maxAttemptsByType = map[string]int64{
 	JobTypeIngestPoll:                  networkMaxAttempts,
 	JobTypeIngestFetch:                 networkMaxAttempts,
 	JobTypeExportRun:                   networkMaxAttempts,
+	JobTypeWorkflowHTTPRequest:         webhookMaxAttempts,
 
 	// Local CPU-bound jobs.
 	JobTypeVersionThumbnail:  localMaxAttempts,
@@ -89,6 +93,7 @@ var timeoutByType = map[string]time.Duration{
 	JobTypeImageSmartCrop:              networkJobTimeout,
 	JobTypeAutoTag:                     networkJobTimeout,
 	JobTypeIngestPoll:                  networkJobTimeout,
+	JobTypeWorkflowHTTPRequest:         networkJobTimeout,
 	// Network-bound like poll, but fetch downloads whole assets — keep the
 	// longer default so large files on slow sources don't time out.
 	JobTypeIngestFetch: defaultJobTimeout,

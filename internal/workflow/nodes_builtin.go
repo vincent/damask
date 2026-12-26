@@ -51,6 +51,15 @@ type ContinuationInjector interface {
 	InjectContinuation(rc *RunContext, g *Graph, nodeID, runID, workflowID, workspaceID string)
 }
 
+// StepDeferrer is an optional interface for nodes that hand the rest of
+// their work to a queued job which later records the step's real outcome
+// (http_request). The executor then leaves the step "running" when the node
+// returns the continued port, instead of writing a provisional "completed"
+// that a fast job could race with and overwrite.
+type StepDeferrer interface {
+	DefersStepCompletion() bool
+}
+
 func mustConfigSchema(raw string) json.RawMessage {
 	return json.RawMessage(raw)
 }

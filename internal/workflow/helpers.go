@@ -338,3 +338,17 @@ func rcGetVersionNum(rc *RunContext) int64 {
 func retryPolicyFromConfig(_ json.RawMessage) RetryPolicy {
 	return DefaultRetryPolicy()
 }
+
+type stepIDKey struct{}
+
+// withStepID makes the id of the step record being executed available to
+// the node through its context (see stepIDFrom). It travels in the context
+// rather than the run context so it is not persisted in snapshots.
+func withStepID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, stepIDKey{}, id)
+}
+
+func stepIDFrom(ctx context.Context) string {
+	id, _ := ctx.Value(stepIDKey{}).(string)
+	return id
+}

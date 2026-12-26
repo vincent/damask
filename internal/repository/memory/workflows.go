@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -286,7 +287,7 @@ func (r *WorkflowRunRepo) SetStatus(_ context.Context, id, status string) error 
 		return apperr.ErrNotFound
 	}
 	run.Status = status
-	if status == "running" {
+	if status == stepStatusRunning {
 		now := time.Now().UTC()
 		run.StartedAt = &now
 	}
@@ -300,6 +301,9 @@ func (r *WorkflowRunRepo) SetFinal(_ context.Context, p repository.SetWorkflowRu
 	run, ok := r.runs[p.ID]
 	if !ok {
 		return apperr.ErrNotFound
+	}
+	if len(p.OnlyIfStatusIn) > 0 && !slices.Contains(p.OnlyIfStatusIn, run.Status) {
+		return nil
 	}
 	run.Status = p.Status
 	run.Context = p.Context
@@ -392,6 +396,32 @@ func (r *WorkflowRunRepo) SetStepCompleted(_ context.Context, id, outputCtx stri
 	step.CompletedAt = &now
 	r.steps[id] = step
 	return nil
+}
+
+// stepStatusRunning is the status of an in-flight step (and run).
+const stepStatusRunning = "running"
+
+func (r *WorkflowRunRepo) SettleStep(
+	_ context.Context,
+	id, status string,
+	outputCtx, errMsg *string,
+) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	step, ok := r.steps[id]
+	if !ok {
+		return false, apperr.ErrNotFound
+	}
+	if step.Status != stepStatusRunning {
+		return false, nil
+	}
+	now := time.Now().UTC()
+	step.Status = status
+	step.OutputCtx = outputCtx
+	step.Error = errMsg
+	step.CompletedAt = &now
+	r.steps[id] = step
+	return true, nil
 }
 
 func (r *WorkflowRunRepo) IncrementStepAttempt(_ context.Context, id string) error {

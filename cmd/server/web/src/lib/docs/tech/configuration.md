@@ -22,6 +22,12 @@ Damask is configured via environment variables. All variables are optional unles
 
 See the [Storage guide](storage) for S3 and SFTP options.
 
+## Workflow HTTP requests
+
+| Variable                         | Default | Description                                                                                                                       |
+| -------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `false` | Set to `true` to let workflow **HTTP Request** nodes reach loopback, private (RFC 1918) and link-local addresses. Off to prevent SSRF |
+
 ## Outgoing emails (SMTP)
 
 Required to send invite emails, password reset links, and ingress failure notifications.

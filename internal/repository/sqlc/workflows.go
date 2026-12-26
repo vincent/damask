@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"damask/server/internal/apperr"
@@ -322,17 +323,20 @@ func (r *workflowRunRepo) SetFinal(ctx context.Context, p repository.SetWorkflow
 	if completedAt == nil {
 		completedAt = func() *time.Time { now := time.Now().UTC(); return &now }()
 	}
-	res, err := r.writerDB.ExecContext(
-		ctx,
-		`UPDATE workflow_runs SET status = ?, context = ?, error = ?, completed_at = ? WHERE id = ?`,
-		p.Status,
-		p.Context,
-		p.Error,
-		completedAt,
-		p.ID,
-	)
+	query := `UPDATE workflow_runs SET status = ?, context = ?, error = ?, completed_at = ? WHERE id = ?`
+	args := []any{p.Status, p.Context, p.Error, completedAt, p.ID}
+	if len(p.OnlyIfStatusIn) > 0 {
+		query += ` AND status IN (?` + strings.Repeat(`, ?`, len(p.OnlyIfStatusIn)-1) + `)`
+		for _, status := range p.OnlyIfStatusIn {
+			args = append(args, status)
+		}
+	}
+	res, err := r.writerDB.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
+	}
+	if len(p.OnlyIfStatusIn) > 0 {
+		return nil // a skipped conditional write is not an error
 	}
 	return requireRowsAffected(res)
 }
@@ -418,6 +422,41 @@ func (r *workflowRunRepo) SetStepCompleted(ctx context.Context, id, outputCtx st
 		return err
 	}
 	return requireRowsAffected(res)
+}
+
+func (r *workflowRunRepo) SettleStep(
+	ctx context.Context,
+	id, status string,
+	outputCtx, errMsg *string,
+) (bool, error) {
+	res, err := r.writerDB.ExecContext(
+		ctx,
+		`UPDATE workflow_run_steps SET status = ?, output_ctx = ?, error = ?, completed_at = ? WHERE id = ? AND status = 'running'`,
+		status,
+		outputCtx,
+		errMsg,
+		time.Now().UTC(),
+		id,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	var exists int
+	row := r.writerDB.QueryRowContext(ctx, `SELECT 1 FROM workflow_run_steps WHERE id = ?`, id)
+	if err = row.Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, apperr.ErrNotFound
+		}
+		return false, err
+	}
+	return false, nil
 }
 
 func (r *workflowRunRepo) IncrementStepAttempt(ctx context.Context, id string) error {

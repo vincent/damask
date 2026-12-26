@@ -25,6 +25,7 @@ import (
 	"damask/server/internal/storage"
 	"damask/server/internal/transform"
 	"damask/server/internal/visualsimilarity"
+	"damask/server/internal/webhook"
 	"damask/server/internal/workflow"
 )
 
@@ -121,6 +122,7 @@ type JobServer struct {
 	textTrackSvc      textTrackService
 	storageSvc        ingress.StorageLimitChecker
 	visualSimilarity  *visualsimilarity.Service
+	webhookClient     *webhook.Client
 }
 
 // Deps holds every dependency required to construct a [JobServer]. Fields
@@ -206,6 +208,9 @@ func NewJobServer(deps Deps) *JobServer {
 		trf:               deps.Transformer,
 		workflowExec:      deps.WorkflowExec,
 		visualSimilarity:  visualsimilarity.NewService(deps.Queries, deps.SQLDB),
+		webhookClient: webhook.NewClient(webhook.Options{
+			AllowPrivate: deps.Config != nil && deps.Config.WebhookAllowPrivate,
+		}),
 	}
 }
 
@@ -299,6 +304,9 @@ func (s *JobServer) RegisterJobHandlers() {
 
 	// Auto-tagging.
 	reg(queue.JobTypeAutoTag, s.jobAutoTag)
+
+	// Workflow outbound HTTP requests / webhooks.
+	reg(queue.JobTypeWorkflowHTTPRequest, s.jobWorkflowHTTPRequest)
 
 	// Maintenance jobs.
 	reg(queue.JobTypePurgeDeletedFields, s.jobPurgeDeletedFields)
