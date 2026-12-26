@@ -85,6 +85,79 @@ export interface paths {
       };
     };
   };
+  readonly "/api/v1/api-tokens": {
+    /** Returns the caller's tokens (including revoked ones) for the current workspace, newest first. Secrets are never returned. Not callable with an API token. */
+    readonly get: {
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: readonly definitions["api.PersonalTokenResponse"][];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Called with an API token */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+    /** Issues a long-lived bearer token (prefixed "dmk_") for integrations such as CMS plugins and scripts. Send it as "Authorization: Bearer <token>". The token's role caps your workspace role. The plaintext token is only returned in this response. Not callable with an API token. */
+    readonly post: {
+      readonly parameters: {
+        readonly body: {
+          /** Token settings */
+          readonly body: definitions["api.CreatePersonalTokenRequest"];
+        };
+      };
+      readonly responses: {
+        /** Created */
+        readonly 201: {
+          readonly schema: definitions["api.CreatedPersonalTokenResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Role exceeds yours, or called with an API token */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Validation failed */
+        readonly 422: {
+          readonly schema: definitions["api.ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/api-tokens/{id}": {
+    /** Immediately invalidates the token. Not callable with an API token. */
+    readonly delete: {
+      readonly parameters: {
+        readonly path: {
+          /** Token ID */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** No Content */
+        readonly 204: never;
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Called with an API token */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Token not found or already revoked */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
   readonly "/api/v1/assets": {
     /** Returns a paginated list of assets. The behaviour is controlled by query parameters: <ul> <li><strong>q</strong> — Full-text search across filenames and custom field text values.</li> <li><strong>tags</strong> — Comma-separated tag names. Returns only assets that have ALL listed tags (AND logic).</li> <li><strong>folder_id</strong> — Filter by folder. Use <code>root</code> to list assets with no folder in a project.</li> <li><strong>project_id</strong> — Filter by project (required when folder_id=root).</li> <li><strong>mime</strong> — Filter by MIME type prefix (e.g. <code>image/</code> or <code>video/mp4</code>).</li> <li><strong>sort</strong> — Sort order: <code>created_at_desc</code> (default), <code>created_at_asc</code>, <code>size_asc</code>, <code>size_desc</code>, <code>id_asc</code>, <code>id_desc</code>, <code>taken_at</code>, <code>taken_at_desc</code>.</li> <li><strong>limit</strong> — Page size, 1–100 (default 50).</li> <li><strong>cursor</strong> — Opaque cursor from the previous page's <code>next_cursor</code> field.</li> <li><strong>field[key]</strong> — Filter by custom field value, e.g. <code>field[status]=published</code>.</li> </ul> */
     readonly get: {
@@ -2535,6 +2608,295 @@ export interface paths {
       };
     };
   };
+  readonly "/api/v1/publish-targets": {
+    readonly get: {
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: readonly definitions["api.PublishTargetResponse"][];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+    /** Configures pushing a project's assets into a CMS media library. target_type "wordpress" uses the core REST API with an Application Password (no plugin needed). Credentials are encrypted at rest and never returned. Owner only. */
+    readonly post: {
+      readonly parameters: {
+        readonly body: {
+          /** Target */
+          readonly body: definitions["api.PublishTargetRequest"];
+        };
+      };
+      readonly responses: {
+        /** Created */
+        readonly 201: {
+          readonly schema: definitions["api.PublishTargetResponse"];
+        };
+        /** Not authenticated */
+        readonly 401: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Not an owner */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Project not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Validation failed */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/publish-targets/renditions": {
+    /** Returns "original" plus every variant definition (by stable variant key) present on the project's current versions, with how many assets have it. */
+    readonly get: {
+      readonly parameters: {
+        readonly query: {
+          /** Project ID */
+          readonly project_id: string;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: readonly definitions["api.PublishRenditionResponse"][];
+        };
+        /** Project not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** project_id missing */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/publish-targets/validate": {
+    /** Connects to the remote with the given settings and checks the credentials can upload media. Owner only. */
+    readonly post: {
+      readonly parameters: {
+        readonly body: {
+          /** Settings */
+          readonly body: definitions["api.ValidatePublishConfigRequest"];
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: { readonly [key: string]: boolean };
+        };
+        /** Not an owner */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Invalid settings or remote rejected them */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/publish-targets/{id}": {
+    readonly get: {
+      readonly parameters: {
+        readonly path: {
+          /** Target ID */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: definitions["api.PublishTargetResponse"];
+        };
+        /** Not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+    /** Full update. target_config is optional; empty values inside it keep the stored ones, unless the site changes: then every value (including the password) must be re-entered, and the change is refused once the target has published anything. Owner only, session only. */
+    readonly put: {
+      readonly parameters: {
+        readonly path: {
+          /** Target ID */
+          readonly id: string;
+        };
+        readonly body: {
+          /** Target */
+          readonly body: definitions["api.PublishTargetRequest"];
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: definitions["api.PublishTargetResponse"];
+        };
+        /** Not an owner */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Site change on a target that has already published */
+        readonly 409: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Validation failed */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+    /** Removes the target, its run history and asset mapping. Media already published remotely is not deleted. Owner only. */
+    readonly delete: {
+      readonly parameters: {
+        readonly path: {
+          /** Target ID */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** No Content */
+        readonly 204: never;
+        /** Not an owner */
+        readonly 403: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/publish-targets/{id}/items": {
+    /** Maps Damask asset ids to remote media ids and URLs. */
+    readonly get: {
+      readonly parameters: {
+        readonly path: {
+          /** Target ID */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: readonly definitions["api.PublishItemResponse"][];
+        };
+        /** Not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/publish-targets/{id}/run": {
+    /** Enqueues a run that creates, updates or deletes remote media to match the selection. Editor or above. */
+    readonly post: {
+      readonly parameters: {
+        readonly path: {
+          /** Target ID */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** Accepted */
+        readonly 202: {
+          readonly schema: definitions["api.PublishRunResponse"];
+        };
+        /** Not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** A run is already pending or running */
+        readonly 409: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/publish-targets/{id}/runs": {
+    readonly get: {
+      readonly parameters: {
+        readonly path: {
+          /** Target ID */
+          readonly id: string;
+        };
+        readonly query: {
+          /** Page size (max 100) */
+          readonly limit?: number;
+          /** Offset */
+          readonly offset?: number;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: readonly definitions["api.PublishRunResponse"][];
+        };
+        /** Not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/publish-targets/{id}/runs/{runID}": {
+    readonly get: {
+      readonly parameters: {
+        readonly path: {
+          /** Target ID */
+          readonly id: string;
+          /** Run ID */
+          readonly runID: string;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: definitions["api.PublishRunResponse"];
+        };
+        /** Not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/api/v1/publish-targets/{id}/validate": {
+    readonly post: {
+      readonly parameters: {
+        readonly path: {
+          /** Target ID */
+          readonly id: string;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: { readonly [key: string]: boolean };
+        };
+        /** Not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Remote rejected the settings */
+        readonly 422: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
   readonly "/api/v1/recipes": {
     /** Returns the read-only built-in recipes followed by the workspace's saved recipes (by name). Use the recipe JSON as the params of a <code>recipe</code> variant. */
     readonly get: {
@@ -3975,7 +4337,7 @@ export interface paths {
     };
   };
   readonly "/e/{token}": {
-    /** Unauthenticated. Always serves whatever version is current at request time. Returns Cache-Control: public, no-cache so CDNs revalidate on every request, but sets ETag from the version's content hash so a CDN can serve a 304 when the content hasn't changed. */
+    /** Unauthenticated. Always serves whatever version is current at request time. Returns Cache-Control: public, no-cache so CDNs revalidate on every request, but sets ETag from the version's content hash so a CDN can serve a 304 when the content hasn't changed. Raster images, video and audio are served inline; other types (SVG, HTML, PDF...) as attachments. Every response is sandboxed (CSP sandbox, nosniff). */
     readonly get: {
       readonly parameters: {
         readonly path: {
@@ -4022,6 +4384,35 @@ export interface paths {
         /** Not Modified (ETag matched) */
         readonly 304: never;
         /** Token not found */
+        readonly 404: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+        /** Token revoked */
+        readonly 410: {
+          readonly schema: definitions["api.ErrorResponse"];
+        };
+      };
+    };
+  };
+  readonly "/e/{token}/variants/{key}": {
+    /** Unauthenticated. key is the version-independent variant key from EmbedTokenResponse.variants (e.g. "image_resize-1a2b3c4d"): after a new version is uploaded and its variants rebuilt, the same URL serves the new rendition. Same cache semantics as GET /e/:token. */
+    readonly get: {
+      readonly parameters: {
+        readonly path: {
+          /** 16-char base62 embed token (optionally slug-prefixed) */
+          readonly token: string;
+          /** Variant key */
+          readonly key: string;
+        };
+      };
+      readonly responses: {
+        /** OK */
+        readonly 200: {
+          readonly schema: unknown;
+        };
+        /** Not Modified (ETag matched) */
+        readonly 304: never;
+        /** Token or variant not found */
         readonly 404: {
           readonly schema: definitions["api.ErrorResponse"];
         };
@@ -4553,6 +4944,16 @@ export interface definitions {
     /** @description "editor" or "viewer" */
     readonly role: string;
   };
+  readonly "api.CreatePersonalTokenRequest": {
+    /** @description ExpiresAt is an optional RFC3339 timestamp; omit for a non-expiring token. */
+    readonly expires_at?: string;
+    readonly name: string;
+    /**
+     * @description Role caps what the token can do; it may not exceed your own role.
+     * @enum {string}
+     */
+    readonly role: "viewer" | "editor" | "owner";
+  };
   readonly "api.CreateProjectRequest": {
     readonly color: string;
     readonly description: string;
@@ -4590,6 +4991,18 @@ export interface definitions {
   readonly "api.CreateWorkspaceRequest": {
     readonly name: string;
   };
+  readonly "api.CreatedPersonalTokenResponse": {
+    readonly created_at: string;
+    readonly expires_at?: string;
+    readonly id: string;
+    readonly last_used_at?: string;
+    readonly name: string;
+    readonly revoked_at?: string;
+    readonly role: string;
+    /** @description Token is the plaintext secret. It is never retrievable again. */
+    readonly token: string;
+    readonly token_prefix: string;
+  };
   readonly "api.DraftGenerateResponse": {
     readonly draft_key: string;
   };
@@ -4615,6 +5028,14 @@ export interface definitions {
     readonly public_url: string;
     readonly revoked: boolean;
     readonly thumb_url: string;
+    /** @description Variants are public URLs for the current version's ready variants. */
+    readonly variants: readonly definitions["api.EmbedVariantResponse"][];
+  };
+  readonly "api.EmbedVariantResponse": {
+    readonly key: string;
+    readonly title?: string;
+    readonly type: string;
+    readonly url: string;
   };
   readonly "api.ErrorResponse": {
     readonly error: string;
@@ -4806,6 +5227,16 @@ export interface definitions {
   readonly "api.PatchProjectFieldsRequest": {
     readonly values: readonly definitions["api.FieldValueInput"][];
   };
+  readonly "api.PersonalTokenResponse": {
+    readonly created_at: string;
+    readonly expires_at?: string;
+    readonly id: string;
+    readonly last_used_at?: string;
+    readonly name: string;
+    readonly revoked_at?: string;
+    readonly role: string;
+    readonly token_prefix: string;
+  };
   readonly "api.ProjectResponse": {
     readonly asset_count: number;
     readonly color?: string;
@@ -4830,6 +5261,76 @@ export interface definitions {
     readonly has_password: boolean;
     readonly id: string;
     readonly label: string;
+  };
+  readonly "api.PublishItemResponse": {
+    readonly asset_id: string;
+    readonly remote_id: string;
+    readonly remote_url: string;
+    readonly synced_at: string;
+  };
+  readonly "api.PublishRenditionResponse": {
+    readonly count: number;
+    readonly key: string;
+    readonly title?: string;
+    readonly type: string;
+  };
+  readonly "api.PublishRunResponse": {
+    readonly completed_at?: string;
+    readonly created_at: string;
+    readonly error?: string;
+    readonly id: string;
+    readonly items_created: number;
+    readonly items_deleted: number;
+    readonly items_failed: number;
+    readonly items_skipped: number;
+    readonly items_total: number;
+    readonly items_updated: number;
+    readonly publish_target_id: string;
+    readonly started_at?: string;
+    /** @description pending, running, done or failed */
+    readonly status: string;
+    readonly triggered_by?: string;
+  };
+  readonly "api.PublishTargetRequest": {
+    readonly delete_remote: boolean;
+    readonly enabled: boolean;
+    /** @description FieldMap maps title, alt_text, caption, description to asset field keys. */
+    readonly field_map: { readonly [key: string]: string };
+    readonly label: string;
+    readonly project_id?: string;
+    readonly quiet_minutes?: number;
+    /** @description Rendition is "original" or a variant key from GET /api/v1/publish-targets/renditions. */
+    readonly rendition: string;
+    /** @description ScheduleType is manual or after_quiet. */
+    readonly schedule_type: string;
+    /** @description SelectionType is project, folder (recursive), collection or tag. */
+    readonly selection_type: string;
+    /** @description SelectionValue is the folder id, collection id or tag name. */
+    readonly selection_value?: string;
+    /** @description TargetConfig for wordpress: {"site_url","username","application_password"}. */
+    readonly target_config?: { readonly [key: string]: unknown };
+    /** @description TargetType is "wordpress". */
+    readonly target_type?: string;
+  };
+  readonly "api.PublishTargetResponse": {
+    readonly created_at: string;
+    readonly delete_remote: boolean;
+    readonly enabled: boolean;
+    readonly field_map: { readonly [key: string]: string };
+    readonly id: string;
+    readonly label: string;
+    readonly last_error?: string;
+    readonly last_run_at?: string;
+    readonly last_run_status?: string;
+    readonly project_id: string;
+    readonly quiet_minutes?: number;
+    readonly rendition: string;
+    readonly schedule_type: string;
+    readonly selection_type: string;
+    readonly selection_value?: string;
+    readonly target: { readonly [key: string]: string };
+    readonly target_type: string;
+    readonly updated_at: string;
   };
   readonly "api.RecipeResponse": {
     /** @description Builtin recipes ship with the server and are read-only. */
@@ -5024,6 +5525,11 @@ export interface definitions {
     readonly detail?: string;
     readonly error?: string;
     readonly valid: boolean;
+  };
+  readonly "api.ValidatePublishConfigRequest": {
+    readonly target_config: { readonly [key: string]: unknown };
+    /** @description TargetType is "wordpress". */
+    readonly target_type: string;
   };
   readonly "api.ValidationErrorResponse": {
     readonly error: string;

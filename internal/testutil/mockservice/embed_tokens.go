@@ -12,6 +12,8 @@ type MockEmbedTokenService struct {
 	GetActiveFn   func(ctx context.Context, workspaceID, assetID string) (*service.EmbedTokenDTO, error)
 	RevokeFn      func(ctx context.Context, workspaceID, assetID string) error
 	ResolveFn     func(ctx context.Context, tokenID string) (*service.ResolvedEmbed, error)
+	// ResolveVariantFn backs ResolveVariantFile.
+	ResolveVariantFn func(ctx context.Context, tokenID, key string) (*service.ResolvedEmbed, error)
 }
 
 func NewEmbedTokenService() *MockEmbedTokenService { return &MockEmbedTokenService{} }
@@ -49,6 +51,16 @@ func (m *MockEmbedTokenService) ResolveCurrentFile(
 ) (*service.ResolvedEmbed, error) {
 	if m.ResolveFn != nil {
 		return m.ResolveFn(ctx, tokenID)
+	}
+	return nil, nil //nolint:nilnil // mock
+}
+
+func (m *MockEmbedTokenService) ResolveVariantFile(
+	ctx context.Context,
+	tokenID, key string,
+) (*service.ResolvedEmbed, error) {
+	if m.ResolveVariantFn != nil {
+		return m.ResolveVariantFn(ctx, tokenID, key)
 	}
 	return nil, nil //nolint:nilnil // mock
 }

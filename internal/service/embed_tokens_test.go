@@ -24,7 +24,7 @@ func newEmbedTokenSvc(
 	tokens := memory.NewEmbedTokenRepo()
 	assets := memory.NewAssetRepo()
 	versions := memory.NewRealVersionRepo()
-	svc := service.NewEmbedTokenService(tokens, assets, versions, embedTestBaseURL)
+	svc := service.NewEmbedTokenService(tokens, assets, versions, memory.NewRealVariantRepo(), embedTestBaseURL)
 	return svc, tokens, assets, versions
 }
 

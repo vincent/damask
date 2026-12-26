@@ -55,7 +55,8 @@ const (
 	JobTypeStackMerge         = "stack_merge"
 	JobTypeCreateVariantDraft = "create_variant_draft"
 
-	JobTypeExportRun = "export_run"
+	JobTypeExportRun  = "export_run"
+	JobTypePublishRun = "publish_run"
 
 	JobTypePurgeDeletedFields      = "purge_deleted_fields"
 	JobTypeEnforceVersionRetention = "enforce_version_retention"

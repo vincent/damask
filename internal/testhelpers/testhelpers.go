@@ -207,6 +207,7 @@ func SetupTestApp(t *testing.T, opts ...TestOption) *TestEnv {
 		WorkspaceRepo:     reposqlc.NewWorkspaceRepo(database),
 		WorkflowExec:      appDeps.WorkflowExec,
 		ExportSvc:         appDeps.Exports,
+		PublishSvc:        appDeps.Publish,
 		ExifSvc:           appDeps.Exif,
 		TagSvc:            appDeps.Tags,
 		FieldSvc:          appDeps.Fields,

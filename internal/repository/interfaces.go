@@ -454,6 +454,50 @@ type CreateEmbedTokenParams struct {
 	Label       string
 }
 
+// APITokenRepository handles persistence for personal API tokens. Lookups by
+// secret go through the sha256 hash only; the plaintext is never stored.
+type APITokenRepository interface {
+	// Create inserts a token row. Returns apperr.ErrConflict on a hash collision.
+	Create(ctx context.Context, p CreateAPITokenParams) (APIToken, error)
+	// GetByHash loads a token by sha256(secret) regardless of revocation or
+	// expiry. Returns apperr.ErrNotFound if no row matches.
+	GetByHash(ctx context.Context, hash string) (APIToken, error)
+	// ListByUser returns every token (including revoked) a user owns in a workspace.
+	ListByUser(ctx context.Context, workspaceID, userID string) ([]APIToken, error)
+	// Revoke sets revoked_at on a token owned by userID in workspaceID.
+	// Returns apperr.ErrNotFound if no active token matches.
+	Revoke(ctx context.Context, workspaceID, userID, id string) error
+	// Touch records usage. Implementations may throttle writes.
+	Touch(ctx context.Context, id string) error
+}
+
+// APIToken is the domain representation of a personal API token.
+type APIToken struct {
+	ID          string
+	WorkspaceID string
+	UserID      string
+	Name        string
+	TokenPrefix string
+	TokenHash   string
+	Role        string
+	ExpiresAt   *time.Time
+	LastUsedAt  *time.Time
+	RevokedAt   *time.Time
+	CreatedAt   time.Time
+}
+
+// CreateAPITokenParams is the input for APITokenRepository.Create.
+type CreateAPITokenParams struct {
+	ID          string
+	WorkspaceID string
+	UserID      string
+	Name        string
+	TokenPrefix string
+	TokenHash   string
+	Role        string
+	ExpiresAt   *time.Time
+}
+
 // RecipeRepository handles persistence for workspace-saved transform recipes.
 // Every method is scoped by workspace ID.
 type RecipeRepository interface {
@@ -807,4 +851,153 @@ type ListAuditEventsParams struct {
 	UserID      string // "" = no filter
 	EventType   string // "" = no filter
 	Limit       int64
+}
+
+// PublishRepository handles persistence for publish targets, their runs, the
+// asset → remote item mapping, and candidate selection.
+type PublishRepository interface {
+	CreateTarget(ctx context.Context, t PublishTarget) (PublishTarget, error)
+	// GetTarget returns apperr.ErrNotFound unless the target exists in workspaceID.
+	GetTarget(ctx context.Context, workspaceID, id string) (PublishTarget, error)
+	ListTargets(ctx context.Context, workspaceID string) ([]PublishTarget, error)
+	// UpdateTarget saves t only if the stored (encrypted) target config is
+	// still readConfig, the value the caller read; otherwise it returns
+	// apperr.ErrConflict, so a stale edit cannot restore an old destination.
+	UpdateTarget(ctx context.Context, t PublishTarget, readConfig string) (PublishTarget, error)
+	// UpdateTargetMovingSite is UpdateTarget for a change of destination: it
+	// also applies only while the target has no mapping, active run or
+	// pending delete, checked atomically, and returns apperr.ErrConflict
+	// otherwise.
+	UpdateTargetMovingSite(ctx context.Context, t PublishTarget, readConfig string) (PublishTarget, error)
+	DeleteTarget(ctx context.Context, workspaceID, id string) error
+	// SetTargetLastRun records the outcome of a run, stamping last_run_at with
+	// the database clock.
+	SetTargetLastRun(ctx context.Context, id, status string, lastError *string) error
+	// ListDueTargets returns enabled after_quiet targets whose last run is at
+	// least quiet_minutes old and whose project had no asset updates in that
+	// window, with no active run.
+	ListDueTargets(ctx context.Context) ([]PublishTarget, error)
+	// CountActiveRuns counts pending or running runs of a target.
+	CountActiveRuns(ctx context.Context, targetID string) (int64, error)
+
+	// CreateRun returns apperr.ErrConflict when the target already has a
+	// pending or running run (enforced by a unique index).
+	CreateRun(ctx context.Context, r PublishRun) (PublishRun, error)
+	GetRun(ctx context.Context, workspaceID, id string) (PublishRun, error)
+	ListRuns(ctx context.Context, targetID string, limit, offset int) ([]PublishRun, error)
+	// StartRun moves a pending run to running. It reports false, without
+	// error, when the run was not pending (already started or finished).
+	StartRun(ctx context.Context, id string) (bool, error)
+	// FailStaleRuns marks as failed the runs that have been running longer
+	// than runningFor, or pending longer than pendingFor, and returns how many.
+	// Each reaped run's failure is also recorded on its target, unless the
+	// target has a newer run.
+	FailStaleRuns(ctx context.Context, runningFor, pendingFor time.Duration, msg string) (int64, error)
+	UpdateRunProgress(ctx context.Context, id string, c PublishCounts) error
+	FinishRun(ctx context.Context, id, status string, c PublishCounts, errMsg *string) error
+
+	ListItems(ctx context.Context, targetID string) ([]PublishItem, error)
+	UpsertItem(ctx context.Context, it PublishItem) error
+	DeleteItem(ctx context.Context, targetID, assetID string) error
+
+	// Pending deletes are remote media whose removal was requested but not
+	// yet confirmed by the remote.
+	// ReplaceItem moves an asset's mapping to a new remote item and queues
+	// the previous remote item for deletion, atomically: either both change
+	// or neither does.
+	ReplaceItem(ctx context.Context, it PublishItem, previousRemoteID string) error
+	ListPendingDeletes(ctx context.Context, targetID string) ([]string, error)
+	RemovePendingDelete(ctx context.Context, targetID, remoteID string) error
+
+	// ListCandidates returns the assets of projectID matching sel, each with
+	// its current version, ready variants and asset-scope field values.
+	ListCandidates(ctx context.Context, workspaceID, projectID string, sel PublishSelection) ([]PublishCandidate, error)
+}
+
+// PublishTarget is a configured push destination for one project.
+type PublishTarget struct {
+	ID             string
+	WorkspaceID    string
+	ProjectID      string
+	CreatedBy      string
+	Label          string
+	TargetType     string
+	TargetConfig   string // encrypted
+	SelectionType  string
+	SelectionValue *string
+	Rendition      string
+	FieldMap       string // JSON object
+	DeleteRemote   bool
+	ScheduleType   string
+	QuietMinutes   *int64
+	Enabled        bool
+	LastRunAt      *time.Time
+	LastRunStatus  *string
+	LastError      *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+// PublishCounts are the per-run item counters.
+type PublishCounts struct {
+	Total   int64
+	Created int64
+	Updated int64
+	Skipped int64
+	Deleted int64
+	Failed  int64
+}
+
+// PublishRun is one execution of a publish target.
+type PublishRun struct {
+	ID              string
+	PublishTargetID string
+	WorkspaceID     string
+	TriggeredBy     *string
+	Status          string
+	Counts          PublishCounts
+	Error           *string
+	StartedAt       *time.Time
+	CompletedAt     *time.Time
+	CreatedAt       time.Time
+}
+
+// PublishItem maps an asset to the remote media item it was published as.
+type PublishItem struct {
+	PublishTargetID string
+	AssetID         string
+	RemoteID        string
+	RemoteURL       string
+	ContentHash     string
+	MetaHash        string
+	SyncedAt        time.Time
+}
+
+// Publish selection types.
+const (
+	PublishSelectProject    = "project"
+	PublishSelectFolder     = "folder"
+	PublishSelectCollection = "collection"
+	PublishSelectTag        = "tag"
+)
+
+// PublishSelection narrows a project to the assets a target publishes.
+// Type is project, folder (recursive), collection or tag; Value is the
+// folder id, collection id or tag name.
+type PublishSelection struct {
+	Type  string
+	Value string
+}
+
+// PublishCandidate is an asset eligible for publishing.
+type PublishCandidate struct {
+	AssetID          string
+	OriginalFilename string
+	VersionID        string
+	StorageKey       string
+	ContentHash      string
+	MimeType         string
+	Size             int64
+	Variants         []Variant         // ready variants of the current version
+	Fields           map[string]string // asset-scope field key → display value
 }

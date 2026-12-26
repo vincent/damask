@@ -44,6 +44,12 @@ func getLocalMember(c fiber.Ctx, svc service.WorkspaceService) (*service.MemberD
 	if err != nil {
 		return nil, err
 	}
+	// API tokens cap the member's role; copy so the service-owned DTO is untouched.
+	if capped := auth.CapRole(claims, auth.Role(m.Role)); string(capped) != m.Role {
+		cp := *m
+		cp.Role = string(capped)
+		m = &cp
+	}
 	c.Locals(localMember, m)
 	return m, nil
 }

@@ -17,9 +17,25 @@ type EmbedTokenResponse struct {
 	ThumbURL  string `json:"thumb_url"`
 	CreatedAt string `json:"created_at"`
 	Revoked   bool   `json:"revoked"`
+	// Variants are public URLs for the current version's ready variants.
+	Variants []EmbedVariantResponse `json:"variants"`
+}
+
+// EmbedVariantResponse is a public URL for one variant of an embedded asset.
+// Key is stable across asset versions: after a new upload the same URL serves
+// the rebuilt rendition.
+type EmbedVariantResponse struct {
+	Key   string  `json:"key"`
+	Type  string  `json:"type"`
+	Title *string `json:"title,omitempty"`
+	URL   string  `json:"url"`
 }
 
 func embedTokenDTOToResponse(d *service.EmbedTokenDTO) EmbedTokenResponse {
+	variants := make([]EmbedVariantResponse, 0, len(d.Variants))
+	for _, v := range d.Variants {
+		variants = append(variants, EmbedVariantResponse{Key: v.Key, Type: v.Type, Title: v.Title, URL: v.URL})
+	}
 	return EmbedTokenResponse{
 		ID:        d.ID,
 		AssetID:   d.AssetID,
@@ -27,6 +43,7 @@ func embedTokenDTOToResponse(d *service.EmbedTokenDTO) EmbedTokenResponse {
 		ThumbURL:  d.ThumbURL,
 		CreatedAt: d.CreatedAt.Format(time.RFC3339),
 		Revoked:   d.Revoked,
+		Variants:  variants,
 	}
 }
 

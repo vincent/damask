@@ -26,6 +26,8 @@ type repos struct {
 	share           repository.ShareRepository
 	projectField    repository.ProjectFieldRepository
 	embedToken      repository.EmbedTokenRepository
+	apiToken        repository.APITokenRepository
+	publish         repository.PublishRepository
 	recipe          repository.RecipeRepository
 	ingress         repository.IngressRepository
 	textTrack       repository.TextTrackRepository
@@ -53,6 +55,8 @@ func buildRepos(database *db.DB) repos {
 		share:           reposqlc.NewShareRepo(database),
 		projectField:    reposqlc.NewProjectFieldRepo(database),
 		embedToken:      reposqlc.NewEmbedTokenRepo(database),
+		apiToken:        reposqlc.NewAPITokenRepo(database),
+		publish:         reposqlc.NewPublishRepo(database),
 		recipe:          reposqlc.NewRecipeRepo(database),
 		ingress:         reposqlc.NewIngressRepo(database),
 		textTrack:       reposqlc.NewTextTrackRepo(database),

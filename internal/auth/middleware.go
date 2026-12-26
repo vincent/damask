@@ -26,7 +26,7 @@ func RequireAuth(maker *Maker) fiber.Handler {
 			return fiber.NewError(fiber.StatusUnauthorized, "missing token")
 		}
 
-		claims, err := maker.VerifyToken(tokenStr)
+		claims, err := maker.authenticate(c.Context(), tokenStr)
 		if err != nil {
 			return fiber.NewError(fiber.StatusUnauthorized, "invalid token")
 		}
@@ -73,11 +73,41 @@ func RequireRole(
 			return fiber.NewError(fiber.StatusForbidden, "access denied")
 		}
 
-		if roleRank[role] < roleRank[minRole] {
+		if !RoleAtLeast(CapRole(claims, role), minRole) {
 			return fiber.NewError(fiber.StatusForbidden, "insufficient permissions")
 		}
 
 		return c.Next()
+	}
+}
+
+// RequireSession rejects requests authenticated with a personal API token.
+// Use it on routes that manage credentials or mint new sessions, so a leaked
+// API token cannot be escalated into a session or into more tokens.
+func RequireSession() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		if claims := GetClaims(c); claims != nil && claims.APITokenID != "" {
+			return fiber.NewError(fiber.StatusForbidden, "not allowed with an API token")
+		}
+		return c.Next()
+	}
+}
+
+// ViewerTokensReadOnly rejects any request other than GET or HEAD made with a
+// viewer API token. Many routes let any workspace member act (shares, export
+// triggers, profile edits) and have no role check, so without this a viewer
+// token would not be the read-only token it is presented as. Sessions are
+// unaffected.
+func ViewerTokensReadOnly() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		claims := GetClaims(c)
+		if claims == nil || claims.APITokenID == "" || claims.TokenRole != Viewer {
+			return c.Next()
+		}
+		if m := c.Method(); m == fiber.MethodGet || m == fiber.MethodHead {
+			return c.Next()
+		}
+		return fiber.NewError(fiber.StatusForbidden, "viewer API tokens are read-only")
 	}
 }
 
@@ -87,7 +117,7 @@ func OptionalAuth(maker *Maker) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		tokenStr := extractToken(c)
 		if tokenStr != "" {
-			if claims, err := maker.VerifyToken(tokenStr); err == nil {
+			if claims, err := maker.authenticate(c.Context(), tokenStr); err == nil {
 				c.Locals(claimsKey, claims)
 				c.SetContext(WithActor(c.Context(), Actor{
 					Type:        "user",

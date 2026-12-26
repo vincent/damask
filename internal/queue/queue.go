@@ -534,6 +534,8 @@ const (
 	JobTypeCreateVariantDraft = jobspec.JobTypeCreateVariantDraft
 
 	JobTypeExportRun = jobspec.JobTypeExportRun
+	// JobTypePublishRun executes a publish target run (push to a CMS).
+	JobTypePublishRun = jobspec.JobTypePublishRun
 
 	JobTypePurgeDeletedFields      = jobspec.JobTypePurgeDeletedFields
 	JobTypeEnforceVersionRetention = jobspec.JobTypeEnforceVersionRetention

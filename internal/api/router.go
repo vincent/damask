@@ -68,6 +68,8 @@ type Server struct {
 	storageSvc          service.StorageService
 	visualSimilaritySvc *visualsimilarity.Service
 	embedTokens         service.EmbedTokenService
+	apiTokens           service.APITokenService
+	publish             service.PublishService
 	recipes             service.RecipeService
 	autoTag             service.AutoTagService
 	bcryptCost          int
@@ -121,6 +123,8 @@ func NewHTTPServer(
 		storageSvc:          deps.StorageSvc,
 		visualSimilaritySvc: deps.VisualSimilarity,
 		embedTokens:         deps.EmbedTokens,
+		apiTokens:           deps.APITokens,
+		publish:             deps.Publish,
 		recipes:             deps.Recipes,
 		autoTag:             deps.AutoTag,
 		bcryptCost:          bcryptCost,
@@ -153,6 +157,9 @@ func NewRouter(
 	uiFS fs.FS,
 ) *fiber.App {
 	s := NewHTTPServer(deps, tokenMaker, demoSeeder, bcrypt.DefaultCost)
+	if deps.APITokens != nil {
+		tokenMaker.SetAPITokenVerifier(deps.APITokens)
+	}
 
 	cfg := deps.Config
 	bodyLimit := defaultBodyLimitBytes
@@ -193,22 +200,28 @@ func NewRouter(
 	authGroup.Post("/register", s.handleRegister)
 	authGroup.Post("/login", s.handleLogin)
 	authGroup.Post("/logout", s.handleLogout)
-	authGroup.Post("/refresh", auth.RequireAuth(tokenMaker), s.handleRefresh)
+	authGroup.Post("/refresh", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleRefresh)
 	authGroup.Post("/forgot-password", s.handleForgotPassword)
 	authGroup.Post("/reset-password", s.handleResetPassword)
-	authGroup.Patch("/password", auth.RequireAuth(tokenMaker), demoBlockMiddleware(), s.handleChangePassword)
+	authGroup.Patch(
+		"/password",
+		auth.RequireAuth(tokenMaker),
+		auth.RequireSession(),
+		demoBlockMiddleware(),
+		s.handleChangePassword,
+	)
 	authGroup.Get("/confirm-email-change", s.handleConfirmEmailChange)
 	app.Get("/api/v1/users/:id/avatar", s.handleGetAvatar)
 	app.Post("/api/v1/workflows/:id/webhook", s.handleInboundWorkflowWebhook)
 
 	// Protected API routes
-	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker))
+	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker), auth.ViewerTokensReadOnly())
 
 	// Workspace
 	api.Get("/workspace/me", s.handleWorkspaceMe)
-	api.Post("/workspace", s.handleCreateWorkspace)
+	api.Post("/workspace", auth.RequireSession(), s.handleCreateWorkspace)
 	api.Get("/workspaces", s.handleListWorkspaces)
-	api.Post("/workspace/switch", s.handleSwitchWorkspace)
+	api.Post("/workspace/switch", auth.RequireSession(), s.handleSwitchWorkspace)
 
 	getRoleFn := s.getRole
 
@@ -230,16 +243,19 @@ func NewRouter(
 	)
 	api.Put(
 		"/workspace/settings/aiproviders/:provider",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleSetAIProviderKey,
 	)
 	api.Delete(
 		"/workspace/settings/aiproviders/:provider",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleClearAIProviderKey,
 	)
 	api.Post(
 		"/workspace/settings/aiproviders/:provider/test",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleTestAIProviderKey,
 	)
@@ -291,14 +307,19 @@ func NewRouter(
 	api.Patch("/users/me", s.handleUpdateMe)
 	api.Post("/users/me/avatar", s.handleUploadAvatar)
 	api.Delete("/users/me/avatar", s.handleDeleteAvatar)
-	api.Post("/users/me/email", s.handleRequestEmailChange)
-	api.Delete("/users/me/email/pending", s.handleCancelEmailChange)
-	api.Delete("/users/me", s.handleDeleteMe)
+	api.Post("/users/me/email", auth.RequireSession(), s.handleRequestEmailChange)
+	api.Delete("/users/me/email/pending", auth.RequireSession(), s.handleCancelEmailChange)
+	api.Delete("/users/me", auth.RequireSession(), s.handleDeleteMe)
+
+	// Personal API tokens — session-only so a token cannot mint or list tokens.
+	api.Get("/api-tokens", auth.RequireSession(), s.handleListAPITokens)
+	api.Post("/api-tokens", auth.RequireSession(), demoBlockMiddleware(), s.handleCreateAPIToken)
+	api.Delete("/api-tokens/:id", auth.RequireSession(), s.handleRevokeAPIToken)
 
 	// Unlink identity providers (authenticated)
-	authGroup.Delete("/oidc/link", auth.RequireAuth(tokenMaker), s.handleUnlinkOIDC)
-	authGroup.Delete("/google/link", auth.RequireAuth(tokenMaker), s.handleUnlinkGoogle)
-	authGroup.Delete("/canva/link", auth.RequireAuth(tokenMaker), s.handleUnlinkCanva)
+	authGroup.Delete("/oidc/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkOIDC)
+	authGroup.Delete("/google/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkGoogle)
+	authGroup.Delete("/canva/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkCanva)
 
 	// OAuth workspace connections (authenticated)
 	api.Get("/integrations/connections", s.handleListConnections)
@@ -307,7 +328,7 @@ func NewRouter(
 		auth.RequireRole(getRoleFn, auth.Editor),
 		s.handleDeleteConnection,
 	)
-	intGroup := app.Group("/integrations", auth.RequireAuth(tokenMaker))
+	intGroup := app.Group("/integrations", auth.RequireAuth(tokenMaker), auth.RequireSession())
 	intGroup.Get("/connect/google", s.handleConnectGoogle)
 	intGroup.Get("/callback/google", s.handleCallbackGoogle)
 	intGroup.Get("/connect/canva", s.handleConnectCanva)
@@ -370,11 +391,13 @@ func NewRouter(
 	api.Get("/workflows/:id/runs/:rid", s.handleGetWorkflowRun)
 	api.Get(
 		"/workflows/:id/webhook-token",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleGetWorkflowWebhookToken,
 	)
 	api.Post(
 		"/workflows/:id/webhook-token/regenerate",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleRegenerateWorkflowWebhookToken,
 	)
@@ -662,6 +685,45 @@ func NewRouter(
 	api.Put("/exports/:id", auth.RequireRole(getRoleFn, auth.Owner), s.handleUpdateExportConfig)
 	api.Delete("/exports/:id", auth.RequireRole(getRoleFn, auth.Owner), s.handleDeleteExportConfig)
 
+	// Publish targets — push project assets into a CMS media library.
+	// Literal segments (validate, renditions) are registered before /:id.
+	api.Get("/publish-targets", s.handleListPublishTargets)
+	api.Post(
+		"/publish-targets",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleCreatePublishTarget,
+	)
+	api.Post(
+		"/publish-targets/validate",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleValidatePublishConfig,
+	)
+	api.Get("/publish-targets/renditions", s.handleListPublishRenditions)
+	api.Get("/publish-targets/:id", s.handleGetPublishTarget)
+	api.Put(
+		"/publish-targets/:id",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleUpdatePublishTarget,
+	)
+	api.Delete(
+		"/publish-targets/:id",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleDeletePublishTarget,
+	)
+	api.Post(
+		"/publish-targets/:id/validate",
+		auth.RequireRole(getRoleFn, auth.Editor),
+		s.handleValidatePublishTarget,
+	)
+	api.Post("/publish-targets/:id/run", auth.RequireRole(getRoleFn, auth.Editor), s.handleTriggerPublishRun)
+	api.Get("/publish-targets/:id/runs", s.handleListPublishRuns)
+	api.Get("/publish-targets/:id/runs/:runID", s.handleGetPublishRun)
+	api.Get("/publish-targets/:id/items", s.handleListPublishItems)
+
 	// Shares — authenticated, workspace-scoped
 	api.Post("/shares", s.handleCreateShare)
 	api.Get("/shares", s.handleListShares)
@@ -693,8 +755,9 @@ func NewRouter(
 
 	// Public embed token routes — durable, unauthenticated links to an asset's
 	// current version. Always serve whatever is_current points to at request time.
-	app.Get("/e/:token", s.handlePublicEmbedFile)        // public by design — no auth
-	app.Get("/e/:token/thumb", s.handlePublicEmbedThumb) // public by design — no auth
+	app.Get("/e/:token", embedSecurityHeaders, s.handlePublicEmbedFile)                  // public by design — no auth
+	app.Get("/e/:token/thumb", embedSecurityHeaders, s.handlePublicEmbedThumb)           // public by design — no auth
+	app.Get("/e/:token/variants/:key", embedSecurityHeaders, s.handlePublicEmbedVariant) // public by design — no auth
 
 	// Mount the UI with the default configuration under /swagger
 	app.Get("/swagger/*", swaggo.HandlerDefault)

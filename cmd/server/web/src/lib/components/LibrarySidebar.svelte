@@ -26,8 +26,10 @@
     Activity,
     ArrowLeft,
     Download,
+    Globe,
     HardDrive,
     Info,
+    KeyRound,
     LibraryBig,
     Megaphone,
     Plus,
@@ -67,6 +69,12 @@
       label: () => m.settings_account_title(),
       path: '/library/settings/account',
       icon: User,
+    },
+    {
+      id: 'api-tokens',
+      label: () => 'API tokens',
+      path: '/library/settings/api-tokens',
+      icon: KeyRound,
     },
   ]
 
@@ -118,6 +126,12 @@
       label: () => 'Exports',
       path: '/library/settings/exports',
       icon: Upload,
+    },
+    {
+      id: 'publish',
+      label: () => 'Publish',
+      path: '/library/settings/publish',
+      icon: Globe,
     },
     {
       id: 'content',

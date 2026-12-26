@@ -5,6 +5,8 @@
     open?: boolean
     onclose?: () => void
     side?: 'center' | 'right'
+    /** Set to false for forms, so a stray click doesn't lose the input. */
+    closeOnBackdrop?: boolean
     children: Snippet
   }
 
@@ -12,11 +14,12 @@
     open = $bindable(false),
     onclose,
     side = 'center',
+    closeOnBackdrop = true,
     children,
   }: Props = $props()
 
   function handleBackdropClick(e: MouseEvent) {
-    if (e.target === e.currentTarget) {
+    if (closeOnBackdrop && e.target === e.currentTarget) {
       onclose?.()
       open = false
     }

@@ -104,6 +104,8 @@ var timeoutByType = map[string]time.Duration{
 	JobTypeStackMerge:      transcodeJobTimeout,
 	JobTypeRebuildVariants: transcodeJobTimeout,
 	JobTypeExportRun:       transcodeJobTimeout,
+	// Uploads every changed asset of a project to a remote CMS.
+	JobTypePublishRun: transcodeJobTimeout,
 }
 
 // tunedJobTypes returns every job type with a non-default timeout or attempt

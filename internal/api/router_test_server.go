@@ -65,6 +65,8 @@ type TestServerConfig struct {
 	Workflows        service.WorkflowService
 	VisualSimilarity *visualsimilarity.Service
 	EmbedTokens      service.EmbedTokenService
+	APITokens        service.APITokenService
+	Publish          service.PublishService
 	Recipes          service.RecipeService
 	AutoTag          service.AutoTagService
 }
@@ -152,6 +154,8 @@ func NewTestServer(cfg *TestServerConfig) (*Server, *fiber.App) {
 		workflows:           cfg.Workflows,
 		visualSimilaritySvc: cfg.VisualSimilarity,
 		embedTokens:         cfg.EmbedTokens,
+		apiTokens:           cfg.APITokens,
+		publish:             cfg.Publish,
 		recipes:             cfg.Recipes,
 		autoTag:             cfg.AutoTag,
 		roleCache:           newRoleCache(),
@@ -215,21 +219,27 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	authGroup.Post("/register", s.handleRegister)
 	authGroup.Post("/login", s.handleLogin)
 	authGroup.Post("/logout", s.handleLogout)
-	authGroup.Post("/refresh", auth.RequireAuth(tokenMaker), s.handleRefresh)
+	authGroup.Post("/refresh", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleRefresh)
 	authGroup.Post("/forgot-password", s.handleForgotPassword)
 	authGroup.Post("/reset-password", s.handleResetPassword)
-	authGroup.Patch("/password", auth.RequireAuth(tokenMaker), demoBlockMiddleware(), s.handleChangePassword)
+	authGroup.Patch(
+		"/password",
+		auth.RequireAuth(tokenMaker),
+		auth.RequireSession(),
+		demoBlockMiddleware(),
+		s.handleChangePassword,
+	)
 	authGroup.Get("/confirm-email-change", s.handleConfirmEmailChange)
 	app.Post("/api/v1/workflows/:id/webhook", s.handleInboundWorkflowWebhook)
 
 	// Protected API routes
-	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker))
+	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker), auth.ViewerTokensReadOnly())
 
 	// Workspace
 	api.Get("/workspace/me", s.handleWorkspaceMe)
-	api.Post("/workspace", s.handleCreateWorkspace)
+	api.Post("/workspace", auth.RequireSession(), s.handleCreateWorkspace)
 	api.Get("/workspaces", s.handleListWorkspaces)
-	api.Post("/workspace/switch", s.handleSwitchWorkspace)
+	api.Post("/workspace/switch", auth.RequireSession(), s.handleSwitchWorkspace)
 
 	getRoleFn := func(ctx context.Context, workspaceID, userID string) (auth.Role, error) {
 		if s.workspace == nil {
@@ -251,16 +261,19 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	)
 	api.Put(
 		"/workspace/settings/aiproviders/:provider",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleSetAIProviderKey,
 	)
 	api.Delete(
 		"/workspace/settings/aiproviders/:provider",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleClearAIProviderKey,
 	)
 	api.Post(
 		"/workspace/settings/aiproviders/:provider/test",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleTestAIProviderKey,
 	)
@@ -296,20 +309,24 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	api.Patch("/users/me", s.handleUpdateMe)
 	api.Post("/users/me/avatar", s.handleUploadAvatar)
 	api.Delete("/users/me/avatar", s.handleDeleteAvatar)
-	api.Post("/users/me/email", s.handleRequestEmailChange)
-	api.Delete("/users/me/email/pending", s.handleCancelEmailChange)
-	api.Delete("/users/me", s.handleDeleteMe)
+	api.Post("/users/me/email", auth.RequireSession(), s.handleRequestEmailChange)
+	api.Delete("/users/me/email/pending", auth.RequireSession(), s.handleCancelEmailChange)
+	api.Delete("/users/me", auth.RequireSession(), s.handleDeleteMe)
+
+	api.Get("/api-tokens", auth.RequireSession(), s.handleListAPITokens)
+	api.Post("/api-tokens", auth.RequireSession(), demoBlockMiddleware(), s.handleCreateAPIToken)
+	api.Delete("/api-tokens/:id", auth.RequireSession(), s.handleRevokeAPIToken)
 	app.Get("/api/v1/users/:id/avatar", s.handleGetAvatar)
 
 	// Unlink providers
-	authGroup.Delete("/oidc/link", auth.RequireAuth(tokenMaker), s.handleUnlinkOIDC)
-	authGroup.Delete("/google/link", auth.RequireAuth(tokenMaker), s.handleUnlinkGoogle)
-	authGroup.Delete("/canva/link", auth.RequireAuth(tokenMaker), s.handleUnlinkCanva)
+	authGroup.Delete("/oidc/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkOIDC)
+	authGroup.Delete("/google/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkGoogle)
+	authGroup.Delete("/canva/link", auth.RequireAuth(tokenMaker), auth.RequireSession(), s.handleUnlinkCanva)
 
 	// OAuth workspace connections
 	api.Get("/integrations/connections", s.handleListConnections)
 	api.Delete("/integrations/connections/:id", auth.RequireRole(getRoleFn, auth.Editor), s.handleDeleteConnection)
-	intGroup := app.Group("/integrations", auth.RequireAuth(tokenMaker))
+	intGroup := app.Group("/integrations", auth.RequireAuth(tokenMaker), auth.RequireSession())
 	intGroup.Get("/connect/google", s.handleConnectGoogle)
 	intGroup.Get("/callback/google", s.handleCallbackGoogle)
 	intGroup.Get("/connect/canva", s.handleConnectCanva)
@@ -357,9 +374,15 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	api.Post("/workflows/:id/runs", auth.RequireRole(getRoleFn, auth.Owner), s.handleManualWorkflowRun)
 	api.Get("/workflows/:id/runs", s.handleListWorkflowRuns)
 	api.Get("/workflows/:id/runs/:rid", s.handleGetWorkflowRun)
-	api.Get("/workflows/:id/webhook-token", auth.RequireRole(getRoleFn, auth.Owner), s.handleGetWorkflowWebhookToken)
+	api.Get(
+		"/workflows/:id/webhook-token",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleGetWorkflowWebhookToken,
+	)
 	api.Post(
 		"/workflows/:id/webhook-token/regenerate",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleRegenerateWorkflowWebhookToken,
 	)
@@ -546,6 +569,45 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	api.Get("/exports/:id/runs", s.handleListExportRuns)
 	api.Get("/exports/:id/runs/:runID", s.handleGetExportRun)
 
+	// Publish targets — push project assets into a CMS media library.
+	// Literal segments (validate, renditions) are registered before /:id.
+	api.Get("/publish-targets", s.handleListPublishTargets)
+	api.Post(
+		"/publish-targets",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleCreatePublishTarget,
+	)
+	api.Post(
+		"/publish-targets/validate",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleValidatePublishConfig,
+	)
+	api.Get("/publish-targets/renditions", s.handleListPublishRenditions)
+	api.Get("/publish-targets/:id", s.handleGetPublishTarget)
+	api.Put(
+		"/publish-targets/:id",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleUpdatePublishTarget,
+	)
+	api.Delete(
+		"/publish-targets/:id",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleDeletePublishTarget,
+	)
+	api.Post(
+		"/publish-targets/:id/validate",
+		auth.RequireRole(getRoleFn, auth.Editor),
+		s.handleValidatePublishTarget,
+	)
+	api.Post("/publish-targets/:id/run", auth.RequireRole(getRoleFn, auth.Editor), s.handleTriggerPublishRun)
+	api.Get("/publish-targets/:id/runs", s.handleListPublishRuns)
+	api.Get("/publish-targets/:id/runs/:runID", s.handleGetPublishRun)
+	api.Get("/publish-targets/:id/items", s.handleListPublishItems)
+
 	// Shares (authenticated)
 	api.Post("/shares", s.handleCreateShare)
 	api.Get("/shares", s.handleListShares)
@@ -574,8 +636,9 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	shareGroup.Get("/assets/:aid/comments", s.handleShareListAssetComments)
 
 	// Public embed token routes
-	app.Get("/e/:token", s.handlePublicEmbedFile)
-	app.Get("/e/:token/thumb", s.handlePublicEmbedThumb)
+	app.Get("/e/:token", embedSecurityHeaders, s.handlePublicEmbedFile)
+	app.Get("/e/:token/thumb", embedSecurityHeaders, s.handlePublicEmbedThumb)
+	app.Get("/e/:token/variants/:key", embedSecurityHeaders, s.handlePublicEmbedVariant)
 
 	return app
 }

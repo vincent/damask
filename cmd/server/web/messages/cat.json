@@ -1283,6 +1283,8 @@
   "embed_revoke_failed": "No s'ha pogut revocar l'enllaç públic",
   "embed_create_failed": "No s'ha pogut crear l'enllaç públic",
   "embed_copy_failed": "No s'ha pogut copiar l'enllaç",
+  "embed_variants_heading": "Enllaços de variants",
+  "embed_variant_copy_label": "Copia l'URL pública de la variant {name}",
   "project_tab_details": "Detalls",
   "project_tab_guidelines": "Directrius",
   "project_guidelines_intro": "Descriu el projecte i les regles que han de seguir els seus recursos. Aquest text s'afegeix abans del prompt en les edicions d'imatge amb IA.",
