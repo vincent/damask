@@ -234,7 +234,29 @@ func mustCIDR(s string) *net.IPNet {
 	return n
 }
 
+// Address ranges that embed or tunnel an IPv4 destination. Which IPv4 address
+// is reached depends on host translator routing, so each one is decoded or
+// refused rather than treated as a plain public IPv6 address.
+var (
+	nat64WellKnown = mustCIDR("64:ff9b::/96")   // RFC 6052: IPv4 in the last 32 bits
+	nat64LocalUse  = mustCIDR("64:ff9b:1::/48") // RFC 8215: layout depends on prefix length
+	sixToFour      = mustCIDR("2002::/16")      // RFC 3056: IPv4 in bits 16-47
+	teredo         = mustCIDR("2001::/32")      // RFC 4380: tunnelled, server-mediated
+	ipv4Compatible = mustCIDR("::/96")          // RFC 4291, deprecated
+	siteLocal      = mustCIDR("fec0::/10")      // RFC 3879, deprecated
+)
+
 func isPublic(ip net.IP) bool {
+	if ip.To4() == nil {
+		switch {
+		case nat64WellKnown.Contains(ip):
+			return isPublic(net.IP(ip.To16()[12:16]))
+		case sixToFour.Contains(ip):
+			return isPublic(net.IP(ip.To16()[2:6]))
+		case nat64LocalUse.Contains(ip), teredo.Contains(ip), ipv4Compatible.Contains(ip), siteLocal.Contains(ip):
+			return false
+		}
+	}
 	if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() ||
 		ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
 		return false

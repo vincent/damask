@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -240,5 +241,38 @@ func TestSend_SameHostRedirectKeepsHeaders(t *testing.T) {
 	}
 	if got.Get("X-Api-Key") != "k" {
 		t.Fatalf("same-host redirect lost the configured header: %v", got)
+	}
+}
+
+func TestIsPublic(t *testing.T) {
+	cases := map[string]bool{
+		"8.8.8.8":                 true,
+		"2606:4700:4700::1111":    true,
+		"127.0.0.1":               false,
+		"10.1.2.3":                false,
+		"169.254.169.254":         false,
+		"100.64.0.1":              false,
+		"::1":                     false,
+		"fe80::1":                 false,
+		"fd00::1":                 false,
+		"::ffff:169.254.169.254":  false,
+		"64:ff9b::a9fe:a9fe":      false, // NAT64 -> 169.254.169.254
+		"64:ff9b::7f00:1":         false, // NAT64 -> 127.0.0.1
+		"64:ff9b::808:808":        true,  // NAT64 -> 8.8.8.8
+		"64:ff9b:1::a9fe:a9fe":    false, // local-use NAT64
+		"2002:a9fe:a9fe::1":       false, // 6to4 -> 169.254.169.254
+		"2002:0808:0808::1":       true,  // 6to4 -> 8.8.8.8
+		"2001:0:4136:e378:8000::": false, // Teredo
+		"::a9fe:a9fe":             false, // IPv4-compatible
+		"fec0::1":                 false, // site-local
+	}
+	for raw, want := range cases {
+		ip := net.ParseIP(raw)
+		if ip == nil {
+			t.Fatalf("bad test address %q", raw)
+		}
+		if got := isPublic(ip); got != want {
+			t.Errorf("isPublic(%s) = %v, want %v", raw, got, want)
+		}
 	}
 }
