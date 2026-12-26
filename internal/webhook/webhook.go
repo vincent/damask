@@ -122,6 +122,11 @@ func secretKey(secret string) ([]byte, error) {
 func ValidateURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
+		// url.Error quotes the whole input, which may hold a token.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return nil, fmt.Errorf("webhook: invalid url: %w", err)
 	}
 	if u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS {
@@ -311,7 +316,7 @@ func (c *Client) Send(ctx context.Context, r Request) (Response, error) {
 	start := c.now()
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return Response{}, fmt.Errorf("webhook: %s %s: %w", r.Method, req.URL.Redacted(), err)
+		return Response{}, newTransportError(r.Method, req.URL, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -351,9 +356,33 @@ func IsRetryable(err error) bool {
 	if errors.As(err, &se) {
 		return se.Retryable
 	}
-	var ue *url.Error
-	if errors.As(err, &ue) {
+	var te *transportError
+	if errors.As(err, &te) {
 		return true // network / timeout
 	}
 	return errors.Is(err, context.DeadlineExceeded)
+}
+
+// transportError is a failure to complete the HTTP exchange (dial, TLS,
+// timeout, redirect policy). Its text names only scheme and host: both
+// url.Error and URL.Redacted() quote the full path and query, which
+// commonly carry endpoint tokens and would otherwise end up in logs, job
+// errors and the persisted workflow run context.
+type transportError struct {
+	msg string
+	err error
+}
+
+func (e *transportError) Error() string { return e.msg }
+func (e *transportError) Unwrap() error { return e.err }
+
+func newTransportError(method string, u *url.URL, err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	return &transportError{
+		msg: fmt.Sprintf("webhook: %s %s://%s: %v", method, u.Scheme, u.Host, err),
+		err: err,
+	}
 }

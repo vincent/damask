@@ -276,3 +276,37 @@ func TestIsPublic(t *testing.T) {
 		}
 	}
 }
+
+func TestSend_ErrorsDoNotLeakPathOrQuery(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	base := srv.URL
+	srv.Close() // connection refused
+	c := NewClient(Options{AllowPrivate: true})
+	_, err := c.Send(context.Background(), Request{
+		Method: http.MethodPost, URL: base + "/hooks/SECRETPATH?token=SECRETQUERY",
+	})
+	if err == nil || !IsRetryable(err) {
+		t.Fatalf("expected retryable transport error, got %v", err)
+	}
+	for _, leak := range []string{"SECRETPATH", "SECRETQUERY"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("error leaks %q: %v", leak, err)
+		}
+	}
+
+	blocked := NewClient(Options{})
+	_, err = blocked.Send(context.Background(), Request{Method: http.MethodPost, URL: base + "/SECRETPATH"})
+	if !errors.Is(err, ErrBlockedDestination) || strings.Contains(err.Error(), "SECRETPATH") {
+		t.Fatalf("blocked error should keep its identity without the path: %v", err)
+	}
+}
+
+func TestValidateURL_ErrorDoesNotEchoInput(t *testing.T) {
+	_, err := ValidateURL("http://exa mple.com/SECRETPATH?token=SECRETQUERY")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), "SECRET") {
+		t.Fatalf("error echoes the url: %v", err)
+	}
+}
