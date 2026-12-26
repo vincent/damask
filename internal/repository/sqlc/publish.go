@@ -74,7 +74,11 @@ func (r *publishRepo) ListTargets(ctx context.Context, workspaceID string) ([]re
 	return out, nil
 }
 
-func (r *publishRepo) UpdateTarget(ctx context.Context, t repository.PublishTarget) (repository.PublishTarget, error) {
+func (r *publishRepo) UpdateTarget(
+	ctx context.Context,
+	t repository.PublishTarget,
+	readConfig string,
+) (repository.PublishTarget, error) {
 	row, err := r.d.WQ.UpdatePublishTarget(ctx, dbgen.UpdatePublishTargetParams{
 		Label:          t.Label,
 		TargetConfig:   t.TargetConfig,
@@ -88,9 +92,11 @@ func (r *publishRepo) UpdateTarget(ctx context.Context, t repository.PublishTarg
 		Enabled:        boolToInt(t.Enabled),
 		ID:             t.ID,
 		WorkspaceID:    t.WorkspaceID,
+		TargetConfig_2: readConfig,
 	})
 	if err != nil {
-		return repository.PublishTarget{}, publishNotFound(err, "update publish target")
+		return repository.PublishTarget{}, r.updateRefused(ctx, t, err,
+			"the target's configuration changed meanwhile; reload and try again")
 	}
 	return toPublishTarget(row), nil
 }
@@ -98,6 +104,7 @@ func (r *publishRepo) UpdateTarget(ctx context.Context, t repository.PublishTarg
 func (r *publishRepo) UpdateTargetMovingSite(
 	ctx context.Context,
 	t repository.PublishTarget,
+	readConfig string,
 ) (repository.PublishTarget, error) {
 	row, err := r.d.WQ.UpdatePublishTargetMovingSite(ctx, dbgen.UpdatePublishTargetMovingSiteParams{
 		Label:          t.Label,
@@ -112,21 +119,26 @@ func (r *publishRepo) UpdateTargetMovingSite(
 		Enabled:        boolToInt(t.Enabled),
 		ID:             t.ID,
 		WorkspaceID:    t.WorkspaceID,
+		TargetConfig_2: readConfig,
 	})
-	if err == nil {
-		return toPublishTarget(row), nil
+	if err != nil {
+		return repository.PublishTarget{}, r.updateRefused(ctx, t, err,
+			"this target has already published to its site, or its configuration changed meanwhile; "+
+				"create a new target to publish elsewhere")
 	}
+	return toPublishTarget(row), nil
+}
+
+// updateRefused maps a conditional target update that matched no row to
+// ErrNotFound (the target is gone) or ErrConflict (a guard refused it).
+func (r *publishRepo) updateRefused(ctx context.Context, t repository.PublishTarget, err error, why string) error {
 	if !errors.Is(err, sql.ErrNoRows) {
-		return repository.PublishTarget{}, fmt.Errorf("update publish target site: %w", err)
+		return fmt.Errorf("update publish target: %w", err)
 	}
-	// No row: either the target is gone or the guard refused the move.
 	if _, getErr := r.GetTarget(ctx, t.WorkspaceID, t.ID); getErr != nil {
-		return repository.PublishTarget{}, getErr
+		return getErr
 	}
-	return repository.PublishTarget{}, fmt.Errorf(
-		"this target has already published to its site; create a new target to publish elsewhere: %w",
-		apperr.ErrConflict,
-	)
+	return fmt.Errorf("%s: %w", why, apperr.ErrConflict)
 }
 
 func (r *publishRepo) DeleteTarget(ctx context.Context, workspaceID, id string) error {

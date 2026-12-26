@@ -13,15 +13,19 @@ SELECT * FROM publish_targets WHERE id = ? AND workspace_id = ?;
 SELECT * FROM publish_targets WHERE workspace_id = ? ORDER BY created_at ASC;
 
 -- name: UpdatePublishTarget :one
+-- The last parameter is the (encrypted) target_config the caller read: a
+-- concurrent config change makes this match no row, so a stale edit cannot
+-- write an old destination back.
 UPDATE publish_targets SET
     label = ?, target_config = ?, selection_type = ?, selection_value = ?,
     rendition = ?, field_map = ?, delete_remote = ?, schedule_type = ?,
     quiet_minutes = ?, enabled = ?, updated_at = datetime('now')
-WHERE id = ? AND workspace_id = ?
+WHERE id = ? AND workspace_id = ? AND target_config = ?
 RETURNING *;
 
 -- name: UpdatePublishTargetMovingSite :one
--- Same as UpdatePublishTarget, for a change of destination site: applies only
+-- Same as UpdatePublishTarget (including the read-config check), for a
+-- change of destination site: applies only
 -- while the target has no mapping, no active run and no pending delete, all
 -- checked in this one statement so a run admitted concurrently (against the
 -- old site) cannot slip in between the check and the update.
@@ -29,7 +33,7 @@ UPDATE publish_targets SET
     label = ?, target_config = ?, selection_type = ?, selection_value = ?,
     rendition = ?, field_map = ?, delete_remote = ?, schedule_type = ?,
     quiet_minutes = ?, enabled = ?, updated_at = datetime('now')
-WHERE id = ? AND workspace_id = ?
+WHERE id = ? AND workspace_id = ? AND target_config = ?
   AND NOT EXISTS (SELECT 1 FROM publish_items i WHERE i.publish_target_id = publish_targets.id)
   AND NOT EXISTS (
       SELECT 1 FROM publish_runs r

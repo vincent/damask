@@ -606,13 +606,14 @@ type racingPublishRepo struct {
 func (r *racingPublishRepo) UpdateTargetMovingSite(
 	ctx context.Context,
 	t repository.PublishTarget,
+	readConfig string,
 ) (repository.PublishTarget, error) {
 	if _, err := r.CreateRun(ctx, repository.PublishRun{
 		ID: r.runID, PublishTargetID: t.ID, WorkspaceID: t.WorkspaceID, Status: "pending",
 	}); err != nil {
 		return repository.PublishTarget{}, err
 	}
-	return r.PublishRepository.UpdateTargetMovingSite(ctx, t)
+	return r.PublishRepository.UpdateTargetMovingSite(ctx, t, readConfig)
 }
 
 func TestPublish_DestinationChangeRacesRunAdmission(t *testing.T) {
@@ -662,8 +663,74 @@ func TestPublish_DestinationChangeRacesRunAdmission(t *testing.T) {
 	repo := reposqlc.NewPublishRepo(e.database)
 	if _, missErr := repo.UpdateTargetMovingSite(ctx, repository.PublishTarget{
 		ID: "missing", WorkspaceID: e.workspaceID,
-	}); !errors.Is(missErr, apperr.ErrNotFound) {
+	}, ""); !errors.Is(missErr, apperr.ErrNotFound) {
 		t.Fatalf("missing target: got %v, want ErrNotFound", missErr)
+	}
+}
+
+// interleavingPublishRepo runs before() just ahead of the plain target
+// save, simulating another request that commits in between.
+type interleavingPublishRepo struct {
+	repository.PublishRepository
+
+	before func()
+}
+
+func (r *interleavingPublishRepo) UpdateTarget(
+	ctx context.Context,
+	t repository.PublishTarget,
+	readConfig string,
+) (repository.PublishTarget, error) {
+	if r.before != nil {
+		r.before()
+		r.before = nil
+	}
+	return r.PublishRepository.UpdateTarget(ctx, t, readConfig)
+}
+
+// A label edit that read the target before a site move must not write the
+// old site back over the move.
+func TestPublish_StaleEditCannotRestoreOldSite(t *testing.T) {
+	ctx := context.Background()
+	e := newPublishEnv(t)
+	target := e.createTarget(t, service.PublishTargetParams{})
+	repo := &interleavingPublishRepo{PublishRepository: reposqlc.NewPublishRepo(e.database)}
+	svc := service.NewPublishService(service.PublishServiceDeps{
+		Repo:        repo,
+		Projects:    reposqlc.NewProjectRepo(e.database),
+		Folders:     reposqlc.NewFolderRepo(e.database),
+		Collections: reposqlc.NewCollectionRepo(e.database),
+		Storage:     e.stor,
+		Queue:       e.queue,
+		Registry:    publish.Registry{"wordpress": fakeFactory{remote: e.remote}},
+		AppSecret:   publishTestSecret,
+	})
+	repo.before = func() {
+		if _, err := e.svc.Update(ctx, e.workspaceID, target.ID, service.PublishTargetParams{
+			Label:        "Blog",
+			TargetConfig: json.RawMessage(`{"site_url":"https://other.test","application_password":"fresh"}`),
+			Enabled:      true,
+		}); err != nil {
+			t.Errorf("concurrent move: %v", err)
+		}
+	}
+
+	_, err := svc.Update(ctx, e.workspaceID, target.ID, service.PublishTargetParams{Label: "Renamed", Enabled: true})
+	if !errors.Is(err, apperr.ErrConflict) {
+		t.Fatalf("stale label edit: got %v, want ErrConflict", err)
+	}
+	got, err := e.svc.Get(ctx, e.workspaceID, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Label != "Blog" || got.Target["site_url"] != "https://other.test" {
+		t.Fatalf("target after stale edit: label %q, site %q", got.Label, got.Target["site_url"])
+	}
+	// A fresh edit (re-read after the move) goes through.
+	if _, freshErr := svc.Update(ctx, e.workspaceID, target.ID, service.PublishTargetParams{
+		Label: "Renamed", Enabled: true,
+	}); freshErr != nil {
+		t.Fatalf("fresh edit: %v", freshErr)
 	}
 }
 

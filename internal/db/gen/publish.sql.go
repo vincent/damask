@@ -712,7 +712,7 @@ UPDATE publish_targets SET
     label = ?, target_config = ?, selection_type = ?, selection_value = ?,
     rendition = ?, field_map = ?, delete_remote = ?, schedule_type = ?,
     quiet_minutes = ?, enabled = ?, updated_at = datetime('now')
-WHERE id = ? AND workspace_id = ?
+WHERE id = ? AND workspace_id = ? AND target_config = ?
 RETURNING id, workspace_id, project_id, created_by, label, target_type, target_config, selection_type, selection_value, rendition, field_map, delete_remote, schedule_type, quiet_minutes, enabled, last_run_at, last_run_status, last_error, created_at, updated_at
 `
 
@@ -729,8 +729,12 @@ type UpdatePublishTargetParams struct {
 	Enabled        int64   `json:"enabled"`
 	ID             string  `json:"id"`
 	WorkspaceID    string  `json:"workspace_id"`
+	TargetConfig_2 string  `json:"target_config_2"`
 }
 
+// The last parameter is the (encrypted) target_config the caller read: a
+// concurrent config change makes this match no row, so a stale edit cannot
+// write an old destination back.
 func (q *Queries) UpdatePublishTarget(ctx context.Context, arg UpdatePublishTargetParams) (PublishTarget, error) {
 	row := q.db.QueryRowContext(ctx, updatePublishTarget,
 		arg.Label,
@@ -745,6 +749,7 @@ func (q *Queries) UpdatePublishTarget(ctx context.Context, arg UpdatePublishTarg
 		arg.Enabled,
 		arg.ID,
 		arg.WorkspaceID,
+		arg.TargetConfig_2,
 	)
 	var i PublishTarget
 	err := row.Scan(
@@ -777,7 +782,7 @@ UPDATE publish_targets SET
     label = ?, target_config = ?, selection_type = ?, selection_value = ?,
     rendition = ?, field_map = ?, delete_remote = ?, schedule_type = ?,
     quiet_minutes = ?, enabled = ?, updated_at = datetime('now')
-WHERE id = ? AND workspace_id = ?
+WHERE id = ? AND workspace_id = ? AND target_config = ?
   AND NOT EXISTS (SELECT 1 FROM publish_items i WHERE i.publish_target_id = publish_targets.id)
   AND NOT EXISTS (
       SELECT 1 FROM publish_runs r
@@ -799,9 +804,11 @@ type UpdatePublishTargetMovingSiteParams struct {
 	Enabled        int64   `json:"enabled"`
 	ID             string  `json:"id"`
 	WorkspaceID    string  `json:"workspace_id"`
+	TargetConfig_2 string  `json:"target_config_2"`
 }
 
-// Same as UpdatePublishTarget, for a change of destination site: applies only
+// Same as UpdatePublishTarget (including the read-config check), for a
+// change of destination site: applies only
 // while the target has no mapping, no active run and no pending delete, all
 // checked in this one statement so a run admitted concurrently (against the
 // old site) cannot slip in between the check and the update.
@@ -819,6 +826,7 @@ func (q *Queries) UpdatePublishTargetMovingSite(ctx context.Context, arg UpdateP
 		arg.Enabled,
 		arg.ID,
 		arg.WorkspaceID,
+		arg.TargetConfig_2,
 	)
 	var i PublishTarget
 	err := row.Scan(

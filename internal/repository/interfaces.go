@@ -860,11 +860,15 @@ type PublishRepository interface {
 	// GetTarget returns apperr.ErrNotFound unless the target exists in workspaceID.
 	GetTarget(ctx context.Context, workspaceID, id string) (PublishTarget, error)
 	ListTargets(ctx context.Context, workspaceID string) ([]PublishTarget, error)
-	UpdateTarget(ctx context.Context, t PublishTarget) (PublishTarget, error)
+	// UpdateTarget saves t only if the stored (encrypted) target config is
+	// still readConfig, the value the caller read; otherwise it returns
+	// apperr.ErrConflict, so a stale edit cannot restore an old destination.
+	UpdateTarget(ctx context.Context, t PublishTarget, readConfig string) (PublishTarget, error)
 	// UpdateTargetMovingSite is UpdateTarget for a change of destination: it
-	// applies atomically only while the target has no mapping, active run or
-	// pending delete, and returns apperr.ErrConflict otherwise.
-	UpdateTargetMovingSite(ctx context.Context, t PublishTarget) (PublishTarget, error)
+	// also applies only while the target has no mapping, active run or
+	// pending delete, checked atomically, and returns apperr.ErrConflict
+	// otherwise.
+	UpdateTargetMovingSite(ctx context.Context, t PublishTarget, readConfig string) (PublishTarget, error)
 	DeleteTarget(ctx context.Context, workspaceID, id string) error
 	// SetTargetLastRun records the outcome of a run, stamping last_run_at with
 	// the database clock.

@@ -504,7 +504,8 @@ func (s *publishService) Update(
 	if stepErr := s.checkSelection(ctx, workspaceID, existing.ProjectID, p); stepErr != nil {
 		return nil, stepErr
 	}
-	enc := existing.TargetConfig
+	readConfig := existing.TargetConfig
+	enc := readConfig
 	moved := false
 	if len(p.TargetConfig) > 0 {
 		var merged []byte
@@ -538,7 +539,10 @@ func (s *publishService) Update(
 		// publish to the old site) from ending up under the new one.
 		save = s.repo.UpdateTargetMovingSite
 	}
-	updated, err := save(ctx, existing)
+	// Both saves are conditional on the config read above, so an edit that
+	// raced a destination change fails with a conflict instead of writing
+	// the old destination back over the new one's mappings.
+	updated, err := save(ctx, existing, readConfig)
 	if err != nil {
 		return nil, err
 	}
