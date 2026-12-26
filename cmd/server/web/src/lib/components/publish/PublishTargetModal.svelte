@@ -255,7 +255,7 @@
   }
 </script>
 
-<Modal bind:open onclose={onClose}>
+<Modal bind:open onclose={onClose} closeOnBackdrop={false}>
   <form onsubmit={save} class="flex max-h-[90vh] flex-col">
     <div class="border-b border-gray-100 px-6 py-4 dark:border-gray-800">
       <h2 class="text-base font-semibold text-gray-900 dark:text-gray-50">
