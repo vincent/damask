@@ -287,7 +287,7 @@ func (r *WorkflowRunRepo) SetStatus(_ context.Context, id, status string) error 
 		return apperr.ErrNotFound
 	}
 	run.Status = status
-	if status == "running" {
+	if status == stepStatusRunning {
 		now := time.Now().UTC()
 		run.StartedAt = &now
 	}
@@ -398,6 +398,9 @@ func (r *WorkflowRunRepo) SetStepCompleted(_ context.Context, id, outputCtx stri
 	return nil
 }
 
+// stepStatusRunning is the status of an in-flight step (and run).
+const stepStatusRunning = "running"
+
 func (r *WorkflowRunRepo) SettleStep(
 	_ context.Context,
 	id, status string,
@@ -409,7 +412,7 @@ func (r *WorkflowRunRepo) SettleStep(
 	if !ok {
 		return false, apperr.ErrNotFound
 	}
-	if step.Status != "running" {
+	if step.Status != stepStatusRunning {
 		return false, nil
 	}
 	now := time.Now().UTC()

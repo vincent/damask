@@ -327,7 +327,7 @@ func (e *Executor) finalizeRunDetailed(
 	rc *RunContext,
 	runErr error,
 	onlyIfStatusIn ...string,
-) (error, error) { //nolint:revive // (run error, persist error) are deliberately distinct
+) (error, error) {
 	status := workflowRunStatusCompleted
 	if runErr != nil {
 		status = workflowRunStatusFailed

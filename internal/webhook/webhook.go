@@ -255,9 +255,9 @@ func isPublic(ip net.IP) bool {
 	if ip.To4() == nil {
 		switch {
 		case nat64WellKnown.Contains(ip):
-			return isPublic(net.IP(ip.To16()[12:16]))
+			return isPublic(ip.To16()[12:16])
 		case sixToFour.Contains(ip):
-			return isPublic(net.IP(ip.To16()[2:6]))
+			return isPublic(ip.To16()[2:6])
 		case nat64LocalUse.Contains(ip), teredo.Contains(ip), ipv4Compatible.Contains(ip), siteLocal.Contains(ip):
 			return false
 		}
@@ -371,7 +371,7 @@ func IsRetryable(err error) bool {
 
 // transportError is a failure to complete the HTTP exchange (dial, TLS,
 // timeout, redirect policy). Its text names only scheme and host: both
-// url.Error and URL.Redacted() quote the full path and query, which
+// [url.Error] and URL.Redacted() quote the full path and query, which
 // commonly carry endpoint tokens and would otherwise end up in logs, job
 // errors and the persisted workflow run context.
 type transportError struct {

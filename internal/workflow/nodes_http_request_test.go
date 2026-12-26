@@ -489,7 +489,8 @@ func TestHTTPRequestNode_ConvergingBranchesSettleTheirOwnStep(t *testing.T) {
 		!errors.Is(err, sendErr) {
 		t.Fatal(err)
 	}
-	if err := exec.SettleHTTPRequest(context.Background(), second.Continuation, &webhook.Response{Status: 200}, nil); err != nil {
+	ok := &webhook.Response{Status: 200}
+	if err := exec.SettleHTTPRequest(context.Background(), second.Continuation, ok, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -509,6 +510,7 @@ func TestHTTPRequestNode_ConvergingBranchesSettleTheirOwnStep(t *testing.T) {
 // failingStepRuns fails the step write that records a settled outcome.
 type failingStepRuns struct {
 	repository.WorkflowRunRepository
+
 	err error
 }
 
@@ -629,7 +631,8 @@ func TestHTTPRequestNode_FastSettlementIsNotOverwrittenByProvisionalCompletion(t
 			t.Error(err)
 			return
 		}
-		if err := exec.SettleHTTPRequest(context.Background(), p.Continuation, nil, errors.New("receiver down")); err != nil {
+		down := errors.New("receiver down")
+		if err := exec.SettleHTTPRequest(context.Background(), p.Continuation, nil, down); err != nil {
 			t.Error(err)
 		}
 	}

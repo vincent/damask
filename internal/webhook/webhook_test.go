@@ -346,6 +346,7 @@ func TestSend_OversizedBodyIsTruncatedNotAnError(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !resp.Truncated || len(resp.Body) != MaxResponseBody {
-		t.Fatalf("expected truncation to %d bytes, got truncated=%v len=%d", MaxResponseBody, resp.Truncated, len(resp.Body))
+		t.Fatalf("expected truncation to %d bytes, got truncated=%v len=%d",
+			MaxResponseBody, resp.Truncated, len(resp.Body))
 	}
 }

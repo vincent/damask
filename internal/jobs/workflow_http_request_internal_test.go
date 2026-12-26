@@ -213,6 +213,7 @@ func TestJobWorkflowHTTPRequest_WorkflowDeletedIsPermanentNoop(t *testing.T) {
 // failingStepRuns fails the step write that records a settled outcome.
 type failingStepRuns struct {
 	repository.WorkflowRunRepository
+
 	err error
 }
 

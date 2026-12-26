@@ -449,7 +449,8 @@ func (r *workflowRunRepo) SettleStep(
 		return true, nil
 	}
 	var exists int
-	if err = r.writerDB.QueryRowContext(ctx, `SELECT 1 FROM workflow_run_steps WHERE id = ?`, id).Scan(&exists); err != nil {
+	row := r.writerDB.QueryRowContext(ctx, `SELECT 1 FROM workflow_run_steps WHERE id = ?`, id)
+	if err = row.Scan(&exists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, apperr.ErrNotFound
 		}

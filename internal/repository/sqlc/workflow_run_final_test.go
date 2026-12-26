@@ -58,7 +58,8 @@ func TestWorkflowRunSetFinal_OnlyIfStatusIn(t *testing.T) {
 	}
 
 	// Unconditional writes to a missing run still report not-found.
-	if err = repo.SetFinal(t.Context(), repository.SetWorkflowRunFinalParams{ID: "missing", Status: "failed"}); err == nil {
+	missing := repository.SetWorkflowRunFinalParams{ID: "missing", Status: "failed"}
+	if err = repo.SetFinal(t.Context(), missing); err == nil {
 		t.Fatal("expected not-found for a missing run")
 	}
 }
