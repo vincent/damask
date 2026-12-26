@@ -93,6 +93,24 @@ func RequireSession() fiber.Handler {
 	}
 }
 
+// ViewerTokensReadOnly rejects any request other than GET or HEAD made with a
+// viewer API token. Many routes let any workspace member act (shares, export
+// triggers, profile edits) and have no role check, so without this a viewer
+// token would not be the read-only token it is presented as. Sessions are
+// unaffected.
+func ViewerTokensReadOnly() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		claims := GetClaims(c)
+		if claims == nil || claims.APITokenID == "" || claims.TokenRole != Viewer {
+			return c.Next()
+		}
+		if m := c.Method(); m == fiber.MethodGet || m == fiber.MethodHead {
+			return c.Next()
+		}
+		return fiber.NewError(fiber.StatusForbidden, "viewer API tokens are read-only")
+	}
+}
+
 // OptionalAuth attempts token validation but never rejects the request.
 // If a valid token is present, Claims are stored in c.Locals and c.Context() is enriched with the actor.
 func OptionalAuth(maker *Maker) fiber.Handler {

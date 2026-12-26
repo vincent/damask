@@ -215,7 +215,7 @@ func NewRouter(
 	app.Post("/api/v1/workflows/:id/webhook", s.handleInboundWorkflowWebhook)
 
 	// Protected API routes
-	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker))
+	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker), auth.ViewerTokensReadOnly())
 
 	// Workspace
 	api.Get("/workspace/me", s.handleWorkspaceMe)
@@ -391,11 +391,13 @@ func NewRouter(
 	api.Get("/workflows/:id/runs/:rid", s.handleGetWorkflowRun)
 	api.Get(
 		"/workflows/:id/webhook-token",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleGetWorkflowWebhookToken,
 	)
 	api.Post(
 		"/workflows/:id/webhook-token/regenerate",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleRegenerateWorkflowWebhookToken,
 	)

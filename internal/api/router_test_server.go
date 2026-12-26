@@ -233,7 +233,7 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	app.Post("/api/v1/workflows/:id/webhook", s.handleInboundWorkflowWebhook)
 
 	// Protected API routes
-	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker))
+	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker), auth.ViewerTokensReadOnly())
 
 	// Workspace
 	api.Get("/workspace/me", s.handleWorkspaceMe)
@@ -374,9 +374,15 @@ func buildTestApp(s *Server, preMiddleware ...fiber.Handler) *fiber.App {
 	api.Post("/workflows/:id/runs", auth.RequireRole(getRoleFn, auth.Owner), s.handleManualWorkflowRun)
 	api.Get("/workflows/:id/runs", s.handleListWorkflowRuns)
 	api.Get("/workflows/:id/runs/:rid", s.handleGetWorkflowRun)
-	api.Get("/workflows/:id/webhook-token", auth.RequireRole(getRoleFn, auth.Owner), s.handleGetWorkflowWebhookToken)
+	api.Get(
+		"/workflows/:id/webhook-token",
+		auth.RequireSession(),
+		auth.RequireRole(getRoleFn, auth.Owner),
+		s.handleGetWorkflowWebhookToken,
+	)
 	api.Post(
 		"/workflows/:id/webhook-token/regenerate",
+		auth.RequireSession(),
 		auth.RequireRole(getRoleFn, auth.Owner),
 		s.handleRegenerateWorkflowWebhookToken,
 	)

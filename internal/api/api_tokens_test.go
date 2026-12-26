@@ -230,10 +230,52 @@ func TestAPITokens_ScopeAndSessionOnlyRoutes(t *testing.T) {
 			strings.NewReader(`{"key":"sk-x"}`), tok.Token)},
 		{"clear AI key", th.BearerRequest(http.MethodDelete, "/api/v1/workspace/settings/aiproviders/openai",
 			nil, tok.Token)},
+		{"read webhook token", th.BearerRequest(http.MethodGet, "/api/v1/workflows/wf_1/webhook-token",
+			nil, tok.Token)},
+		{"regenerate webhook token", th.BearerRequest(http.MethodPost,
+			"/api/v1/workflows/wf_1/webhook-token/regenerate", nil, tok.Token)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := doStatus(t, env, tt.req); got != http.StatusForbidden {
 				t.Fatalf("status = %d, want 403", got)
+			}
+		})
+	}
+}
+
+// A viewer token is read-only even where any member may act (shares, export
+// triggers) and even when its owner is a workspace owner.
+func TestAPITokens_ViewerTokenIsReadOnly(t *testing.T) {
+	env := th.SetupTestApp(t, th.WithBcryptMinCost())
+	owner := th.Register(t, env, "Owner", "owner@example.com", "password123")
+	viewer := createAPIToken(t, env, owner, `{"name":"ro","role":"viewer"}`)
+	editor := createAPIToken(t, env, owner, `{"name":"rw","role":"editor"}`)
+
+	if got := doStatus(
+		t,
+		env,
+		th.BearerRequest(http.MethodGet, "/api/v1/shares", nil, viewer.Token),
+	); got != http.StatusOK {
+		t.Fatalf("viewer list shares: %d, want 200", got)
+	}
+	for _, tt := range []struct {
+		name, method, path string
+	}{
+		{"create share", http.MethodPost, "/api/v1/shares"},
+		{"update share", http.MethodPut, "/api/v1/shares/sh_1"},
+		{"revoke share", http.MethodDelete, "/api/v1/shares/sh_1"},
+		{"delete share comment", http.MethodDelete, "/api/v1/shares/sh_1/comments/c_1"},
+		{"trigger export", http.MethodPost, "/api/v1/exports/ex_1/trigger"},
+		{"edit profile", http.MethodPatch, "/api/v1/users/me"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := th.BearerRequest(tt.method, tt.path, strings.NewReader(`{}`), viewer.Token)
+			if got := doStatus(t, env, req); got != http.StatusForbidden {
+				t.Fatalf("viewer token: status = %d, want 403", got)
+			}
+			req = th.BearerRequest(tt.method, tt.path, strings.NewReader(`{}`), editor.Token)
+			if got := doStatus(t, env, req); got == http.StatusForbidden {
+				t.Fatalf("editor token: status = 403, want the route's own answer")
 			}
 		})
 	}
