@@ -438,3 +438,64 @@ func TestHTTPRequestNode_SettleClearsPreviousHTTPOutputs(t *testing.T) {
 		t.Errorf("unexpected context %v", got)
 	}
 }
+
+func TestHTTPRequestNode_ConvergingBranchesSettleTheirOwnStep(t *testing.T) {
+	seen := &[]map[string]any{}
+	Register(recordNode{}.Schema(), func(Deps) Node { return recordNode{seen: seen} })
+	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
+		`{"id":"fan","type":"control.fan_out","config":{}},` +
+		`{"id":"a","type":"action.record_test","config":{}},` +
+		`{"id":"b","type":"action.record_test","config":{}},` +
+		`{"id":"http","type":"action.http_request","config":{"url":"https://hooks.example.com"}}],` +
+		`"edges":[` +
+		`{"from_node":"trigger","from_port":"out","to_node":"fan","to_port":"in"},` +
+		`{"from_node":"fan","from_port":"out","to_node":"a","to_port":"in"},` +
+		`{"from_node":"fan","from_port":"out","to_node":"b","to_port":"in"},` +
+		`{"from_node":"a","from_port":"out","to_node":"http","to_port":"in"},` +
+		`{"from_node":"b","from_port":"out","to_node":"http","to_port":"in"}]}`
+	workflows := memory.NewWorkflowRepo()
+	runs := memory.NewWorkflowRunRepo()
+	workflows.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
+	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{}`, Context: `{}`,
+	})
+	q := &recordingQueue{}
+	exec := NewExecutor(Deps{Workflows: workflows, Runs: runs, Queue: q})
+	if err := exec.Run(context.Background(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.jobs) != 2 {
+		t.Fatalf("expected one delivery job per incoming branch, got %d", len(q.jobs))
+	}
+	var first, second jobspec.WorkflowHTTPRequestPayload
+	_ = json.Unmarshal([]byte(q.jobs[0].Payload), &first)
+	_ = json.Unmarshal([]byte(q.jobs[1].Payload), &second)
+	if first.Continuation.StepID == "" || first.Continuation.StepID == second.Continuation.StepID {
+		t.Fatalf("each invocation needs its own step id: %q vs %q",
+			first.Continuation.StepID, second.Continuation.StepID)
+	}
+
+	exec.MarkHTTPRequestAttempt(context.Background(), first.Continuation)
+	sendErr := errors.New("receiver down")
+	// With nothing wired to Error the run fails; only the step state is
+	// under test here.
+	if err := exec.SettleHTTPRequest(context.Background(), first.Continuation, nil, sendErr); err != nil &&
+		!errors.Is(err, sendErr) {
+		t.Fatal(err)
+	}
+	if err := exec.SettleHTTPRequest(context.Background(), second.Continuation, &webhook.Response{Status: 200}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	steps, _ := runs.ListSteps(context.Background(), "run_1")
+	byID := map[string]repository.WorkflowRunStep{}
+	for _, s := range steps {
+		byID[s.ID] = s
+	}
+	if got := byID[first.Continuation.StepID]; got.Status != workflowRunStatusFailed || got.Attempt != 2 {
+		t.Errorf("first step = status %q attempt %d, want failed/2", got.Status, got.Attempt)
+	}
+	if got := byID[second.Continuation.StepID]; got.Status != workflowRunStatusCompleted || got.Attempt != 1 {
+		t.Errorf("second step = status %q attempt %d, want completed/1", got.Status, got.Attempt)
+	}
+}

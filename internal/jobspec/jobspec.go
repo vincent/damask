@@ -89,6 +89,11 @@ type NodeContinuation struct {
 	WorkflowID  string `json:"workflow_id"`
 	WorkspaceID string `json:"workspace_id"`
 	ContextJSON string `json:"context_json"`
+	// StepID identifies the run step of the node invocation that paused
+	// (set by action.http_request, whose continuation settles that very
+	// step). One node can run several times in a run when branches
+	// converge, so the node ID alone does not identify the invocation.
+	StepID string `json:"step_id,omitempty"`
 }
 
 // WorkflowHTTPRequestPayload is the payload for workflow_http_request jobs.

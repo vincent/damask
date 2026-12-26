@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -184,6 +183,9 @@ func (n httpRequestNode) Execute(
 	cont := snapshotContinuation(rc)
 	if cont == nil {
 		return "", nil, errors.New("http_request: missing workflow continuation")
+	}
+	if cont.StepID = stepIDFrom(ctx); cont.StepID == "" {
+		return "", nil, errors.New("http_request: missing step id")
 	}
 	payload, err := json.Marshal(jobspec.WorkflowHTTPRequestPayload{
 		WorkspaceID:  cont.WorkspaceID,
@@ -378,39 +380,24 @@ func (e *Executor) SettleHTTPRequest(
 	return e.finalizeRun(ctx, wf, cont.RunID, rc, runErr)
 }
 
-// settleHTTPStep moves the node's step record (completed with the
-// "continued" port when the job was queued) to its real outcome.
+// settleHTTPStep moves the invoking step (completed with the "continued"
+// port when the job was queued) to its real outcome.
 func (e *Executor) settleHTTPStep(ctx context.Context, cont NodeContinuation, rc *RunContext, sendErr error) {
-	stepID, ok := e.latestStepID(ctx, cont)
-	if !ok {
+	if cont.StepID == "" {
 		return
 	}
 	if sendErr != nil {
-		_ = e.deps.Runs.SetStepFailed(ctx, stepID, sendErr.Error())
+		_ = e.deps.Runs.SetStepFailed(ctx, cont.StepID, sendErr.Error())
 	} else {
-		_ = e.deps.Runs.SetStepCompleted(ctx, stepID, mustJSON(rc))
+		_ = e.deps.Runs.SetStepCompleted(ctx, cont.StepID, mustJSON(rc))
 	}
-}
-
-// latestStepID returns the most recent step recorded for cont's node.
-func (e *Executor) latestStepID(ctx context.Context, cont NodeContinuation) (string, bool) {
-	steps, err := e.deps.Runs.ListSteps(ctx, cont.RunID)
-	if err != nil {
-		return "", false
-	}
-	for _, step := range slices.Backward(steps) {
-		if step.NodeID == cont.NodeID {
-			return step.ID, true
-		}
-	}
-	return "", false
 }
 
 // MarkHTTPRequestAttempt bumps the step's attempt counter when the queue
 // schedules a retry, so the run view shows delivery attempts.
 func (e *Executor) MarkHTTPRequestAttempt(ctx context.Context, cont NodeContinuation) {
-	if stepID, ok := e.latestStepID(ctx, cont); ok {
-		_ = e.deps.Runs.IncrementStepAttempt(ctx, stepID)
+	if cont.StepID != "" {
+		_ = e.deps.Runs.IncrementStepAttempt(ctx, cont.StepID)
 	}
 }
 

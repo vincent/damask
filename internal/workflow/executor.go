@@ -135,6 +135,7 @@ func (e *Executor) executeNode(
 		return err
 	}
 
+	ctx = withStepID(ctx, step.ID)
 	policy := retryPolicyFromConfig(node.Config)
 	var outPort string
 	var updates map[string]any
