@@ -237,19 +237,50 @@ func (r *publishRepo) FailStaleRuns(
 	runningFor, pendingFor time.Duration,
 	msg string,
 ) (int64, error) {
-	running, err := r.d.WQ.FailStaleRunningPublishRuns(ctx, dbgen.FailStaleRunningPublishRunsParams{
+	tx, err := r.d.Writer.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("fail stale publish runs: begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	qtx := r.d.WQ.WithTx(tx)
+
+	running, err := qtx.FailStaleRunningPublishRuns(ctx, dbgen.FailStaleRunningPublishRunsParams{
 		Error: &msg, Datetime: sqliteAgo(runningFor),
 	})
 	if err != nil {
 		return 0, fmt.Errorf("fail stale running publish runs: %w", err)
 	}
-	pending, err := r.d.WQ.FailStalePendingPublishRuns(ctx, dbgen.FailStalePendingPublishRunsParams{
+	pending, err := qtx.FailStalePendingPublishRuns(ctx, dbgen.FailStalePendingPublishRunsParams{
 		Error: &msg, Datetime: sqliteAgo(pendingFor),
 	})
 	if err != nil {
-		return running, fmt.Errorf("fail stale pending publish runs: %w", err)
+		return 0, fmt.Errorf("fail stale pending publish runs: %w", err)
 	}
-	return running + pending, nil
+	reaped := make([]dbgen.FailStaleRunningPublishRunsRow, 0, len(running)+len(pending))
+	reaped = append(reaped, running...)
+	for _, p := range pending {
+		reaped = append(reaped, dbgen.FailStaleRunningPublishRunsRow(p))
+	}
+	// The target still shows the reaped run as in progress (or the outcome
+	// before it); record the failure unless a newer run has taken over.
+	for _, run := range reaped {
+		newer, countErr := qtx.CountNewerPublishRuns(ctx, run.ID)
+		if countErr != nil {
+			return 0, fmt.Errorf("fail stale publish runs: check newer runs: %w", countErr)
+		}
+		if newer > 0 {
+			continue
+		}
+		if updErr := qtx.FailPublishTargetForStaleRun(ctx, dbgen.FailPublishTargetForStaleRunParams{
+			LastError: &msg, ID: run.PublishTargetID,
+		}); updErr != nil {
+			return 0, fmt.Errorf("fail stale publish runs: update target: %w", updErr)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, fmt.Errorf("fail stale publish runs: commit: %w", err)
+	}
+	return int64(len(reaped)), nil
 }
 
 func (r *publishRepo) UpdateRunProgress(ctx context.Context, id string, c repository.PublishCounts) error {

@@ -886,6 +886,8 @@ type PublishRepository interface {
 	StartRun(ctx context.Context, id string) (bool, error)
 	// FailStaleRuns marks as failed the runs that have been running longer
 	// than runningFor, or pending longer than pendingFor, and returns how many.
+	// Each reaped run's failure is also recorded on its target, unless the
+	// target has a newer run.
 	FailStaleRuns(ctx context.Context, runningFor, pendingFor time.Duration, msg string) (int64, error)
 	UpdateRunProgress(ctx context.Context, id string, c PublishCounts) error
 	FinishRun(ctx context.Context, id, status string, c PublishCounts, errMsg *string) error

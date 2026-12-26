@@ -732,8 +732,44 @@ func TestPublish_RunAdmissionAndRecovery(t *testing.T) {
 	if err != nil || got.Status != "failed" {
 		t.Fatalf("stale run: %v %+v", err, got)
 	}
+	// The target reports the failure instead of the outcome before it.
+	tgt, err := e.svc.Get(ctx, e.workspaceID, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tgt.LastRunStatus == nil || *tgt.LastRunStatus != "failed" || tgt.LastError == nil {
+		t.Fatalf("target after reaping: status %v, error %v", tgt.LastRunStatus, tgt.LastError)
+	}
 	if _, trigErr := e.svc.Trigger(ctx, e.workspaceID, e.userID, target.ID); trigErr != nil {
 		t.Fatalf("trigger after recovery: %v", trigErr)
+	}
+}
+
+// Reaping a stale run must not overwrite the outcome of a newer run.
+func TestPublish_StaleRunKeepsNewerOutcome(t *testing.T) {
+	ctx := context.Background()
+	e := newPublishEnv(t)
+	target := e.createTarget(t, service.PublishTargetParams{})
+	e.exec(t, `INSERT INTO publish_runs (id, publish_target_id, workspace_id, status, started_at, created_at)
+		VALUES ('run_old', ?, ?, 'running', datetime('now', '-3 hours'), datetime('now', '-3 hours'))`,
+		target.ID, e.workspaceID)
+	e.exec(t, `INSERT INTO publish_runs (id, publish_target_id, workspace_id, status, created_at, completed_at)
+		VALUES ('run_new', ?, ?, 'done', datetime('now', '-1 hours'), datetime('now', '-1 hours'))`,
+		target.ID, e.workspaceID)
+	e.exec(t, `UPDATE publish_targets SET last_run_status = 'ok', last_error = NULL WHERE id = ?`, target.ID)
+
+	if _, err := e.svc.EnqueueDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.svc.GetRun(ctx, e.workspaceID, "run_old"); err != nil || got.Status != "failed" {
+		t.Fatalf("stale run: %v %+v", err, got)
+	}
+	tgt, err := e.svc.Get(ctx, e.workspaceID, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tgt.LastRunStatus == nil || *tgt.LastRunStatus != "ok" || tgt.LastError != nil {
+		t.Fatalf("newer outcome overwritten: status %v, error %v", tgt.LastRunStatus, tgt.LastError)
 	}
 }
 

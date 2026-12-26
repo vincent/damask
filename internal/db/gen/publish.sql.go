@@ -36,6 +36,24 @@ func (q *Queries) CountActivePublishRuns(ctx context.Context, publishTargetID st
 	return count, err
 }
 
+const countNewerPublishRuns = `-- name: CountNewerPublishRuns :one
+SELECT COUNT(*) FROM publish_runs reaped
+JOIN publish_runs newer
+  ON newer.publish_target_id = reaped.publish_target_id
+ AND (datetime(newer.created_at) > datetime(reaped.created_at)
+      -- created_at has one-second resolution: break ties by insertion order.
+      OR (datetime(newer.created_at) = datetime(reaped.created_at) AND newer.rowid > reaped.rowid))
+WHERE reaped.id = ?
+`
+
+// Runs of the same target created after the given run.
+func (q *Queries) CountNewerPublishRuns(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNewerPublishRuns, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPublishRun = `-- name: CreatePublishRun :one
 INSERT INTO publish_runs (id, publish_target_id, workspace_id, triggered_by, status)
 VALUES (?, ?, ?, ?, 'pending')
@@ -179,10 +197,27 @@ func (q *Queries) DeletePublishTarget(ctx context.Context, arg DeletePublishTarg
 	return result.RowsAffected()
 }
 
-const failStalePendingPublishRuns = `-- name: FailStalePendingPublishRuns :execrows
+const failPublishTargetForStaleRun = `-- name: FailPublishTargetForStaleRun :exec
+UPDATE publish_targets SET last_run_status = 'failed', last_error = ? WHERE id = ?
+`
+
+type FailPublishTargetForStaleRunParams struct {
+	LastError *string `json:"last_error"`
+	ID        string  `json:"id"`
+}
+
+// Records a reaped run's failure on its target; callers first check, in the
+// same transaction, that no newer run exists (CountNewerPublishRuns).
+func (q *Queries) FailPublishTargetForStaleRun(ctx context.Context, arg FailPublishTargetForStaleRunParams) error {
+	_, err := q.db.ExecContext(ctx, failPublishTargetForStaleRun, arg.LastError, arg.ID)
+	return err
+}
+
+const failStalePendingPublishRuns = `-- name: FailStalePendingPublishRuns :many
 UPDATE publish_runs
 SET status = 'failed', error = ?, completed_at = datetime('now')
 WHERE status = 'pending' AND datetime(created_at) < datetime('now', ?)
+RETURNING id, publish_target_id
 `
 
 type FailStalePendingPublishRunsParams struct {
@@ -190,18 +225,39 @@ type FailStalePendingPublishRunsParams struct {
 	Datetime interface{} `json:"datetime"`
 }
 
-func (q *Queries) FailStalePendingPublishRuns(ctx context.Context, arg FailStalePendingPublishRunsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, failStalePendingPublishRuns, arg.Error, arg.Datetime)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+type FailStalePendingPublishRunsRow struct {
+	ID              string `json:"id"`
+	PublishTargetID string `json:"publish_target_id"`
 }
 
-const failStaleRunningPublishRuns = `-- name: FailStaleRunningPublishRuns :execrows
+func (q *Queries) FailStalePendingPublishRuns(ctx context.Context, arg FailStalePendingPublishRunsParams) ([]FailStalePendingPublishRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, failStalePendingPublishRuns, arg.Error, arg.Datetime)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FailStalePendingPublishRunsRow{}
+	for rows.Next() {
+		var i FailStalePendingPublishRunsRow
+		if err := rows.Scan(&i.ID, &i.PublishTargetID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const failStaleRunningPublishRuns = `-- name: FailStaleRunningPublishRuns :many
 UPDATE publish_runs
 SET status = 'failed', error = ?, completed_at = datetime('now')
 WHERE status = 'running' AND datetime(started_at) < datetime('now', ?)
+RETURNING id, publish_target_id
 `
 
 type FailStaleRunningPublishRunsParams struct {
@@ -209,14 +265,34 @@ type FailStaleRunningPublishRunsParams struct {
 	Datetime interface{} `json:"datetime"`
 }
 
+type FailStaleRunningPublishRunsRow struct {
+	ID              string `json:"id"`
+	PublishTargetID string `json:"publish_target_id"`
+}
+
 // Closes runs whose worker died (or could not record the outcome) so they do
 // not block the target forever. The modifier is e.g. '-120 minutes'.
-func (q *Queries) FailStaleRunningPublishRuns(ctx context.Context, arg FailStaleRunningPublishRunsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, failStaleRunningPublishRuns, arg.Error, arg.Datetime)
+func (q *Queries) FailStaleRunningPublishRuns(ctx context.Context, arg FailStaleRunningPublishRunsParams) ([]FailStaleRunningPublishRunsRow, error) {
+	rows, err := q.db.QueryContext(ctx, failStaleRunningPublishRuns, arg.Error, arg.Datetime)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []FailStaleRunningPublishRunsRow{}
+	for rows.Next() {
+		var i FailStaleRunningPublishRunsRow
+		if err := rows.Scan(&i.ID, &i.PublishTargetID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const finishPublishRun = `-- name: FinishPublishRun :exec

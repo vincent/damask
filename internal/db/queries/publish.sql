@@ -94,17 +94,34 @@ LIMIT ? OFFSET ?;
 UPDATE publish_runs SET status = 'running', started_at = datetime('now')
 WHERE id = ? AND status = 'pending';
 
--- name: FailStaleRunningPublishRuns :execrows
+-- name: FailStaleRunningPublishRuns :many
 -- Closes runs whose worker died (or could not record the outcome) so they do
 -- not block the target forever. The modifier is e.g. '-120 minutes'.
 UPDATE publish_runs
 SET status = 'failed', error = ?, completed_at = datetime('now')
-WHERE status = 'running' AND datetime(started_at) < datetime('now', ?);
+WHERE status = 'running' AND datetime(started_at) < datetime('now', ?)
+RETURNING id, publish_target_id;
 
--- name: FailStalePendingPublishRuns :execrows
+-- name: FailStalePendingPublishRuns :many
 UPDATE publish_runs
 SET status = 'failed', error = ?, completed_at = datetime('now')
-WHERE status = 'pending' AND datetime(created_at) < datetime('now', ?);
+WHERE status = 'pending' AND datetime(created_at) < datetime('now', ?)
+RETURNING id, publish_target_id;
+
+-- name: CountNewerPublishRuns :one
+-- Runs of the same target created after the given run.
+SELECT COUNT(*) FROM publish_runs reaped
+JOIN publish_runs newer
+  ON newer.publish_target_id = reaped.publish_target_id
+ AND (datetime(newer.created_at) > datetime(reaped.created_at)
+      -- created_at has one-second resolution: break ties by insertion order.
+      OR (datetime(newer.created_at) = datetime(reaped.created_at) AND newer.rowid > reaped.rowid))
+WHERE reaped.id = ?;
+
+-- name: FailPublishTargetForStaleRun :exec
+-- Records a reaped run's failure on its target; callers first check, in the
+-- same transaction, that no newer run exists (CountNewerPublishRuns).
+UPDATE publish_targets SET last_run_status = 'failed', last_error = ? WHERE id = ?;
 
 -- name: UpdatePublishRunProgress :exec
 UPDATE publish_runs SET
