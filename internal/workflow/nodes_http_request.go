@@ -490,6 +490,8 @@ func formatTemplateValue(val any, mode templateMode) string {
 		return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 	case templateModeHeader:
 		return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	case templateModeText:
+		return s
 	default:
 		return s
 	}
