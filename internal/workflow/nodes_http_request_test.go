@@ -332,3 +332,33 @@ func TestBuildHTTPRequest_DeletedNodeIsNotFound(t *testing.T) {
 		t.Fatalf("expected not-found, got %v", err)
 	}
 }
+
+func TestHTTPRequestNode_WholeURLPlaceholderIsNotEscaped(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"{{ ctx.target }}"}`)
+	p := env.payload(t)
+	p.Continuation.ContextJSON = `{"target":"https://receiver.example/hook?a=1"}`
+	req, err := env.exec.BuildHTTPRequest(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.URL != "https://receiver.example/hook?a=1" {
+		t.Fatalf("url = %q", req.URL)
+	}
+
+	// The substituted value is still validated.
+	p.Continuation.ContextJSON = `{"target":"ftp://receiver.example/hook"}`
+	if _, err = env.exec.BuildHTTPRequest(context.Background(), p); err == nil {
+		t.Fatal("expected a scheme error for a non-http target")
+	}
+	p.Continuation.ContextJSON = `{}`
+	if _, err = env.exec.BuildHTTPRequest(context.Background(), p); err == nil {
+		t.Fatal("expected an error for an empty target")
+	}
+}
+
+func TestRenderURL_ComponentsStillEscaped(t *testing.T) {
+	data := map[string]any{"name": "a b/c"}
+	if got := renderURL("https://x.example/{{ ctx.name }}", data); got != "https://x.example/a%20b%2Fc" {
+		t.Fatalf("got %q", got)
+	}
+}

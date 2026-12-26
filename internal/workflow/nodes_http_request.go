@@ -220,7 +220,7 @@ func (e *Executor) BuildHTTPRequest(
 	data := publicContext(jsonToMap(cont.ContextJSON))
 	req := webhook.Request{
 		Method:    cfg.Method,
-		URL:       renderTemplate(cfg.URL, data, templateModeURL),
+		URL:       renderURL(cfg.URL, data),
 		Headers:   make(map[string]string, len(cfg.Headers)+1),
 		MessageID: p.MessageID,
 		Secret:    cfg.Secret,
@@ -243,6 +243,18 @@ func (e *Executor) BuildHTTPRequest(
 		}
 	}
 	return req, nil
+}
+
+// renderURL renders the URL template. Placeholders inside a literal URL are
+// percent-encoded as components; a URL that is a single placeholder is the
+// whole address, so it is substituted as-is (and then validated like any
+// other URL) instead of having its "://" escaped.
+func renderURL(tmpl string, data map[string]any) string {
+	tmpl = strings.TrimSpace(tmpl)
+	if templatePattern.FindString(tmpl) == tmpl {
+		return strings.TrimSpace(renderTemplate(tmpl, data, templateModeText))
+	}
+	return renderTemplate(tmpl, data, templateModeURL)
 }
 
 func renderHTTPBody(cfg httpRequestConfig, data map[string]any, cont NodeContinuation, msgID string) ([]byte, error) {
