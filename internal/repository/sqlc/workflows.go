@@ -336,7 +336,12 @@ func (r *workflowRunRepo) SetFinal(ctx context.Context, p repository.SetWorkflow
 		return err
 	}
 	if len(p.OnlyIfStatusIn) > 0 {
-		return nil // a skipped conditional write is not an error
+		if n, rowsErr := res.RowsAffected(); rowsErr != nil {
+			return rowsErr
+		} else if n == 0 {
+			return repository.ErrRunAlreadyFinal
+		}
+		return nil
 	}
 	return requireRowsAffected(res)
 }

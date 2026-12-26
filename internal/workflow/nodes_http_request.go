@@ -368,6 +368,11 @@ func (e *Executor) SettleHTTPRequest(
 		return fmt.Errorf("record http_request step outcome: %w", err)
 	}
 	if !claimed {
+		// An earlier delivery already continued the run; never run the
+		// successors again, but repair the run's result if saving it failed.
+		if err = e.reconcileRun(ctx, wf, &graph, cont.RunID); err != nil {
+			return fmt.Errorf("record run result: %w", err)
+		}
 		return nil
 	}
 
@@ -388,24 +393,10 @@ func (e *Executor) SettleHTTPRequest(
 	if sendErr != nil && len(successors) == 0 {
 		runErr = sendErr
 	}
-	if runErr == nil && st.paused.Load() {
-		// A downstream async node took over; its job resumes or fails the run.
-		return nil
-	}
-
-	// The run stays "running" while the node is paused, but a sibling
-	// branch may have finalized it meanwhile. A failure always wins; a
-	// success must never turn a failure recorded by a sibling back into
-	// "completed" - so it is written only over a run that is not failed,
-	// checked atomically with the write.
-	var onlyIf []string
-	if runErr == nil {
-		onlyIf = []string{workflowRunStatusPending, workflowRunStatusRunning, workflowRunStatusCompleted}
-	}
 	// A failing run (including this node's own failed delivery) is recorded
 	// on the run itself; only a failure to save that result is returned, so
 	// the caller retries settlement exactly when it did not take effect.
-	if _, persistErr := e.finalizeRunDetailed(ctx, wf, cont.RunID, rc, runErr, onlyIf...); persistErr != nil {
+	if _, persistErr := e.finishInvocation(ctx, st, wf, cont.RunID, rc, runErr); persistErr != nil {
 		return fmt.Errorf("record run result: %w", persistErr)
 	}
 	return nil

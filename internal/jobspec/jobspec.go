@@ -89,10 +89,14 @@ type NodeContinuation struct {
 	WorkflowID  string `json:"workflow_id"`
 	WorkspaceID string `json:"workspace_id"`
 	ContextJSON string `json:"context_json"`
-	// StepID identifies the run step of the node invocation that paused
-	// (set by action.http_request, whose continuation settles that very
-	// step). One node can run several times in a run when branches
-	// converge, so the node ID alone does not identify the invocation.
+	// StepID identifies the run step of the async node invocation that
+	// paused; the job settles that step (running -> completed/failed), and
+	// the conditional settle is what tells a first delivery from a replay.
+	// For action.http_request NodeID is that same node; for the other async
+	// nodes NodeID is the successor to resume. One node can run several
+	// times in a run when branches converge, so the node ID alone does not
+	// identify the invocation. Empty on continuations queued before steps
+	// were tracked; those resume without duplicate protection.
 	StepID string `json:"step_id,omitempty"`
 }
 

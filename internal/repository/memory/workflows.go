@@ -303,7 +303,7 @@ func (r *WorkflowRunRepo) SetFinal(_ context.Context, p repository.SetWorkflowRu
 		return apperr.ErrNotFound
 	}
 	if len(p.OnlyIfStatusIn) > 0 && !slices.Contains(p.OnlyIfStatusIn, run.Status) {
-		return nil
+		return repository.ErrRunAlreadyFinal
 	}
 	run.Status = p.Status
 	run.Context = p.Context

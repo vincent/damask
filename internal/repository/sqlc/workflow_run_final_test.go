@@ -1,6 +1,7 @@
 package reposqlc_test
 
 import (
+	"errors"
 	"testing"
 
 	"damask/server/internal/db"
@@ -46,11 +47,11 @@ func TestWorkflowRunSetFinal_OnlyIfStatusIn(t *testing.T) {
 		t.Fatalf("unconditional failure: status=%q err=%v", status(), err)
 	}
 
-	// A completion guarded against "failed" must be skipped, silently.
+	// A completion guarded against "failed" must be skipped and say so.
 	if err = repo.SetFinal(t.Context(), repository.SetWorkflowRunFinalParams{
 		ID: "run", Status: "completed", Context: "{}", OnlyIfStatusIn: []string{"pending", "running", "completed"},
-	}); err != nil {
-		t.Fatalf("a skipped conditional write must not error: %v", err)
+	}); !errors.Is(err, repository.ErrRunAlreadyFinal) {
+		t.Fatalf("a skipped conditional write must return ErrRunAlreadyFinal, got %v", err)
 	}
 	run, _ := repo.GetByID(t.Context(), "run")
 	if run.Status != "failed" || run.Error == nil || *run.Error != msg {

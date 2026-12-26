@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -383,6 +384,11 @@ type WorkflowRepository interface {
 	TouchLastRunAt(ctx context.Context, id string) error
 	RunInTx(ctx context.Context, fn func(WorkflowRepository) error) error
 }
+
+// ErrRunAlreadyFinal is returned by WorkflowRunRepository.SetFinal when a
+// conditional write (OnlyIfStatusIn) was skipped because the run's status
+// did not match, i.e. another writer already recorded its result.
+var ErrRunAlreadyFinal = errors.New("workflow run result already recorded")
 
 // WorkflowRunRepository handles persistence for workflow runs and steps.
 type WorkflowRunRepository interface {

@@ -739,6 +739,10 @@ type createVariantNode struct {
 
 func (n createVariantNode) Schema() NodeSchema { return n.schema }
 
+// DefersStepCompletion: the queued job settles this step (see
+// Executor.ResumeAt / FailAt), so it stays "running" until then.
+func (n createVariantNode) DefersStepCompletion() bool { return true }
+
 func (n createVariantNode) InjectContinuation(rc *RunContext, g *Graph, nodeID, runID, workflowID, workspaceID string) {
 	rc.Delete(rcKeyContinuation)
 	for _, s := range g.Successors(nodeID, portOut) {
@@ -849,6 +853,10 @@ func (n createVariantNode) Execute(
 	// worker can resume the workflow run once the variant is ready.
 	if contVal, ok := rc.Get(rcKeyContinuation); ok {
 		if cont, isCont := contVal.(NodeContinuation); isCont {
+			// The job settles this step (DefersStepCompletion).
+			if cont.StepID = stepIDFrom(ctx); cont.StepID == "" {
+				return "", nil, errors.New("workflow continuation: missing step id")
+			}
 			// Snapshot the current context (before variant outputs) for the resume.
 			cont.ContextJSON = mustJSON(rc)
 			// Embed variant_id so the resumed node can look up the variant row.
@@ -1079,6 +1087,10 @@ type aiImageDescriptionNode struct {
 
 func (n aiImageDescriptionNode) Schema() NodeSchema { return n.schema }
 
+// DefersStepCompletion: the queued job settles this step (see
+// Executor.ResumeAt / FailAt), so it stays "running" until then.
+func (n aiImageDescriptionNode) DefersStepCompletion() bool { return true }
+
 // injectContinuationOnAnySuccessor seeds a continuation whenever anything is
 // wired to the given port. Unlike create_variant (which only resumes into
 // the one dedicated set_new_version consumer), any downstream node can
@@ -1125,6 +1137,21 @@ func snapshotContinuation(rc *RunContext) *NodeContinuation {
 	}
 	cont.ContextJSON = mustJSON(rc)
 	return &cont
+}
+
+// snapshotDeferredContinuation is snapshotContinuation for nodes that defer
+// their step (StepDeferrer): it also records the step the job must settle,
+// which is what makes a redelivered job detectable. Errors if the executor
+// did not provide a step id, since the step could then never be settled.
+func snapshotDeferredContinuation(ctx context.Context, rc *RunContext) (*NodeContinuation, error) {
+	cont := snapshotContinuation(rc)
+	if cont == nil {
+		return nil, nil
+	}
+	if cont.StepID = stepIDFrom(ctx); cont.StepID == "" {
+		return nil, errors.New("workflow continuation: missing step id")
+	}
+	return cont, nil
 }
 
 // resolveImageVersionForDescription validates node dependencies, resolves
@@ -1226,7 +1253,10 @@ func (n aiImageDescriptionNode) Execute(
 	// If the executor pre-populated a continuation (meaning at least one node
 	// is wired to our "out" port), snapshot the current context so the job
 	// worker can resume the run once the description is ready.
-	cont := snapshotContinuation(rc)
+	cont, err := snapshotDeferredContinuation(ctx, rc)
+	if err != nil {
+		return "", nil, err
+	}
 
 	trackID, err := n.deps.TextTracks.CreateAIImageDescription(ctx, workspaceID, TextTrackCreateParams{
 		AssetID:      assetID,
@@ -1253,6 +1283,10 @@ type ocrNode struct {
 }
 
 func (n ocrNode) Schema() NodeSchema { return n.schema }
+
+// DefersStepCompletion: the queued job settles this step (see
+// Executor.ResumeAt / FailAt), so it stays "running" until then.
+func (n ocrNode) DefersStepCompletion() bool { return true }
 
 // InjectContinuation seeds a continuation whenever anything is wired to the
 // "out" port, same as aiImageDescriptionNode — any downstream node can
@@ -1325,7 +1359,10 @@ func (n ocrNode) Execute(
 	// If the executor pre-populated a continuation (meaning at least one node
 	// is wired to our "out" port), snapshot the current context so the job
 	// worker can resume the run once the OCR text is ready.
-	cont := snapshotContinuation(rc)
+	cont, err := snapshotDeferredContinuation(ctx, rc)
+	if err != nil {
+		return "", nil, err
+	}
 
 	trackID, err := n.deps.TextTracks.CreateOCR(ctx, workspaceID, TextTrackCreateOCRParams{
 		AssetID:      assetID,
@@ -1351,6 +1388,10 @@ type autoTagNode struct {
 }
 
 func (n autoTagNode) Schema() NodeSchema { return n.schema }
+
+// DefersStepCompletion: the queued job settles this step (see
+// Executor.ResumeAt / FailAt), so it stays "running" until then.
+func (n autoTagNode) DefersStepCompletion() bool { return true }
 
 // InjectContinuation seeds a continuation whenever anything is wired to the
 // "out" port, same as ocrNode — any downstream node can consume the
@@ -1411,7 +1452,10 @@ func (n autoTagNode) Execute(
 	// If the executor pre-populated a continuation (meaning at least one node
 	// is wired to our "out" port), snapshot the current context so the job
 	// worker can resume the run once tagging is ready.
-	cont := snapshotContinuation(rc)
+	cont, err := snapshotDeferredContinuation(ctx, rc)
+	if err != nil {
+		return "", nil, err
+	}
 
 	if err = n.deps.AutoTag.Enqueue(ctx, workspaceID, assetID, mode, cont); err != nil {
 		return "", nil, err
