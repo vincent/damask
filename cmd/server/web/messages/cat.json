@@ -1378,5 +1378,10 @@
   "recipe_ai_prompt_too_long": "La descripció ha de tenir 1000 caràcters com a màxim.",
   "recipe_ai_placeholder_image": "p. ex. Miniatura quadrada de 1080 px en WebP amb la nostra marca d'aigua",
   "recipe_ai_placeholder_video": "p. ex. Clip vertical per a TikTok, primers 30 segons, sense so",
-  "recipe_ai_placeholder_audio": "p. ex. MP3 mono a punt per a pòdcast a -16 LUFS"
+  "recipe_ai_placeholder_audio": "p. ex. MP3 mono a punt per a pòdcast a -16 LUFS",
+  "filters": "Filtres",
+  "filter_from": "Des de",
+  "filter_to": "Fins a",
+  "workspace_name_required": "Introdueix un nom per a l'espai de treball",
+  "workspace_create_failed": "No s'ha pogut crear l'espai de treball"
 }

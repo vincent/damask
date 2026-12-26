@@ -197,7 +197,10 @@
           ? 'gap-6'
           : 'gap-8'}"
       style="grid-template-columns: repeat({viewportStore.isMobile
-        ? Math.min(1 + maxZoom - Math.floor(zoom), 2)
+        ? Math.min(
+            1 + maxZoom - Math.floor(zoom),
+            gridMode == 'compact' ? 3 : 2
+          )
         : 1 + maxZoom - Math.floor(zoom)}, minmax(0, 1fr))"
     >
       {#each assets as asset (asset.id)}
@@ -244,8 +247,13 @@
         <tr
           class="text-xs font-medium tracking-widest text-[var(--text-muted)] uppercase"
         >
-          <th class="w-8 py-2 pr-4 pl-1"></th>
-          <th class="py-2 pr-4">Name</th>
+          <th
+            class="sticky left-0 z-10 w-8 bg-[var(--bg-asset-grid)] py-2 pr-4 pl-1"
+          ></th>
+          <th
+            class="sticky left-[52px] z-10 bg-[var(--bg-asset-grid)] py-2 pr-4"
+            >Name</th
+          >
           <th class="py-2 pr-4">Type</th>
           <th class="py-2 pr-4">Size</th>
           <th class="py-2 pr-4">Dimensions</th>
@@ -265,7 +273,9 @@
             onclick={(e) =>
               onCardClick(asset, globalIndex, e as unknown as MouseEvent)}
           >
-            <td class="w-8 py-2 pr-4 pl-1">
+            <td
+              class="sticky z-10 bg-[var(--bg-asset-grid)] group-even:bg-[var(--bg-stripe)] group-hover:bg-[var(--bg-hover)] group-[.selected-row]:bg-[image:linear-gradient(var(--accent-soft),var(--accent-soft))] left-0 w-8 py-2 pr-4 pl-1"
+            >
               <div
                 class="relative flex h-8 w-8 items-center justify-center overflow-hidden rounded {CATEGORY_ICON_BG[
                   category
@@ -295,7 +305,9 @@
                 {/if}
               </div>
             </td>
-            <td class="max-w-xs py-2 pr-4">
+            <td
+              class="sticky z-10 bg-[var(--bg-asset-grid)] group-even:bg-[var(--bg-stripe)] group-hover:bg-[var(--bg-hover)] group-[.selected-row]:bg-[image:linear-gradient(var(--accent-soft),var(--accent-soft))] left-[52px] max-w-xs py-2 pr-4 max-md:max-w-32"
+            >
               <span
                 class="block truncate font-medium text-[var(--text-primary)]"
                 >{asset.original_filename}</span

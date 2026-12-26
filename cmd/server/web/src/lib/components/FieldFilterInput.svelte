@@ -76,7 +76,9 @@
     {@const dates = local[def.key] as { from: string; to: string }}
     <div class="flex items-center gap-1">
       <input
+        id="field-{def.key}"
         type="date"
+        aria-label="{def.name}: {m.filter_from()}"
         value={dates?.from || ''}
         onchange={(e) => {
           ;(local[def.key] as { from: string; to: string }).from = (
@@ -91,6 +93,7 @@
       <span class="text-sm text-gray-400">–</span>
       <input
         type="date"
+        aria-label="{def.name}: {m.filter_to()}"
         value={dates?.to || ''}
         onchange={(e) => {
           ;(local[def.key] as { from: string; to: string }).to = (

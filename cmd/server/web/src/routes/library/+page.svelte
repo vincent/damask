@@ -476,9 +476,11 @@
 {/if}
 
 <div
-  class="flex items-center border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+  class="flex flex-wrap items-center border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] md:flex-nowrap"
 >
-  <div class="tags-scroll min-w-0 flex-1 overflow-x-auto px-3 sm:px-6">
+  <div
+    class="tags-scroll min-w-0 basis-full overflow-x-auto px-3 sm:px-6 md:flex-1 md:basis-0"
+  >
     <div class="flex items-center gap-1.5 py-2">
       <TagFilterBar
         activeTags={assetsStore.activeTags}
@@ -487,7 +489,7 @@
     </div>
   </div>
   <div
-    class="flex shrink-0 items-center gap-2 border-l border-[var(--border-subtle)] px-3 py-2"
+    class="flex w-full shrink-0 items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-2 md:w-auto md:border-t-0 md:border-l"
   >
     <SortButtons
       sort={(key, a) => assetsStore.sort(key, a)}

@@ -15,6 +15,8 @@
   import { fly } from 'svelte/transition'
   import { cubicOut } from 'svelte/easing'
   import DiamondIcon from '$lib/components/ui/DiamondIcon.svelte'
+  import Input from '$lib/components/ui/Input.svelte'
+  import Button from '$lib/components/ui/Button.svelte'
 
   // Deterministic color pair from workspace name
   const PALETTES: [string, string][] = [
@@ -118,14 +120,39 @@
     }
   }
 
-  async function createNew() {
-    const name = prompt(m.workspace_prompt_name())
-    if (!name?.trim()) return
+  let creating = $state(false)
+  let newName = $state('')
+  let createError = $state('')
+  let createBusy = $state(false)
+
+  function startCreate() {
+    newName = ''
+    createError = ''
+    creating = true
+  }
+
+  function cancelCreate() {
+    creating = false
+    createError = ''
+  }
+
+  async function submitCreate(e: SubmitEvent) {
+    e.preventDefault()
+    const name = newName.trim()
+    if (!name) {
+      createError = m.workspace_name_required()
+      return
+    }
+    createBusy = true
+    createError = ''
     try {
-      await workspaceApi.createWorkspace(name.trim())
-      loadWorkspaces()
+      await workspaceApi.createWorkspace(name)
+      await loadWorkspaces()
+      creating = false
     } catch {
-      // silently ignore
+      createError = m.workspace_create_failed()
+    } finally {
+      createBusy = false
     }
   }
 
@@ -182,7 +209,7 @@
 
   {#if open}
     <div
-      class="absolute top-full left-1 z-50 w-80 rounded-xl border border-gray-200 bg-white py-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+      class="absolute top-full left-1 z-50 w-80 rounded-xl max-md:right-1 max-md:w-auto border border-gray-200 bg-white py-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
       role="menu"
       transition:fly={{ y: -6, duration: 200, easing: cubicOut }}
     >
@@ -307,19 +334,49 @@
       <div class="my-1 border-t border-gray-100 dark:border-gray-800"></div>
 
       <!-- Add workspace row -->
-      <button
-        onclick={createNew}
-        class="ws-add-row text-md ws-stagger-item flex w-full items-center gap-3 px-5 py-2 text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-        class:ws-stagger-visible={visibleItems[otherWs.length + 1]}
-        role="menuitem"
-      >
-        <div
-          class="ws-add-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-gray-300 dark:border-gray-600"
+      {#if creating}
+        <form
+          class="ws-stagger-item ws-stagger-visible flex flex-col gap-2 px-4 py-2"
+          onsubmit={submitCreate}
         >
-          <Plus class="h-3.5 w-3.5" />
-        </div>
-        <span>{m.add_new_workspace()}</span>
-      </button>
+          <Input
+            bind:value={newName}
+            placeholder={m.workspace_prompt_name()}
+            autofocus
+            required
+            autocomplete="off"
+            disabled={createBusy}
+            error={createError}
+          />
+          <div class="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onclick={cancelCreate}
+            >
+              {m.cancel()}
+            </Button>
+            <Button type="submit" size="sm" disabled={createBusy}>
+              {m.create()}
+            </Button>
+          </div>
+        </form>
+      {:else}
+        <button
+          onclick={startCreate}
+          class="ws-add-row text-md ws-stagger-item flex w-full items-center gap-3 px-5 py-2 text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+          class:ws-stagger-visible={visibleItems[otherWs.length + 1]}
+          role="menuitem"
+        >
+          <div
+            class="ws-add-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-gray-300 dark:border-gray-600"
+          >
+            <Plus class="h-3.5 w-3.5" />
+          </div>
+          <span>{m.add_new_workspace()}</span>
+        </button>
+      {/if}
     </div>
   {/if}
 </div>

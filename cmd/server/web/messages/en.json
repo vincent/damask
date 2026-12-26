@@ -1379,5 +1379,10 @@
   "recipe_ai_prompt_too_long": "The description must be 1000 characters or fewer.",
   "recipe_ai_placeholder_image": "e.g. Square 1080px WebP thumbnail with our watermark",
   "recipe_ai_placeholder_video": "e.g. Vertical clip for TikTok, first 30 seconds, without sound",
-  "recipe_ai_placeholder_audio": "e.g. Podcast-ready mono MP3 at -16 LUFS"
+  "recipe_ai_placeholder_audio": "e.g. Podcast-ready mono MP3 at -16 LUFS",
+  "filters": "Filters",
+  "filter_from": "From",
+  "filter_to": "To",
+  "workspace_name_required": "Enter a workspace name",
+  "workspace_create_failed": "Could not create workspace"
 }

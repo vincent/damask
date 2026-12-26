@@ -227,6 +227,7 @@
                     onclick={() => copyLink(share)}
                     copied={copied === share.id}
                     title={m.copy_link()}
+                    class="h-8 w-8"
                   />
                   <ButtonDelete
                     onclick={() => sharesStore.revoke(share.id)}
@@ -243,8 +244,9 @@
               <div
                 class="border-t border-gray-50 bg-gray-50/60 px-5 py-2.5 dark:border-gray-800 dark:bg-gray-800/40"
               >
-                <span class="font-mono text-sm text-gray-400 dark:text-gray-500"
-                  >{share.public_url}</span
+                <span
+                  class="block truncate font-mono text-sm text-gray-400 dark:text-gray-500"
+                  title={share.public_url}>{share.public_url}</span
                 >
               </div>
             {/if}
