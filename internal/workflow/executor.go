@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"damask/server/internal/audit"
@@ -26,6 +28,13 @@ const (
 	workflowRunStepUpdatedEvent = "workflow_run_step_updated"
 	workflowRunStepErrorPort    = "error"
 )
+
+// runState is shared by every branch of a single Run/ResumeAt invocation.
+// paused is set when any node hands off to an async job (portContinued): the
+// run must then stay "running" until the job resumes or fails it.
+type runState struct {
+	paused atomic.Bool
+}
 
 type Executor struct {
 	deps Deps
@@ -89,17 +98,23 @@ func (e *Executor) Run(ctx context.Context, runID string) error {
 	// Mutations performed by workflow nodes carry a trigger depth so the
 	// dispatcher refuses to fire triggers from them (recursion guard).
 	ctx = WithTriggerDepth(ctx, TriggerDepthFrom(ctx)+1)
-	runErr := e.executeNode(ctx, &graph, trigger, rc, runID, wf.WorkspaceID, wf.ID)
+	st := &runState{}
+	runErr := e.executeNode(ctx, st, &graph, trigger, rc, runID, wf.WorkspaceID, wf.ID)
 
 	if runErr != nil {
 		span.RecordError(runErr)
 		span.SetStatus(codes.Error, runErr.Error())
+	} else if st.paused.Load() {
+		// An async node queued a job that will resume (or fail) the run.
+		_ = e.deps.Workflows.TouchLastRunAt(ctx, wf.ID)
+		return nil
 	}
 	return e.finalizeRun(ctx, wf, runID, rc, runErr)
 }
 
 func (e *Executor) executeNode(
 	ctx context.Context,
+	st *runState,
 	g *Graph,
 	node GraphNode,
 	rc *RunContext,
@@ -162,6 +177,7 @@ func (e *Executor) executeNode(
 		errSuccessors := g.Successors(node.ID, workflowRunStepErrorPort)
 		if walkErr := e.walkSuccessors(
 			ctx,
+			st,
 			g,
 			errSuccessors,
 			rc.Clone(),
@@ -181,6 +197,9 @@ func (e *Executor) executeNode(
 
 	rc.Merge(updates)
 	rc.Delete(rcKeyContinuation)
+	if outPort == portContinued {
+		st.paused.Store(true)
+	}
 
 	span.SetAttributes(attribute.String("workflow.output_port", outPort))
 	if d, ok := n.(StepDeferrer); ok && outPort == portContinued && d.DefersStepCompletion() {
@@ -192,12 +211,13 @@ func (e *Executor) executeNode(
 		e.publishStepEvent(ctx, workspaceID, rc, runID, workflowID, node.ID, workflowRunStatusCompleted, "")
 	}
 
-	err = e.walkSuccessors(ctx, g, g.Successors(node.ID, outPort), rc, runID, workspaceID, workflowID)
+	err = e.walkSuccessors(ctx, st, g, g.Successors(node.ID, outPort), rc, runID, workspaceID, workflowID)
 	return err
 }
 
 func (e *Executor) walkSuccessors(
 	ctx context.Context,
+	st *runState,
 	g *Graph,
 	successors []GraphNode,
 	rc *RunContext,
@@ -207,7 +227,7 @@ func (e *Executor) walkSuccessors(
 	case 0:
 		return nil
 	case 1:
-		return e.executeNode(ctx, g, successors[0], rc, runID, workspaceID, workflowID)
+		return e.executeNode(ctx, st, g, successors[0], rc, runID, workspaceID, workflowID)
 	default:
 		// Each parallel branch gets its own snapshot; writes don't propagate to siblings.
 		var wg sync.WaitGroup
@@ -217,7 +237,8 @@ func (e *Executor) walkSuccessors(
 			wg.Add(1)
 			go func(next GraphNode) {
 				defer wg.Done()
-				if stepErr := e.executeNode(ctx, g, next, rc.Clone(), runID, workspaceID, workflowID); stepErr != nil {
+				stepErr := e.executeNode(ctx, st, g, next, rc.Clone(), runID, workspaceID, workflowID)
+				if stepErr != nil {
 					mu.Lock()
 					if firstErr == nil {
 						firstErr = stepErr
@@ -240,6 +261,15 @@ func (e *Executor) ResumeAt(ctx context.Context, cont NodeContinuation, updates 
 		attribute.String("workflow.node_id", cont.NodeID),
 	))
 	defer telemetry.EndSpan(span, err)
+
+	// A run that's already finalized (failed meanwhile, or a duplicate/late
+	// job delivery) must not execute downstream nodes again.
+	if existing, lookupErr := e.deps.Runs.GetByID(ctx, cont.RunID); lookupErr == nil &&
+		(existing.Status == workflowRunStatusCompleted || existing.Status == workflowRunStatusFailed) {
+		slog.WarnContext(ctx, "workflow resume skipped: run already finalized",
+			"run_id", cont.RunID, "node_id", cont.NodeID, "status", existing.Status)
+		return nil
+	}
 
 	wf, err := e.deps.Workflows.GetByID(ctx, cont.WorkspaceID, cont.WorkflowID)
 	if err != nil {
@@ -268,19 +298,15 @@ func (e *Executor) ResumeAt(ctx context.Context, cont NodeContinuation, updates 
 	// Resumed nodes are still workflow-caused mutations — carry the depth
 	// so the dispatcher's recursion guard applies here too.
 	ctx = WithTriggerDepth(ctx, TriggerDepthFrom(ctx)+1)
-	runErr := e.executeNode(ctx, &graph, targetNode, rc, cont.RunID, cont.WorkspaceID, cont.WorkflowID)
-
-	// Guard against double-write: if the run was already finalised by a
-	// portContinued branch in Execute, skip SetFinal here.
-	existing, lookupErr := e.deps.Runs.GetByID(ctx, cont.RunID)
-	if lookupErr == nil &&
-		(existing.Status == workflowRunStatusCompleted || existing.Status == workflowRunStatusFailed) {
-		return runErr
-	}
+	st := &runState{}
+	runErr := e.executeNode(ctx, st, &graph, targetNode, rc, cont.RunID, cont.WorkspaceID, cont.WorkflowID)
 
 	if runErr != nil {
 		span.RecordError(runErr)
 		span.SetStatus(codes.Error, runErr.Error())
+	} else if st.paused.Load() {
+		// Another async node downstream will resume (or fail) the run.
+		return nil
 	}
 	return e.finalizeRun(ctx, wf, cont.RunID, rc, runErr)
 }

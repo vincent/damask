@@ -456,7 +456,7 @@ func (q *Queue) settleSuccess(ctx context.Context, job dbgen.Job) {
 func (q *Queue) settleFailure(ctx context.Context, job dbgen.Job, jobErr error) {
 	errMsg := jobErr.Error()
 
-	if IsPermanent(jobErr) || job.Attempts >= MaxAttemptsFor(job.Type) {
+	if IsFinalAttempt(job, jobErr) {
 		n, err := q.queries.FailJob(ctx, dbgen.FailJobParams{Error: &errMsg, ID: job.ID, Attempts: job.Attempts})
 		switch {
 		case err != nil:

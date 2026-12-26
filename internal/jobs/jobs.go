@@ -273,7 +273,7 @@ func (s *JobServer) RegisterJobHandlers() {
 	for jobType := range s.variantRegistry() {
 		reg(jobType, variantHandler)
 	}
-	reg(queue.JobTypeOCRTextTrack, s.wrapSimpleJob(s.jobOCRTextTrack))
+	reg(queue.JobTypeOCRTextTrack, s.jobOCRTextTrack)
 	reg(queue.JobTypeAIImageDescriptionTextTrack, s.jobAIImageDescriptionTextTrack)
 	reg(queue.JobTypeExtractPDFTextTrack, s.jobExtractPDFTextTrack)
 	reg(queue.JobTypeExtractPlainTextTrack, s.jobExtractPlainTextTrack)
@@ -359,12 +359,6 @@ func NextDaily(hour, minute int) time.Time {
 	return next
 }
 
-func (s *JobServer) wrapSimpleJob(fn func(context.Context, string) error) queue.HandlerFunc {
-	return func(ctx context.Context, job dbgen.Job) error {
-		return fn(ctx, job.Payload)
-	}
-}
-
 func (s *JobServer) jobRunWorkflow(ctx context.Context, job dbgen.Job) error {
 	var payload workflow.RunWorkflowPayload
 	if err := json.Unmarshal([]byte(job.Payload), &payload); err != nil {
@@ -375,9 +369,15 @@ func (s *JobServer) jobRunWorkflow(ctx context.Context, job dbgen.Job) error {
 
 // failContinuation marks a paused workflow run as failed when the job it
 // depends on couldn't complete, so the run doesn't stay "running" forever.
-// No-op if cont is nil.
-func (s *JobServer) failContinuation(ctx context.Context, cont *workflow.NodeContinuation, cause error) {
-	if cont == nil {
+// It only acts on the job's final attempt: while the queue will still retry,
+// the run stays paused. No-op if cont is nil.
+func (s *JobServer) failContinuation(
+	ctx context.Context,
+	job dbgen.Job,
+	cont *workflow.NodeContinuation,
+	cause error,
+) {
+	if cont == nil || !queue.IsFinalAttempt(job, cause) {
 		return
 	}
 	if err := s.workflowExec.FailAt(ctx, *cont, cause); err != nil && !errors.Is(err, cause) {

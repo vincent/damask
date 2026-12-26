@@ -11,6 +11,7 @@ import (
 
 	"damask/server/internal/ai"
 	dbgen "damask/server/internal/db/gen"
+	"damask/server/internal/queue"
 	"damask/server/internal/workflow"
 )
 
@@ -44,7 +45,7 @@ func (s *JobServer) jobAIImageDescriptionTextTrack(ctx context.Context, job dbge
 			WorkspaceID: p.WorkspaceID,
 			Error:       &errMsg,
 		})
-		s.failContinuation(ctx, p.Continuation, err)
+		s.failContinuation(ctx, job, p.Continuation, err)
 		return err
 	}
 
@@ -119,8 +120,11 @@ func (s *JobServer) jobAIImageDescriptionTextTrack(ctx context.Context, job dbge
 				"node_id", p.Continuation.NodeID,
 				"error", resumeErr,
 			)
-			s.failContinuation(ctx, p.Continuation, resumeErr)
-			return fmt.Errorf("jobAIImageDescriptionTextTrack: resume workflow: %w", resumeErr)
+			// The description is stored: retrying would redo it and re-run
+			// downstream nodes, so the resume failure is terminal for the job.
+			resumeErr = queue.Permanent(fmt.Errorf("jobAIImageDescriptionTextTrack: resume workflow: %w", resumeErr))
+			s.failContinuation(ctx, job, p.Continuation, resumeErr)
+			return resumeErr
 		}
 	}
 

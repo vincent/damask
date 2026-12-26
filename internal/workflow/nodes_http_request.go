@@ -383,15 +383,21 @@ func (e *Executor) SettleHTTPRequest(
 
 	successors := graph.Successors(cont.NodeID, port)
 	ctx = WithTriggerDepth(ctx, TriggerDepthFrom(ctx)+1)
-	runErr := e.walkSuccessors(ctx, &graph, successors, rc, cont.RunID, cont.WorkspaceID, cont.WorkflowID)
+	st := &runState{}
+	runErr := e.walkSuccessors(ctx, st, &graph, successors, rc, cont.RunID, cont.WorkspaceID, cont.WorkflowID)
 	if sendErr != nil && len(successors) == 0 {
 		runErr = sendErr
 	}
+	if runErr == nil && st.paused.Load() {
+		// A downstream async node took over; its job resumes or fails the run.
+		return nil
+	}
 
-	// The run was provisionally completed when the node paused. A failure
-	// always wins; a success must never turn a failure recorded meanwhile
-	// by a sibling settlement back into "completed" - so it is written
-	// only over a run that is not failed, checked atomically with the write.
+	// The run stays "running" while the node is paused, but a sibling
+	// branch may have finalized it meanwhile. A failure always wins; a
+	// success must never turn a failure recorded by a sibling back into
+	// "completed" - so it is written only over a run that is not failed,
+	// checked atomically with the write.
 	var onlyIf []string
 	if runErr == nil {
 		onlyIf = []string{workflowRunStatusPending, workflowRunStatusRunning, workflowRunStatusCompleted}

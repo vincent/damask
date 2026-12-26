@@ -169,8 +169,8 @@ func TestJobWorkflowHTTPRequest_NodeRemovedSettlesTheRun(t *testing.T) {
 	srv := statusServer(t, http.StatusOK, &hits)
 	js, job, runs, workflows := newHTTPRequestJobEnvWF(t, srv.URL)
 	job.Attempts = 1
-	if got := runStatus(t, runs); got != "completed" {
-		t.Fatalf("precondition: provisional run status = %q", got)
+	if got := runStatus(t, runs); got != "running" {
+		t.Fatalf("precondition: paused run status = %q", got)
 	}
 
 	// An editor removes the http node (the run survives).

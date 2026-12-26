@@ -474,3 +474,24 @@ func TestSettle_StaleWorkerCannotClobberReclaimedJob(t *testing.T) {
 		t.Fatalf("status = %q, want done", job.Status)
 	}
 }
+
+func TestIsFinalAttempt(t *testing.T) {
+	transient := errors.New("transient")
+	budget := MaxAttemptsFor(JobTypeAutoTag)
+	cases := []struct {
+		name     string
+		attempts int64
+		err      error
+		want     bool
+	}{
+		{"transient under budget", 1, transient, false},
+		{"transient at budget", budget, transient, true},
+		{"permanent under budget", 1, Permanent(transient), true},
+	}
+	for _, tc := range cases {
+		job := dbgen.Job{Type: JobTypeAutoTag, Attempts: tc.attempts}
+		if got := IsFinalAttempt(job, tc.err); got != tc.want {
+			t.Errorf("%s: IsFinalAttempt = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
