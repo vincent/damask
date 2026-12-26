@@ -40,9 +40,31 @@ type registration struct {
 }
 
 var (
-	registryMu sync.RWMutex
-	registry   = map[string]registration{}
+	registryMu       sync.RWMutex
+	registry         = map[string]registration{}
+	configValidators = map[string]func(json.RawMessage) error{}
 )
+
+// RegisterConfigValidator attaches a save-time config check to a node type;
+// Graph.Validate runs it for every node of that type.
+func RegisterConfigValidator(nodeType string, fn func(json.RawMessage) error) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	configValidators[nodeType] = fn
+}
+
+func validateNodeConfig(node GraphNode) error {
+	registryMu.RLock()
+	fn, ok := configValidators[node.Type]
+	registryMu.RUnlock()
+	if !ok {
+		return nil
+	}
+	if err := fn(node.Config); err != nil {
+		return fmt.Errorf("node %q: %w", node.ID, err)
+	}
+	return nil
+}
 
 func Register(schema NodeSchema, factory Factory) {
 	registryMu.Lock()

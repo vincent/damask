@@ -1,0 +1,334 @@
+package workflow
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+
+	dbgen "damask/server/internal/db/gen"
+	"damask/server/internal/jobspec"
+	"damask/server/internal/queue"
+	"damask/server/internal/repository"
+	"damask/server/internal/repository/memory"
+	"damask/server/internal/webhook"
+)
+
+type recordingQueue struct {
+	mu   sync.Mutex
+	jobs []dbgen.Job
+}
+
+func (q *recordingQueue) Register(string, queue.HandlerFunc) {}
+func (q *recordingQueue) Start(context.Context)              {}
+func (q *recordingQueue) Stop()                              {}
+func (q *recordingQueue) Enqueue(_ context.Context, ws, jobType, payload string) (dbgen.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	j := dbgen.Job{ID: "job_" + jobType, WorkspaceID: ws, Type: jobType, Payload: payload}
+	q.jobs = append(q.jobs, j)
+	return j, nil
+}
+
+// recordNode captures the run context it was executed with.
+type recordNode struct{ seen *[]map[string]any }
+
+const recordNodeType = "action.record_test"
+
+func (recordNode) Schema() NodeSchema {
+	return actionSchema(recordNodeType, "Record", "test", mustConfigSchema(`{}`))
+}
+
+func (n recordNode) Execute(_ context.Context, rc *RunContext, _ json.RawMessage) (string, map[string]any, error) {
+	*n.seen = append(*n.seen, jsonToMap(mustJSON(rc)))
+	return portOut, nil, nil
+}
+
+func TestRenderTemplate_Modes(t *testing.T) {
+	data := map[string]any{
+		"filename": `a "b" & c/d`,
+		"size":     float64(42),
+		"meta":     map[string]any{"k": "v"},
+	}
+	cases := []struct {
+		tmpl string
+		mode templateMode
+		want string
+	}{
+		{`{"f":"{{ ctx.filename }}","n":{{ctx.size}}}`, templateModeJSON, `{"f":"a \"b\" & c/d","n":42}`},
+		{`{{ ctx.meta.k }}-{{ ctx.missing }}`, templateModeText, `v-`},
+		{
+			`https://x/{{ ctx.filename }}?q={{ctx.filename}}`,
+			templateModeURL,
+			`https://x/a%20%22b%22%20%26%20c%2Fd?q=a%20%22b%22%20%26%20c%2Fd`,
+		},
+		{"{{ ctx.evil }}", templateModeHeader, "ab"},
+	}
+	data["evil"] = "a\r\nb"
+	for _, c := range cases {
+		if got := renderTemplate(c.tmpl, data, c.mode); got != c.want {
+			t.Errorf("renderTemplate(%q) = %q, want %q", c.tmpl, got, c.want)
+		}
+	}
+	whole := renderTemplate("{{ ctx }}", map[string]any{"a": "b"}, templateModeJSON)
+	if whole != `{"a":"b"}` {
+		t.Errorf("{{ ctx }} = %q", whole)
+	}
+}
+
+func TestParseHTTPRequestConfig_Validation(t *testing.T) {
+	bad := []string{
+		`{}`,
+		`{"url":"ftp://example.com"}`,
+		`{"url":"https://u:p@example.com"}`,
+		`{"url":"https://example.com","method":"TRACE"}`,
+		`{"url":"https://example.com","headers":{"webhook-signature":"x"}}`,
+		`{"url":"https://example.com","timeout_seconds":500}`,
+	}
+	for _, raw := range bad {
+		if _, err := parseHTTPRequestConfig(json.RawMessage(raw)); err == nil {
+			t.Errorf("expected error for %s", raw)
+		}
+	}
+	good := []string{
+		`{"url":"https://example.com/{{ ctx.asset_id }}"}`,
+		`{"url":"{{ ctx.target }}"}`,
+	}
+	for _, raw := range good {
+		if _, err := parseHTTPRequestConfig(json.RawMessage(raw)); err != nil {
+			t.Errorf("unexpected error for %s: %v", raw, err)
+		}
+	}
+}
+
+func TestGraphValidate_RejectsBadHTTPRequestConfig(t *testing.T) {
+	g := Graph{Nodes: []GraphNode{
+		{ID: "t", Type: "trigger.manual", Config: json.RawMessage(`{}`)},
+		{ID: "h", Type: nodeTypeHTTPRequest, Config: json.RawMessage(`{"url":"not a url"}`)},
+	}}
+	if err := g.Validate(); err == nil || !strings.Contains(err.Error(), `node "h"`) {
+		t.Fatalf("expected node config error, got %v", err)
+	}
+}
+
+type httpFlowEnv struct {
+	exec  *Executor
+	runs  *memory.WorkflowRunRepo
+	queue *recordingQueue
+	seen  *[]map[string]any
+}
+
+func newHTTPFlow(t *testing.T, nodeCfg string) httpFlowEnv {
+	t.Helper()
+	seen := &[]map[string]any{}
+	Register(recordNode{}.Schema(), func(Deps) Node { return recordNode{seen: seen} })
+
+	graph := `{"nodes":[` +
+		`{"id":"trigger","type":"trigger.manual","config":{}},` +
+		`{"id":"http","type":"action.http_request","config":` + nodeCfg + `},` +
+		`{"id":"ok","type":"action.record_test","config":{}},` +
+		`{"id":"bad","type":"action.record_test","config":{}}],` +
+		`"edges":[` +
+		`{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"},` +
+		`{"from_node":"http","from_port":"out","to_node":"ok","to_port":"in"},` +
+		`{"from_node":"http","from_port":"error","to_node":"bad","to_port":"in"}]}`
+	var g Graph
+	if err := json.Unmarshal([]byte(graph), &g); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Validate(); err != nil {
+		t.Fatalf("graph invalid: %v", err)
+	}
+
+	workflows := memory.NewWorkflowRepo()
+	runs := memory.NewWorkflowRunRepo()
+	workflows.Seed(repository.Workflow{
+		ID: "wf_1", WorkspaceID: "ws_1", Name: "Hook", Enabled: true,
+		TriggerType: "trigger.manual", Graph: graph, CreatedBy: "usr_1",
+	})
+	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", Status: "pending",
+		TriggerData: `{"asset_id":"asset 1","filename":"cat \"1\".png"}`, Context: `{}`,
+	})
+	q := &recordingQueue{}
+	exec := NewExecutor(Deps{Workflows: workflows, Runs: runs, Queue: q})
+	if err := exec.Run(context.Background(), "run_1"); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	return httpFlowEnv{exec: exec, runs: runs, queue: q, seen: seen}
+}
+
+func (e httpFlowEnv) payload(t *testing.T) jobspec.WorkflowHTTPRequestPayload {
+	t.Helper()
+	if len(e.queue.jobs) != 1 || e.queue.jobs[0].Type != queue.JobTypeWorkflowHTTPRequest {
+		t.Fatalf("expected one http_request job, got %+v", e.queue.jobs)
+	}
+	var p jobspec.WorkflowHTTPRequestPayload
+	if err := json.Unmarshal([]byte(e.queue.jobs[0].Payload), &p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestHTTPRequestNode_EnqueuesWithoutSecretsAndBuildsRequest(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com/a/{{ ctx.asset_id }}","method":"put",`+
+		`"headers":{"Authorization":"Bearer tok"},"secret":"whsec_c2VjcmV0",`+
+		`"body":"{\"name\":\"{{ ctx.filename }}\"}"}`)
+	if len(*env.seen) != 0 {
+		t.Fatal("downstream nodes must not run before the request settles")
+	}
+	raw := env.queue.jobs[0].Payload
+	if strings.Contains(raw, "whsec_") || strings.Contains(raw, "Bearer tok") {
+		t.Fatalf("job payload leaks credentials: %s", raw)
+	}
+	p := env.payload(t)
+	if p.WorkspaceID != "ws_1" || p.Continuation.NodeID != "http" || !strings.HasPrefix(p.MessageID, "msg_") {
+		t.Fatalf("unexpected payload %+v", p)
+	}
+
+	req, err := env.exec.BuildHTTPRequest(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Method != http.MethodPut || req.URL != "https://hooks.example.com/a/asset%201" {
+		t.Fatalf("unexpected method/url %s %s", req.Method, req.URL)
+	}
+	if req.Headers["Authorization"] != "Bearer tok" || req.Headers["Content-Type"] != "application/json" {
+		t.Fatalf("unexpected headers %v", req.Headers)
+	}
+	if string(req.Body) != `{"name":"cat \"1\".png"}` {
+		t.Fatalf("unexpected body %s", req.Body)
+	}
+	if req.Secret != "whsec_c2VjcmV0" || req.MessageID != p.MessageID {
+		t.Fatal("secret/message id not carried into request")
+	}
+}
+
+func TestHTTPRequestNode_DefaultBodyEnvelope(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	req, err := env.exec.BuildHTTPRequest(context.Background(), env.payload(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+		Data struct {
+			RunID   string         `json:"run_id"`
+			Context map[string]any `json:"context"`
+		} `json:"data"`
+	}
+	if err = json.Unmarshal(req.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Type != "workflow.http_request" || body.Data.RunID != "run_1" ||
+		body.Data.Context["asset_id"] != "asset 1" {
+		t.Fatalf("unexpected envelope %s", req.Body)
+	}
+	for k := range body.Data.Context {
+		if strings.HasPrefix(k, "__") {
+			t.Fatalf("internal key %q leaked into payload", k)
+		}
+	}
+}
+
+func TestHTTPRequestNode_SettleSuccessContinuesOut(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	p := env.payload(t)
+	resp := &webhook.Response{
+		Status: 201, Body: `{"id":"remote_9"}`,
+		Headers: map[string]string{"content-type": "application/json"},
+	}
+	if err := env.exec.SettleHTTPRequest(context.Background(), p.Continuation, resp, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(*env.seen) != 1 {
+		t.Fatalf("expected the out successor to run once, got %d", len(*env.seen))
+	}
+	got := (*env.seen)[0]
+	if got["http_status"] != float64(201) && got["http_status"] != 201 {
+		t.Fatalf("http_status not in context: %v", got)
+	}
+	if parsed, _ := got["http_response_json"].(map[string]any); parsed["id"] != "remote_9" {
+		t.Fatalf("http_response_json not parsed: %v", got)
+	}
+	run, _ := env.runs.GetByID(context.Background(), "run_1")
+	if run.Status != workflowRunStatusCompleted {
+		t.Fatalf("run status = %q", run.Status)
+	}
+	steps, _ := env.runs.ListSteps(context.Background(), "run_1")
+	for _, s := range steps {
+		if s.NodeID == "http" && s.Status != workflowRunStatusCompleted {
+			t.Fatalf("http step status = %q", s.Status)
+		}
+	}
+}
+
+func TestHTTPRequestNode_SettleFailureContinuesError(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	p := env.payload(t)
+	resp := &webhook.Response{Status: 404, Body: "nope"}
+	sendErr := &webhook.StatusError{Response: *resp}
+	if err := env.exec.SettleHTTPRequest(context.Background(), p.Continuation, resp, sendErr); err != nil {
+		t.Fatalf("error port handled the failure, expected nil, got %v", err)
+	}
+	if len(*env.seen) != 1 || (*env.seen)[0]["http_error"] == nil {
+		t.Fatalf("expected error successor with http_error, got %v", *env.seen)
+	}
+	steps, _ := env.runs.ListSteps(context.Background(), "run_1")
+	found := false
+	for _, s := range steps {
+		if s.NodeID == "http" {
+			found = true
+			if s.Status != workflowRunStatusFailed {
+				t.Fatalf("http step status = %q", s.Status)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("http step not recorded")
+	}
+}
+
+func TestHTTPRequestNode_SettleFailureWithoutErrorPortFailsRun(t *testing.T) {
+	seen := &[]map[string]any{}
+	Register(recordNode{}.Schema(), func(Deps) Node { return recordNode{seen: seen} })
+	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
+		`{"id":"http","type":"action.http_request","config":{"url":"https://hooks.example.com"}}],` +
+		`"edges":[{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"}]}`
+	workflows := memory.NewWorkflowRepo()
+	runs := memory.NewWorkflowRunRepo()
+	workflows.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
+	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{}`, Context: `{}`,
+	})
+	q := &recordingQueue{}
+	exec := NewExecutor(Deps{Workflows: workflows, Runs: runs, Queue: q})
+	if err := exec.Run(context.Background(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	var p jobspec.WorkflowHTTPRequestPayload
+	_ = json.Unmarshal([]byte(q.jobs[0].Payload), &p)
+
+	sendErr := errors.New("connection refused")
+	if err := exec.SettleHTTPRequest(context.Background(), p.Continuation, nil, sendErr); !errors.Is(err, sendErr) {
+		t.Fatalf("expected sendErr, got %v", err)
+	}
+	run, _ := runs.GetByID(context.Background(), "run_1")
+	if run.Status != workflowRunStatusFailed {
+		t.Fatalf("run status = %q, want failed", run.Status)
+	}
+}
+
+func TestBuildHTTPRequest_DeletedNodeIsNotFound(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	p := env.payload(t)
+	p.Continuation.NodeID = "gone"
+	if _, err := env.exec.BuildHTTPRequest(context.Background(), p); err == nil ||
+		!strings.Contains(err.Error(), "no longer exists") {
+		t.Fatalf("expected not-found, got %v", err)
+	}
+}

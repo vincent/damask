@@ -50,6 +50,18 @@ Actions are the nodes that do the work. Each action has an **Out** port (success
 | **Move Asset**      | Moves the asset to a different folder or project            | `folder_id` and/or `project_id`                                          |
 | **Set Asset Field** | Sets a custom field value on the asset                      | `field_id`, `value`                                                      |
 | **Fan Out**         | Forwards execution to every connected branch simultaneously | , (used to run multiple actions in parallel from a single upstream node) |
+| **HTTP Request**    | Sends an HTTP request (webhook) to an external URL          | `url`, `method`, `headers`, `body`, `secret`, `timeout_seconds`          |
+
+### HTTP Request (outbound webhooks)
+
+The **HTTP Request** action calls an external URL, which is useful for notifying another system (Slack, Zapier, your own service) when something happens in Damask. The request goes through the background job queue, so a slow or unreachable endpoint never blocks other work.
+
+- **URL, headers and body** can include values from the run with `{{ ctx.key }}`, for example `https://api.example.com/assets/{{ ctx.asset_id }}`. Nested values use dots (`{{ ctx.http_response_json.id }}`), and `{{ ctx }}` inserts the whole run context as JSON. In a URL, values are percent-encoded. In a JSON body, string values are escaped, so you write `"name": "{{ ctx.filename }}"`. Missing keys render as an empty string.
+- **Body**: if you leave it empty, the node sends a JSON event `{"id", "type": "workflow.http_request", "timestamp", "data": {workflow_id, run_id, node_id, workspace_id, context}}`. GET requests have no body.
+- **Signing**: when **Signing Secret** is set, each request carries [Standard Webhooks](https://www.standardwebhooks.com) headers: `webhook-id` (the same on every retry, so receivers can de-duplicate), `webhook-timestamp` and `webhook-signature: v1,<base64 HMAC-SHA256 of "id.timestamp.body">`. A secret starting with `whsec_` is base64-decoded first, as the spec describes; any other secret is used as raw bytes. The secret is stored in the workflow's node configuration, so anyone who can edit the workflow can see it.
+- **Retries**: network errors, timeouts and HTTP 408, 429 and 5xx responses are retried by the job queue with exponential backoff (30 s, 1 min, 2 min, 4 min; 5 attempts in total). Other 4xx responses, and redirects of non-GET requests, fail right away.
+- **Result**: the run waits for the request. On a 2xx response it continues down **Out** with `http_status`, `http_response` (the first 16 KB of the body), `http_response_json` (when the response is JSON) and `http_duration_ms` in the context. After the final failed attempt it continues down **Error** with `http_error`, or marks the run failed if nothing is wired to **Error**.
+- **Network restrictions**: by default, requests to loopback, private, link-local and other non-public addresses are blocked. Self-hosted instances that need to call internal services can set `WEBHOOK_ALLOW_PRIVATE_NETWORKS=true`.
 
 ## Inspect a run
 

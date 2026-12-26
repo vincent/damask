@@ -67,6 +67,10 @@ const (
 	JobTypeVisualSimilarityBackfill = "visual_similarity_backfill"
 
 	JobTypeAutoTag = "auto_tag"
+
+	// JobTypeWorkflowHTTPRequest delivers the request of a workflow
+	// action.http_request node. Retries use the queue's backoff.
+	JobTypeWorkflowHTTPRequest = "workflow_http_request"
 )
 
 // MetaKeyWordCount is the shared meta/context key for OCR and AI image
@@ -85,6 +89,17 @@ type NodeContinuation struct {
 	WorkflowID  string `json:"workflow_id"`
 	WorkspaceID string `json:"workspace_id"`
 	ContextJSON string `json:"context_json"`
+}
+
+// WorkflowHTTPRequestPayload is the payload for workflow_http_request jobs.
+// It deliberately carries no URL, headers or secret: the handler re-reads the
+// node config from the workflow graph at send time, so credentials never land
+// in the jobs table and edits (e.g. a rotated secret) apply to retries.
+// Continuation.NodeID is the http_request node itself, not a successor.
+type WorkflowHTTPRequestPayload struct {
+	WorkspaceID  string           `json:"workspace_id"`
+	MessageID    string           `json:"message_id"` // stable webhook-id across retries
+	Continuation NodeContinuation `json:"continuation"`
 }
 
 // VersionThumbnailJobPayload is the payload for version-specific thumbnail generation.

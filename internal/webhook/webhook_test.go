@@ -1,0 +1,165 @@
+package webhook
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+// Test vector from the Standard Webhooks reference libraries.
+func TestSign_StandardWebhooksVector(t *testing.T) {
+	got, err := Sign(
+		"whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+		"msg_p5jXN8AQM9LWM0D4loKWxJek",
+		1614265330,
+		[]byte(`{"test": 2432232314}`),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE="; got != want {
+		t.Fatalf("signature = %q, want %q", got, want)
+	}
+}
+
+func TestSign_RawSecretAndBadBase64(t *testing.T) {
+	if _, err := Sign("plain-secret", "id", 1, nil); err != nil {
+		t.Fatalf("raw secret: %v", err)
+	}
+	if _, err := Sign("whsec_!!!", "id", 1, nil); err == nil {
+		t.Fatal("expected error for invalid base64 secret")
+	}
+}
+
+func TestSend_SignsAndCaptures(t *testing.T) {
+	var gotHeaders http.Header
+	var gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeaders = r.Header.Clone()
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	now := time.Unix(1614265330, 0)
+	c := NewClient(Options{AllowPrivate: true, Now: func() time.Time { return now }})
+	body := []byte(`{"test": 2432232314}`)
+	resp, err := c.Send(context.Background(), Request{
+		Method:    http.MethodPost,
+		URL:       srv.URL,
+		Headers:   map[string]string{"X-Custom": "yes"},
+		Body:      body,
+		MessageID: "msg_p5jXN8AQM9LWM0D4loKWxJek",
+		Secret:    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Status != 200 || resp.Body != `{"ok":true}` || resp.Headers["content-type"] != "application/json" {
+		t.Fatalf("unexpected response %+v", resp)
+	}
+	if gotBody != string(body) || gotHeaders.Get("X-Custom") != "yes" {
+		t.Fatalf("request not forwarded as configured: %q %v", gotBody, gotHeaders)
+	}
+	if gotHeaders.Get(HeaderID) != "msg_p5jXN8AQM9LWM0D4loKWxJek" ||
+		gotHeaders.Get(HeaderTimestamp) != "1614265330" ||
+		gotHeaders.Get(HeaderSignature) != "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=" {
+		t.Fatalf("missing/incorrect signature headers: %v", gotHeaders)
+	}
+}
+
+func TestSend_UnsignedHasNoSignatureHeaders(t *testing.T) {
+	var gotHeaders http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		gotHeaders = r.Header.Clone()
+	}))
+	defer srv.Close()
+	c := NewClient(Options{AllowPrivate: true})
+	_, err := c.Send(context.Background(), Request{Method: http.MethodPost, URL: srv.URL, MessageID: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotHeaders.Get(HeaderSignature) != "" {
+		t.Fatal("unsigned request carried a signature header")
+	}
+}
+
+func TestSend_StatusClassification(t *testing.T) {
+	cases := map[int]bool{500: true, 503: true, 429: true, 408: true, 400: false, 404: false, 410: false}
+	for status, retryable := range cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+		}))
+		c := NewClient(Options{AllowPrivate: true})
+		resp, err := c.Send(context.Background(), Request{Method: http.MethodPost, URL: srv.URL})
+		srv.Close()
+		var se *StatusError
+		if !errors.As(err, &se) || resp.Status != status {
+			t.Fatalf("%d: expected StatusError, got %v", status, err)
+		}
+		if IsRetryable(err) != retryable {
+			t.Fatalf("%d: IsRetryable = %v, want %v", status, !retryable, retryable)
+		}
+	}
+}
+
+func TestSend_NetworkErrorIsRetryable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := srv.URL
+	srv.Close()
+	c := NewClient(Options{AllowPrivate: true})
+	_, err := c.Send(context.Background(), Request{Method: http.MethodPost, URL: url})
+	if err == nil || !IsRetryable(err) {
+		t.Fatalf("expected retryable network error, got %v", err)
+	}
+}
+
+func TestSend_BlocksPrivateByDefault(t *testing.T) {
+	hit := false
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	defer srv.Close()
+	c := NewClient(Options{})
+	_, err := c.Send(context.Background(), Request{Method: http.MethodPost, URL: srv.URL})
+	if !errors.Is(err, ErrBlockedDestination) {
+		t.Fatalf("expected ErrBlockedDestination, got %v", err)
+	}
+	if IsRetryable(err) {
+		t.Fatal("blocked destination must not be retryable")
+	}
+	if hit {
+		t.Fatal("request reached a loopback server")
+	}
+}
+
+func TestSend_DoesNotFollowRedirectForPost(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("redirect target must not be called for POST")
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+	c := NewClient(Options{AllowPrivate: true})
+	resp, err := c.Send(context.Background(), Request{Method: http.MethodPost, URL: srv.URL, Body: []byte("x")})
+	if resp.Status != http.StatusFound || IsRetryable(err) {
+		t.Fatalf("expected non-retryable 302, got %d %v", resp.Status, err)
+	}
+}
+
+func TestValidateURL(t *testing.T) {
+	for _, bad := range []string{"ftp://x", "https://", "https://user:pw@example.com", "://"} {
+		if _, err := ValidateURL(bad); err == nil {
+			t.Errorf("ValidateURL(%q) = nil, want error", bad)
+		}
+	}
+	if _, err := ValidateURL("https://example.com/hook?x=1"); err != nil {
+		t.Fatal(err)
+	}
+}

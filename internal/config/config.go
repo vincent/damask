@@ -152,7 +152,10 @@ type Config struct {
 	FrontendPath     string
 	EnableScheduler  bool
 	EnableSignup     bool
-	Demo             DemoConfig
+	// WebhookAllowPrivate lets workflow HTTP-request nodes reach loopback,
+	// private and link-local addresses. Off by default (SSRF guard).
+	WebhookAllowPrivate bool
+	Demo                DemoConfig
 	// BodyLimit overrides the default 100 MB upload limit. Zero means use the default.
 	BodyLimit int
 
@@ -232,7 +235,9 @@ func Load() (*Config, error) {
 		FrontendPath:    os.Getenv("FRONTEND_PATH"),
 		EnableScheduler: getEnv("ENABLE_SCHEDULER", strconv.FormatBool(true)) != strconv.FormatBool(false),
 		EnableSignup:    getEnv("ENABLE_SIGNUP", strconv.FormatBool(true)) != strconv.FormatBool(false),
-		Demo:            loadDemoConfig(demoMode),
+		WebhookAllowPrivate: getEnv("WEBHOOK_ALLOW_PRIVATE_NETWORKS", strconv.FormatBool(false)) ==
+			strconv.FormatBool(true),
+		Demo: loadDemoConfig(demoMode),
 		ImageRouter: ImageRouterConfig{
 			APIKey:               os.Getenv("IMAGEROUTER_API_KEY"),
 			DefaultModel:         getEnv("IMAGEROUTER_DEFAULT_MODEL", "black-forest-labs/FLUX-2-klein-4b:free"),

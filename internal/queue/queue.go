@@ -546,4 +546,6 @@ const (
 	JobTypeVisualSimilarityBackfill = jobspec.JobTypeVisualSimilarityBackfill
 
 	JobTypeAutoTag = jobspec.JobTypeAutoTag
+
+	JobTypeWorkflowHTTPRequest = jobspec.JobTypeWorkflowHTTPRequest
 )

@@ -1,0 +1,503 @@
+package workflow
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"damask/server/internal/apperr"
+	"damask/server/internal/jobspec"
+	"damask/server/internal/queue"
+	"damask/server/internal/webhook"
+)
+
+const (
+	nodeTypeHTTPRequest = "action.http_request"
+
+	httpContentTypeJSON = "application/json"
+
+	// Run-context keys written once the request settles.
+	outputKeyHTTPStatus       = "http_status"
+	outputKeyHTTPResponse     = "http_response"
+	outputKeyHTTPResponseJSON = "http_response_json"
+	outputKeyHTTPError        = "http_error"
+	outputKeyHTTPDurationMS   = "http_duration_ms"
+
+	// maxContextResponseBody bounds the response body copied into the run
+	// context (which is persisted on every step).
+	maxContextResponseBody = 16 << 10
+	maxHTTPTimeoutSeconds  = 120
+)
+
+// reservedHTTPHeaders cannot be set through node config: signature headers
+// are computed per attempt, the rest are owned by net/http.
+// Keys are lowercase.
+var reservedHTTPHeaders = map[string]struct{}{
+	strings.ToLower(webhook.HeaderID):        {},
+	strings.ToLower(webhook.HeaderTimestamp): {},
+	strings.ToLower(webhook.HeaderSignature): {},
+	"host":                                   {},
+	"content-length":                         {},
+	"transfer-encoding":                      {},
+	"connection":                             {},
+}
+
+var allowedHTTPMethods = map[string]struct{}{
+	http.MethodGet: {}, http.MethodPost: {}, http.MethodPut: {}, http.MethodPatch: {}, http.MethodDelete: {},
+}
+
+func httpRequestSchemaFn() NodeSchema {
+	return NodeSchema{
+		Type:     nodeTypeHTTPRequest,
+		Label:    "HTTP Request",
+		Category: nodeCategoryAction,
+		Description: "Sends an HTTP request (webhook) through the job queue, with retries and optional " +
+			"Standard Webhooks HMAC signing. Use {{ ctx.key }} in the URL, headers and body.",
+		Inputs: []Port{{ID: "in", Label: "In"}},
+		Outputs: []Port{
+			{ID: portOut, Label: labelOut},
+			{ID: portContinued, Label: labelContinued},
+			{ID: portError, Label: labelError},
+		},
+		ConfigSchema: mustConfigSchema(`{"type":"object","properties":{` +
+			`"url":{"type":"string","title":"URL","placeholder":"https://example.com/hooks/damask"},` +
+			`"method":{"type":"string","title":"Method","enum":["POST","PUT","PATCH","DELETE","GET"],"default":"POST"},` +
+			`"headers":{"type":"object","title":"Headers","format":"json"},` +
+			`"body":{"type":"string","title":"Body Template","format":"template","description":"Leave empty to send the run context as a JSON event."},` +
+			`"content_type":{"type":"string","title":"Content Type","placeholder":"application/json"},` +
+			`"secret":{"type":"string","title":"Signing Secret","description":"When set, requests carry Standard Webhooks signature headers (webhook-id, webhook-timestamp, webhook-signature)."},` +
+			`"timeout_seconds":{"type":"number","title":"Timeout (seconds)","default":30}` +
+			`},"required":["url"],"additionalProperties":false}`),
+	}
+}
+
+type httpRequestConfig struct {
+	URL            string            `json:"url"`
+	Method         string            `json:"method"`
+	Headers        map[string]string `json:"headers"`
+	Body           string            `json:"body"`
+	ContentType    string            `json:"content_type"`
+	Secret         string            `json:"secret"`
+	TimeoutSeconds float64           `json:"timeout_seconds"`
+}
+
+func parseHTTPRequestConfig(raw json.RawMessage) (httpRequestConfig, error) {
+	var c httpRequestConfig
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &c); err != nil {
+			return c, fmt.Errorf("invalid http_request config: %w", apperr.ErrInvalidInput)
+		}
+	}
+	c.URL = strings.TrimSpace(c.URL)
+	c.Method = strings.ToUpper(strings.TrimSpace(c.Method))
+	if c.Method == "" {
+		c.Method = http.MethodPost
+	}
+	c.ContentType = strings.TrimSpace(c.ContentType)
+	if c.ContentType == "" {
+		c.ContentType = httpContentTypeJSON
+	}
+	if c.URL == "" {
+		return c, fmt.Errorf("http_request: url is required: %w", apperr.ErrInvalidInput)
+	}
+	if _, ok := allowedHTTPMethods[c.Method]; !ok {
+		return c, fmt.Errorf("http_request: unsupported method %q: %w", c.Method, apperr.ErrInvalidInput)
+	}
+	if c.TimeoutSeconds < 0 || c.TimeoutSeconds > maxHTTPTimeoutSeconds {
+		return c, fmt.Errorf("http_request: timeout_seconds must be between 1 and %d: %w",
+			maxHTTPTimeoutSeconds, apperr.ErrInvalidInput)
+	}
+	for k := range c.Headers {
+		if _, reserved := reservedHTTPHeaders[strings.ToLower(strings.TrimSpace(k))]; reserved {
+			return c, fmt.Errorf("http_request: header %q cannot be set: %w", k, apperr.ErrInvalidInput)
+		}
+	}
+	// Validate the URL shape with placeholders blanked out, so templated
+	// paths still get scheme and credential checks at save time. A URL that
+	// starts with a placeholder is only checked once rendered.
+	if strings.HasPrefix(c.URL, "{{") {
+		return c, nil
+	}
+	if _, err := webhook.ValidateURL(templatePattern.ReplaceAllString(c.URL, "x")); err != nil {
+		return c, fmt.Errorf("http_request: %w: %w", err, apperr.ErrInvalidInput)
+	}
+	return c, nil
+}
+
+func validateHTTPRequestConfig(raw json.RawMessage) error {
+	_, err := parseHTTPRequestConfig(raw)
+	return err
+}
+
+type httpRequestNode struct {
+	deps   Deps
+	schema NodeSchema
+}
+
+func (n httpRequestNode) Schema() NodeSchema { return n.schema }
+
+// InjectContinuation always seeds a continuation — unlike the other async
+// nodes — because the queued delivery outcome decides between the out and
+// error ports and must be recorded on the run even with nothing wired.
+// NodeID is this node, not a successor; see Executor.SettleHTTPRequest.
+func (n httpRequestNode) InjectContinuation(
+	rc *RunContext,
+	_ *Graph,
+	nodeID, runID, workflowID, workspaceID string,
+) {
+	rc.Set(rcKeyContinuation, NodeContinuation{
+		RunID:       runID,
+		NodeID:      nodeID,
+		WorkflowID:  workflowID,
+		WorkspaceID: workspaceID,
+	})
+}
+
+func (n httpRequestNode) Execute(
+	ctx context.Context,
+	rc *RunContext,
+	cfg json.RawMessage,
+) (string, map[string]any, error) {
+	if _, err := parseHTTPRequestConfig(cfg); err != nil {
+		return "", nil, err
+	}
+	if n.deps.Queue == nil {
+		return "", nil, errors.New("workflow http_request dependencies not configured")
+	}
+	cont := snapshotContinuation(rc)
+	if cont == nil {
+		return "", nil, errors.New("http_request: missing workflow continuation")
+	}
+	payload, err := json.Marshal(jobspec.WorkflowHTTPRequestPayload{
+		WorkspaceID:  cont.WorkspaceID,
+		MessageID:    "msg_" + newID(),
+		Continuation: *cont,
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	_, err = n.deps.Queue.Enqueue(ctx, cont.WorkspaceID, queue.JobTypeWorkflowHTTPRequest, string(payload))
+	if err != nil {
+		return "", nil, err
+	}
+	return portContinued, nil, nil
+}
+
+// BuildHTTPRequest renders the outbound request for a queued http_request
+// node from the current workflow graph and the context snapshot taken when
+// the node ran.
+func (e *Executor) BuildHTTPRequest(
+	ctx context.Context,
+	p jobspec.WorkflowHTTPRequestPayload,
+) (webhook.Request, error) {
+	cont := p.Continuation
+	wf, err := e.deps.Workflows.GetByID(ctx, p.WorkspaceID, cont.WorkflowID)
+	if err != nil {
+		return webhook.Request{}, err
+	}
+	var graph Graph
+	if err = json.Unmarshal([]byte(wf.Graph), &graph); err != nil {
+		return webhook.Request{}, fmt.Errorf("invalid graph JSON: %w", apperr.ErrInvalidInput)
+	}
+	node, ok := nodesByID(graph.Nodes)[cont.NodeID]
+	if !ok || node.Type != nodeTypeHTTPRequest {
+		return webhook.Request{}, fmt.Errorf(
+			"http_request node %q no longer exists: %w", cont.NodeID, apperr.ErrNotFound)
+	}
+	cfg, err := parseHTTPRequestConfig(node.Config)
+	if err != nil {
+		return webhook.Request{}, err
+	}
+
+	data := publicContext(jsonToMap(cont.ContextJSON))
+	req := webhook.Request{
+		Method:    cfg.Method,
+		URL:       renderTemplate(cfg.URL, data, templateModeURL),
+		Headers:   make(map[string]string, len(cfg.Headers)+1),
+		MessageID: p.MessageID,
+		Secret:    cfg.Secret,
+		Timeout:   time.Duration(cfg.TimeoutSeconds * float64(time.Second)),
+	}
+	if _, err = webhook.ValidateURL(req.URL); err != nil {
+		return webhook.Request{}, fmt.Errorf("http_request: rendered %w: %w", err, apperr.ErrInvalidInput)
+	}
+	for k, v := range cfg.Headers {
+		req.Headers[strings.TrimSpace(k)] = renderTemplate(v, data, templateModeHeader)
+	}
+
+	if cfg.Method != http.MethodGet {
+		req.Body, err = renderHTTPBody(cfg, data, cont, p.MessageID)
+		if err != nil {
+			return webhook.Request{}, err
+		}
+		if _, set := headerLookup(req.Headers, "content-type"); !set {
+			req.Headers["Content-Type"] = cfg.ContentType
+		}
+	}
+	return req, nil
+}
+
+func renderHTTPBody(cfg httpRequestConfig, data map[string]any, cont NodeContinuation, msgID string) ([]byte, error) {
+	if strings.TrimSpace(cfg.Body) != "" {
+		mode := templateModeText
+		if isJSONContentType(cfg.ContentType) {
+			mode = templateModeJSON
+		}
+		return []byte(renderTemplate(cfg.Body, data, mode)), nil
+	}
+	// Default body: a Standard Webhooks-style event envelope.
+	return json.Marshal(httpEventEnvelope{
+		ID:        msgID,
+		Type:      "workflow.http_request",
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Data: httpEventData{
+			WorkflowID:  cont.WorkflowID,
+			RunID:       cont.RunID,
+			NodeID:      cont.NodeID,
+			WorkspaceID: cont.WorkspaceID,
+			Context:     data,
+		},
+	})
+}
+
+type httpEventEnvelope struct {
+	ID        string        `json:"id"`
+	Type      string        `json:"type"`
+	Timestamp string        `json:"timestamp"`
+	Data      httpEventData `json:"data"`
+}
+
+type httpEventData struct {
+	WorkflowID  string         `json:"workflow_id"`
+	RunID       string         `json:"run_id"`
+	NodeID      string         `json:"node_id"`
+	WorkspaceID string         `json:"workspace_id"`
+	Context     map[string]any `json:"context"`
+}
+
+// SettleHTTPRequest records the final outcome of a queued http_request node
+// and continues the run from its out port (success) or error port (sendErr
+// non-nil, after the queue's retries are exhausted or for a permanent error).
+func (e *Executor) SettleHTTPRequest(
+	ctx context.Context,
+	cont NodeContinuation,
+	resp *webhook.Response,
+	sendErr error,
+) error {
+	wf, err := e.deps.Workflows.GetByID(ctx, cont.WorkspaceID, cont.WorkflowID)
+	if err != nil {
+		return err
+	}
+	var graph Graph
+	if err = json.Unmarshal([]byte(wf.Graph), &graph); err != nil {
+		return err
+	}
+
+	rc := NewRunContext(jsonToMap(cont.ContextJSON))
+	rc.Delete(rcKeyContinuation)
+	rc.Merge(httpOutcomeUpdates(resp, sendErr))
+
+	e.settleHTTPStep(ctx, cont, rc, sendErr)
+
+	port := portOut
+	if sendErr != nil {
+		port = portError
+		e.publishStepEvent(ctx, cont.WorkspaceID, rc, cont.RunID, cont.WorkflowID, cont.NodeID,
+			workflowRunStatusFailed, sendErr.Error())
+	} else {
+		e.publishStepEvent(ctx, cont.WorkspaceID, rc, cont.RunID, cont.WorkflowID, cont.NodeID,
+			workflowRunStatusCompleted, "")
+	}
+
+	successors := graph.Successors(cont.NodeID, port)
+	ctx = WithTriggerDepth(ctx, TriggerDepthFrom(ctx)+1)
+	runErr := e.walkSuccessors(ctx, &graph, successors, rc, cont.RunID, cont.WorkspaceID, cont.WorkflowID)
+	if sendErr != nil && len(successors) == 0 {
+		runErr = sendErr
+	}
+
+	// The run was provisionally finalized when the node paused. Never turn
+	// a failure recorded by a sibling branch back into success.
+	if runErr == nil {
+		if existing, lookupErr := e.deps.Runs.GetByID(ctx, cont.RunID); lookupErr == nil &&
+			existing.Status == workflowRunStatusFailed {
+			return nil
+		}
+	}
+	return e.finalizeRun(ctx, wf, cont.RunID, rc, runErr)
+}
+
+// settleHTTPStep moves the node's step record (completed with the
+// "continued" port when the job was queued) to its real outcome.
+func (e *Executor) settleHTTPStep(ctx context.Context, cont NodeContinuation, rc *RunContext, sendErr error) {
+	stepID, ok := e.latestStepID(ctx, cont)
+	if !ok {
+		return
+	}
+	if sendErr != nil {
+		_ = e.deps.Runs.SetStepFailed(ctx, stepID, sendErr.Error())
+	} else {
+		_ = e.deps.Runs.SetStepCompleted(ctx, stepID, mustJSON(rc))
+	}
+}
+
+// latestStepID returns the most recent step recorded for cont's node.
+func (e *Executor) latestStepID(ctx context.Context, cont NodeContinuation) (string, bool) {
+	steps, err := e.deps.Runs.ListSteps(ctx, cont.RunID)
+	if err != nil {
+		return "", false
+	}
+	for _, step := range slices.Backward(steps) {
+		if step.NodeID == cont.NodeID {
+			return step.ID, true
+		}
+	}
+	return "", false
+}
+
+// MarkHTTPRequestAttempt bumps the step's attempt counter when the queue
+// schedules a retry, so the run view shows delivery attempts.
+func (e *Executor) MarkHTTPRequestAttempt(ctx context.Context, cont NodeContinuation) {
+	if stepID, ok := e.latestStepID(ctx, cont); ok {
+		_ = e.deps.Runs.IncrementStepAttempt(ctx, stepID)
+	}
+}
+
+func httpOutcomeUpdates(resp *webhook.Response, sendErr error) map[string]any {
+	updates := map[string]any{}
+	if sendErr != nil {
+		updates[outputKeyHTTPError] = sendErr.Error()
+	}
+	if resp == nil || resp.Status == 0 {
+		return updates
+	}
+	body := resp.Body
+	if len(body) > maxContextResponseBody {
+		body = body[:maxContextResponseBody]
+	}
+	updates[outputKeyHTTPStatus] = resp.Status
+	updates[outputKeyHTTPResponse] = body
+	updates[outputKeyHTTPDurationMS] = resp.DurationMS
+	if isJSONContentType(resp.Headers["content-type"]) && !resp.Truncated && len(resp.Body) <= maxContextResponseBody {
+		var parsed any
+		if json.Unmarshal([]byte(resp.Body), &parsed) == nil {
+			updates[outputKeyHTTPResponseJSON] = parsed
+		}
+	}
+	return updates
+}
+
+func isJSONContentType(ct string) bool {
+	ct = strings.ToLower(strings.TrimSpace(strings.SplitN(ct, ";", 2)[0]))
+	return ct == httpContentTypeJSON || strings.HasSuffix(ct, "+json")
+}
+
+func headerLookup(h map[string]string, name string) (string, bool) {
+	for k, v := range h {
+		if strings.EqualFold(k, name) {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// publicContext drops internal bookkeeping keys ("__…") before the context
+// is exposed to templates or sent to a third party.
+func publicContext(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if !strings.HasPrefix(k, "__") {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// ---- {{ ctx.path }} templates ----
+
+type templateMode int
+
+const (
+	templateModeText   templateMode = iota // raw values
+	templateModeJSON                       // values escaped for use inside a JSON document
+	templateModeURL                        // values percent-encoded
+	templateModeHeader                     // raw values, CR/LF stripped
+)
+
+var templatePattern = regexp.MustCompile(`\{\{\s*ctx((?:\.[A-Za-z0-9_-]+)*)\s*\}\}`)
+
+// renderTemplate replaces {{ ctx }} / {{ ctx.a.b }} placeholders with values
+// from data. Missing keys render as an empty string. In JSON mode a string
+// is escaped without surrounding quotes (write "{{ ctx.filename }}"), while
+// numbers, booleans, objects and {{ ctx }} itself render as JSON literals.
+func renderTemplate(tmpl string, data map[string]any, mode templateMode) string {
+	return templatePattern.ReplaceAllStringFunc(tmpl, func(match string) string {
+		sub := templatePattern.FindStringSubmatch(match)
+		val, ok := lookupPath(data, sub[1])
+		if !ok || val == nil {
+			return ""
+		}
+		return formatTemplateValue(val, mode)
+	})
+}
+
+func lookupPath(data map[string]any, path string) (any, bool) {
+	if path == "" {
+		return data, true
+	}
+	var cur any = data
+	for seg := range strings.SplitSeq(strings.TrimPrefix(path, "."), ".") {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if cur, ok = m[seg]; !ok {
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+func formatTemplateValue(val any, mode templateMode) string {
+	s, isString := val.(string)
+	if !isString {
+		raw, err := json.Marshal(val)
+		if err != nil {
+			return ""
+		}
+		s = string(raw)
+	}
+	switch mode {
+	case templateModeJSON:
+		if !isString {
+			return s
+		}
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(s)
+		quoted := bytes.TrimSpace(buf.Bytes())
+		return string(quoted[1 : len(quoted)-1])
+	case templateModeURL:
+		return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
+	case templateModeHeader:
+		return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	default:
+		return s
+	}
+}
+
+func init() {
+	Register(httpRequestSchemaFn(), func(deps Deps) Node {
+		return httpRequestNode{deps: deps, schema: httpRequestSchemaFn()}
+	})
+	RegisterConfigValidator(nodeTypeHTTPRequest, validateHTTPRequestConfig)
+}

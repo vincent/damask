@@ -1,0 +1,155 @@
+package jobs
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	dbgen "damask/server/internal/db/gen"
+	"damask/server/internal/queue"
+	"damask/server/internal/repository"
+	"damask/server/internal/repository/memory"
+	"damask/server/internal/webhook"
+	"damask/server/internal/workflow"
+)
+
+type captureQueue struct{ jobs []dbgen.Job }
+
+func (q *captureQueue) Register(string, queue.HandlerFunc) {}
+func (q *captureQueue) Start(context.Context)              {}
+func (q *captureQueue) Stop()                              {}
+func (q *captureQueue) Enqueue(_ context.Context, ws, jobType, payload string) (dbgen.Job, error) {
+	j := dbgen.Job{ID: "job_1", WorkspaceID: ws, Type: jobType, Payload: payload}
+	q.jobs = append(q.jobs, j)
+	return j, nil
+}
+
+// newHTTPRequestJobEnv runs a manual-trigger → http_request workflow against
+// target and returns the queued delivery job plus the server to process it.
+func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, *memory.WorkflowRunRepo) {
+	t.Helper()
+	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
+		`{"id":"http","type":"action.http_request","config":{"url":"` + target + `","secret":"s3cret"}}],` +
+		`"edges":[{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"}]}`
+	workflows := memory.NewWorkflowRepo()
+	runs := memory.NewWorkflowRunRepo()
+	workflows.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
+	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{"asset_id":"a1"}`, Context: `{}`,
+	})
+	q := &captureQueue{}
+	exec := workflow.NewExecutor(workflow.Deps{Workflows: workflows, Runs: runs, Queue: q})
+	if err := exec.Run(context.Background(), "run_1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.jobs) != 1 {
+		t.Fatalf("expected one queued job, got %d", len(q.jobs))
+	}
+	js := &JobServer{workflowExec: exec, webhookClient: webhook.NewClient(webhook.Options{AllowPrivate: true})}
+	return js, q.jobs[0], runs
+}
+
+func statusServer(t *testing.T, status int, hits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if r.Header.Get(webhook.HeaderSignature) == "" {
+			t.Error("request not signed")
+		}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func runStatus(t *testing.T, runs *memory.WorkflowRunRepo) string {
+	t.Helper()
+	run, err := runs.GetByID(context.Background(), "run_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run.Status
+}
+
+func httpStepStatus(t *testing.T, runs *memory.WorkflowRunRepo) string {
+	t.Helper()
+	steps, _ := runs.ListSteps(context.Background(), "run_1")
+	for _, s := range steps {
+		if s.NodeID == "http" {
+			return s.Status
+		}
+	}
+	t.Fatal("http step missing")
+	return ""
+}
+
+func TestJobWorkflowHTTPRequest_TransientFailureLeavesRetryToQueue(t *testing.T) {
+	var hits atomic.Int32
+	srv := statusServer(t, http.StatusServiceUnavailable, &hits)
+	js, job, runs := newHTTPRequestJobEnv(t, srv.URL)
+	job.Attempts = 1
+
+	err := js.jobWorkflowHTTPRequest(context.Background(), job)
+	if err == nil || queue.IsPermanent(err) {
+		t.Fatalf("expected retryable error, got %v", err)
+	}
+	if httpStepStatus(t, runs) == "failed" {
+		t.Fatal("step must not be failed while retries remain")
+	}
+}
+
+func TestJobWorkflowHTTPRequest_LastAttemptSettlesFailure(t *testing.T) {
+	var hits atomic.Int32
+	srv := statusServer(t, http.StatusInternalServerError, &hits)
+	js, job, runs := newHTTPRequestJobEnv(t, srv.URL)
+	job.Attempts = queue.MaxAttemptsFor(queue.JobTypeWorkflowHTTPRequest)
+
+	err := js.jobWorkflowHTTPRequest(context.Background(), job)
+	if !queue.IsPermanent(err) {
+		t.Fatalf("expected permanent error on last attempt, got %v", err)
+	}
+	if got := runStatus(t, runs); got != "failed" {
+		t.Fatalf("run status = %q, want failed", got)
+	}
+	if got := httpStepStatus(t, runs); got != "failed" {
+		t.Fatalf("step status = %q, want failed", got)
+	}
+}
+
+func TestJobWorkflowHTTPRequest_ClientErrorIsNotRetried(t *testing.T) {
+	var hits atomic.Int32
+	srv := statusServer(t, http.StatusBadRequest, &hits)
+	js, job, runs := newHTTPRequestJobEnv(t, srv.URL)
+	job.Attempts = 1
+
+	err := js.jobWorkflowHTTPRequest(context.Background(), job)
+	if !queue.IsPermanent(err) || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("expected permanent 400 error, got %v", err)
+	}
+	if got := runStatus(t, runs); got != "failed" {
+		t.Fatalf("run status = %q, want failed", got)
+	}
+}
+
+func TestJobWorkflowHTTPRequest_SuccessCompletesRun(t *testing.T) {
+	var hits atomic.Int32
+	srv := statusServer(t, http.StatusOK, &hits)
+	js, job, runs := newHTTPRequestJobEnv(t, srv.URL)
+	job.Attempts = 1
+
+	if err := js.jobWorkflowHTTPRequest(context.Background(), job); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("expected one delivery, got %d", hits.Load())
+	}
+	if got := runStatus(t, runs); got != "completed" {
+		t.Fatalf("run status = %q", got)
+	}
+	if got := httpStepStatus(t, runs); got != "completed" {
+		t.Fatalf("step status = %q", got)
+	}
+}

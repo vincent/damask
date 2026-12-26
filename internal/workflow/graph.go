@@ -58,6 +58,9 @@ func (g *Graph) Validate() error {
 		if schema.Category == nodeCategoryTrigger {
 			triggerCount++
 		}
+		if err := validateNodeConfig(node); err != nil {
+			return err
+		}
 		seen[node.ID] = struct{}{}
 	}
 	if triggerCount != 1 {
