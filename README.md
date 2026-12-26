@@ -92,6 +92,43 @@
 
 - OpenTelemetry tracing (plugs into any OTel-compatible backend)
 
+## MCP server (AI agents)
+
+Damask serves the [Model Context Protocol](https://modelcontextprotocol.io) at `POST /mcp` on the same origin as the API, so agents such as Claude Desktop, Claude Code or Cursor can search, organise, transform and publish your library. It runs inside the API process and calls the same services as the REST API, so every role check applies unchanged.
+
+**Connect a client**
+
+1. Create an API token in the app (or `POST /api/v1/api-tokens` with a session). The `dmk_…` secret is shown once.
+2. Point your MCP client at the server using the Streamable HTTP transport and the token as a Bearer credential:
+
+```json
+{
+  "mcpServers": {
+    "damask": {
+      "type": "http",
+      "url": "https://damask.example.com/mcp",
+      "headers": { "Authorization": "Bearer dmk_xxxxxxxxxxxx" }
+    }
+  }
+}
+```
+
+With Claude Code: `claude mcp add --transport http damask https://damask.example.com/mcp --header "Authorization: Bearer dmk_xxxx"`.
+
+Only `Authorization: Bearer` is accepted on `/mcp` (a session JWT works too, but a `dmk_` token is recommended); the browser session cookie is ignored. The server is stateless: each request is a self-contained JSON-RPC call answered with JSON, so `GET /mcp` (SSE) is not offered.
+
+**Read-only mode.** Create the token with the *viewer* role. Viewer tokens can search and read but every write tool is refused. An editor token can do everything an editor can in the UI; a token never exceeds its owner's workspace role.
+
+**Tools.** `list_projects`, `search_assets`, `get_asset`, `tag_assets`, `update_asset_fields`, `move_assets`, `rename_asset`, `upload_asset`, `create_variant`, `generate_recipe`, `create_share`, `find_similar`, `run_workflow`, `get_run_status`, `publish`, `get_activity`. Catalogs (field definitions, recipes, variant capabilities, workflow node schemas, OCR languages) are MCP resources under `damask://…`. Errors are the same human-readable messages the REST API returns (e.g. `invalid_recipe: steps[0].op: unknown_op`).
+
+**Not available over MCP:** any delete, workspace settings, members and invites, AI provider keys, API-token management, authentication, workflow authoring and ingress sources. Those stay in the UI. `upload_asset` accepts files up to 10 MB (base64).
+
+**Controls**
+
+- **Feature flag:** `mcp_enabled` (workspace setting, default on). Turn it off with `PUT /api/v1/workspace/settings` (owner only) and `/mcp` answers `403 mcp_disabled`. That endpoint replaces the whole settings object, so send the current `version_retention_count`, `exif_keep` and `exif_keep_gps` along with `"mcp_enabled": false`.
+- **Rate limit:** 120 requests per minute per token; beyond that `/mcp` returns `429` with a `Retry-After` header.
+
+
 ## Stack
 
 - **Backend:** Go + Fiber v3 + SQLite (CGO-free via modernc)
