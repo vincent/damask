@@ -310,3 +310,42 @@ func TestValidateURL_ErrorDoesNotEchoInput(t *testing.T) {
 		t.Fatalf("error echoes the url: %v", err)
 	}
 }
+
+func TestSend_StalledBodyIsAFailureNotSuccess(t *testing.T) {
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("part"))
+		w.(http.Flusher).Flush()
+		<-done
+	}))
+	defer srv.Close()
+	defer close(done)
+
+	c := NewClient(Options{AllowPrivate: true})
+	_, err := c.Send(context.Background(), Request{
+		Method: http.MethodPost, URL: srv.URL, Timeout: 200 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatal("expected an error for a response whose body never completed")
+	}
+	if !IsRetryable(err) {
+		t.Fatalf("body read failures are transient and must be retryable: %v", err)
+	}
+}
+
+func TestSend_OversizedBodyIsTruncatedNotAnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", MaxResponseBody+10)))
+	}))
+	defer srv.Close()
+	c := NewClient(Options{AllowPrivate: true})
+	resp, err := c.Send(context.Background(), Request{Method: http.MethodGet, URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.Truncated || len(resp.Body) != MaxResponseBody {
+		t.Fatalf("expected truncation to %d bytes, got truncated=%v len=%d", MaxResponseBody, resp.Truncated, len(resp.Body))
+	}
+}

@@ -320,7 +320,13 @@ func (c *Client) Send(ctx context.Context, r Request) (Response, error) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBody+1))
+	// Hitting the size cap is not an error (the body is truncated below); a
+	// failed read is: headers can arrive and the body then stall or be cut
+	// off, and a partial response must not be reported as success.
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBody+1))
+	if readErr != nil {
+		return Response{}, newTransportError(r.Method, req.URL, fmt.Errorf("reading response body: %w", readErr))
+	}
 	out := Response{
 		Status:     resp.StatusCode,
 		Headers:    make(map[string]string, len(resp.Header)),
