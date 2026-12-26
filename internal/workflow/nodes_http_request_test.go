@@ -362,3 +362,46 @@ func TestRenderURL_ComponentsStillEscaped(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestHTTPRequestNode_BodyEscapingFollowsEffectiveContentType(t *testing.T) {
+	body := `{\"name\":\"{{ ctx.filename }}\"}`
+	ctxJSON := `{"filename":"cat \"1\".png"}`
+	cases := []struct {
+		name, cfg, wantBody, wantCT string
+	}{
+		{
+			"header overrides default json to text",
+			`{"url":"https://h.example","headers":{"Content-Type":"text/plain"},"body":"` + body + `"}`,
+			`{"name":"cat "1".png"}`, "text/plain",
+		},
+		{
+			"header json beats content_type text",
+			`{"url":"https://h.example","content_type":"text/plain",` +
+				`"headers":{"content-type":"application/json"},"body":"` + body + `"}`,
+			`{"name":"cat \"1\".png"}`, "application/json",
+		},
+		{
+			"content_type text without header",
+			`{"url":"https://h.example","content_type":"text/plain","body":"` + body + `"}`,
+			`{"name":"cat "1".png"}`, "text/plain",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			env := newHTTPFlow(t, c.cfg)
+			p := env.payload(t)
+			p.Continuation.ContextJSON = ctxJSON
+			req, err := env.exec.BuildHTTPRequest(context.Background(), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(req.Body) != c.wantBody {
+				t.Errorf("body = %s, want %s", req.Body, c.wantBody)
+			}
+			got, _ := headerLookup(req.Headers, "content-type")
+			if got != c.wantCT {
+				t.Errorf("content-type = %q, want %q", got, c.wantCT)
+			}
+		})
+	}
+}

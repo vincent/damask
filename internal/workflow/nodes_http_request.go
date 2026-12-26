@@ -234,12 +234,16 @@ func (e *Executor) BuildHTTPRequest(
 	}
 
 	if cfg.Method != http.MethodGet {
-		req.Body, err = renderHTTPBody(cfg, data, cont, p.MessageID)
+		// Resolve the Content-Type once: it picks the template escaping and
+		// is the value actually sent, so a configured header wins for both.
+		contentType, set := headerLookup(req.Headers, "content-type")
+		if !set {
+			contentType = cfg.ContentType
+			req.Headers["Content-Type"] = contentType
+		}
+		req.Body, err = renderHTTPBody(cfg, contentType, data, cont, p.MessageID)
 		if err != nil {
 			return webhook.Request{}, err
-		}
-		if _, set := headerLookup(req.Headers, "content-type"); !set {
-			req.Headers["Content-Type"] = cfg.ContentType
 		}
 	}
 	return req, nil
@@ -257,10 +261,16 @@ func renderURL(tmpl string, data map[string]any) string {
 	return renderTemplate(tmpl, data, templateModeURL)
 }
 
-func renderHTTPBody(cfg httpRequestConfig, data map[string]any, cont NodeContinuation, msgID string) ([]byte, error) {
+func renderHTTPBody(
+	cfg httpRequestConfig,
+	contentType string,
+	data map[string]any,
+	cont NodeContinuation,
+	msgID string,
+) ([]byte, error) {
 	if strings.TrimSpace(cfg.Body) != "" {
 		mode := templateModeText
-		if isJSONContentType(cfg.ContentType) {
+		if isJSONContentType(contentType) {
 			mode = templateModeJSON
 		}
 		return []byte(renderTemplate(cfg.Body, data, mode)), nil
