@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"damask/server/internal/apperr"
@@ -322,17 +323,20 @@ func (r *workflowRunRepo) SetFinal(ctx context.Context, p repository.SetWorkflow
 	if completedAt == nil {
 		completedAt = func() *time.Time { now := time.Now().UTC(); return &now }()
 	}
-	res, err := r.writerDB.ExecContext(
-		ctx,
-		`UPDATE workflow_runs SET status = ?, context = ?, error = ?, completed_at = ? WHERE id = ?`,
-		p.Status,
-		p.Context,
-		p.Error,
-		completedAt,
-		p.ID,
-	)
+	query := `UPDATE workflow_runs SET status = ?, context = ?, error = ?, completed_at = ? WHERE id = ?`
+	args := []any{p.Status, p.Context, p.Error, completedAt, p.ID}
+	if len(p.OnlyIfStatusIn) > 0 {
+		query += ` AND status IN (?` + strings.Repeat(`, ?`, len(p.OnlyIfStatusIn)-1) + `)`
+		for _, status := range p.OnlyIfStatusIn {
+			args = append(args, status)
+		}
+	}
+	res, err := r.writerDB.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
+	}
+	if len(p.OnlyIfStatusIn) > 0 {
+		return nil // a skipped conditional write is not an error
 	}
 	return requireRowsAffected(res)
 }

@@ -376,18 +376,18 @@ func (e *Executor) SettleHTTPRequest(
 		runErr = sendErr
 	}
 
-	// The run was provisionally finalized when the node paused. Never turn
-	// a failure recorded by a sibling branch back into success.
+	// The run was provisionally completed when the node paused. A failure
+	// always wins; a success must never turn a failure recorded meanwhile
+	// by a sibling settlement back into "completed" - so it is written
+	// only over a run that is not failed, checked atomically with the write.
+	var onlyIf []string
 	if runErr == nil {
-		if existing, lookupErr := e.deps.Runs.GetByID(ctx, cont.RunID); lookupErr == nil &&
-			existing.Status == workflowRunStatusFailed {
-			return nil
-		}
+		onlyIf = []string{workflowRunStatusPending, workflowRunStatusRunning, workflowRunStatusCompleted}
 	}
 	// A failing run (including this node's own failed delivery) is recorded
 	// on the run itself; only a failure to save that result is returned, so
 	// the caller retries settlement exactly when it did not take effect.
-	if _, persistErr := e.finalizeRunDetailed(ctx, wf, cont.RunID, rc, runErr); persistErr != nil {
+	if _, persistErr := e.finalizeRunDetailed(ctx, wf, cont.RunID, rc, runErr, onlyIf...); persistErr != nil {
 		return fmt.Errorf("record run result: %w", persistErr)
 	}
 	return nil

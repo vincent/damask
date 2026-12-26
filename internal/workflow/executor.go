@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	workflowRunStatusPending    = "pending"
 	workflowRunStatusRunning    = "running"
 	workflowRunStatusCompleted  = "completed"
 	workflowRunStatusFailed     = "failed"
@@ -302,7 +303,10 @@ func (e *Executor) finalizeRun(
 	rc *RunContext,
 	runErr error,
 ) error {
-	runErr, _ = e.finalizeRunDetailed(ctx, wf, runID, rc, runErr)
+	// Only a run that has not been given a result yet: when an asynchronous
+	// node (http_request) settled first, its result must not be overwritten.
+	runErr, _ = e.finalizeRunDetailed(ctx, wf, runID, rc, runErr,
+		workflowRunStatusPending, workflowRunStatusRunning)
 	return runErr
 }
 
@@ -316,6 +320,7 @@ func (e *Executor) finalizeRunDetailed(
 	runID string,
 	rc *RunContext,
 	runErr error,
+	onlyIfStatusIn ...string,
 ) (error, error) { //nolint:revive // (run error, persist error) are deliberately distinct
 	status := workflowRunStatusCompleted
 	if runErr != nil {
@@ -327,6 +332,8 @@ func (e *Executor) finalizeRunDetailed(
 		Context:     mustJSON(rc),
 		Error:       errStringPtr(runErr),
 		CompletedAt: nowPtr(),
+
+		OnlyIfStatusIn: onlyIfStatusIn,
 	})
 	if finalErr != nil && runErr == nil {
 		runErr = finalErr

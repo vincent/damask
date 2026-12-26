@@ -546,3 +546,58 @@ func TestHTTPRequestNode_SettleWithoutStepIDIsAnError(t *testing.T) {
 		t.Fatal("expected an error for a continuation without a step id")
 	}
 }
+
+func TestHTTPRequestNode_SettleSuccessNeverOverwritesRecordedFailure(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	p := env.payload(t)
+
+	// A sibling settlement recorded a failure between the provisional
+	// completion and this settlement.
+	failure := "sibling delivery failed"
+	if err := env.runs.SetFinal(context.Background(), repository.SetWorkflowRunFinalParams{
+		ID: "run_1", Status: workflowRunStatusFailed, Context: "{}", Error: &failure,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.exec.SettleHTTPRequest(context.Background(), p.Continuation,
+		&webhook.Response{Status: 200}, nil); err != nil {
+		t.Fatal(err)
+	}
+	run, _ := env.runs.GetByID(context.Background(), "run_1")
+	if run.Status != workflowRunStatusFailed || run.Error == nil || *run.Error != failure {
+		t.Fatalf("recorded failure was overwritten: status=%q error=%v", run.Status, run.Error)
+	}
+}
+
+func TestFinalizeRun_DoesNotOverwriteAnAlreadySettledRun(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	failure := "settled failure"
+	// Settlement already recorded a failed result (the run was "running" or
+	// provisionally completed before it).
+	if err := env.runs.SetFinal(context.Background(), repository.SetWorkflowRunFinalParams{
+		ID: "run_1", Status: workflowRunStatusFailed, Context: "{}", Error: &failure,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wf, _ := env.exec.deps.Workflows.GetByID(context.Background(), "ws_1", "wf_1")
+
+	// The original Run() finishing late must not replace the settled result.
+	if err := env.exec.finalizeRun(context.Background(), wf, "run_1", NewRunContext(nil), nil); err != nil {
+		t.Fatal(err)
+	}
+	run, _ := env.runs.GetByID(context.Background(), "run_1")
+	if run.Status != workflowRunStatusFailed || run.Error == nil || *run.Error != failure {
+		t.Fatalf("late provisional completion overwrote the settled failure: %q %v", run.Status, run.Error)
+	}
+
+	// While the run is still running it is finalized as before.
+	if err := env.runs.SetStatus(context.Background(), "run_1", workflowRunStatusRunning); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.exec.finalizeRun(context.Background(), wf, "run_1", NewRunContext(nil), nil); err != nil {
+		t.Fatal(err)
+	}
+	if run, _ = env.runs.GetByID(context.Background(), "run_1"); run.Status != workflowRunStatusCompleted {
+		t.Fatalf("a running run must be finalized, got %q", run.Status)
+	}
+}

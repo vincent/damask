@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -300,6 +301,9 @@ func (r *WorkflowRunRepo) SetFinal(_ context.Context, p repository.SetWorkflowRu
 	run, ok := r.runs[p.ID]
 	if !ok {
 		return apperr.ErrNotFound
+	}
+	if len(p.OnlyIfStatusIn) > 0 && !slices.Contains(p.OnlyIfStatusIn, run.Status) {
+		return nil
 	}
 	run.Status = p.Status
 	run.Context = p.Context

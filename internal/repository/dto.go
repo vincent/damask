@@ -532,6 +532,13 @@ type SetWorkflowRunFinalParams struct {
 	Context     string
 	Error       *string
 	CompletedAt *time.Time
+	// OnlyIfStatusIn makes the write conditional on the run's current
+	// status being one of these (checked atomically with the update). When
+	// the condition does not hold the write is skipped without error. Empty
+	// means unconditional. It stops a stale writer, e.g. the provisional
+	// completion of a run that raced with an asynchronous node's settlement,
+	// from overwriting a result that is already recorded.
+	OnlyIfStatusIn []string
 }
 
 // WorkflowRunStep is the domain representation of one workflow node execution.
