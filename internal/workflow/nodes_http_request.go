@@ -396,7 +396,7 @@ func (e *Executor) SettleHTTPRequest(
 	// A failing run (including this node's own failed delivery) is recorded
 	// on the run itself; only a failure to save that result is returned, so
 	// the caller retries settlement exactly when it did not take effect.
-	if _, persistErr := e.finishInvocation(ctx, st, wf, cont.RunID, rc, runErr); persistErr != nil {
+	if persistErr := e.finishInvocation(ctx, st, wf, cont.RunID, rc, runErr); persistErr != nil {
 		return fmt.Errorf("record run result: %w", persistErr)
 	}
 	return nil

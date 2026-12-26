@@ -851,29 +851,21 @@ func (n createVariantNode) Execute(
 	// If the executor pre-populated a continuation (meaning a set_new_version
 	// node is wired as our successor), embed it in the job payload so the job
 	// worker can resume the workflow run once the variant is ready.
-	if contVal, ok := rc.Get(rcKeyContinuation); ok {
-		if cont, isCont := contVal.(NodeContinuation); isCont {
-			// The job settles this step (DefersStepCompletion).
-			if cont.StepID = stepIDFrom(ctx); cont.StepID == "" {
-				return "", nil, errors.New("workflow continuation: missing step id")
-			}
-			// Snapshot the current context (before variant outputs) for the resume.
-			cont.ContextJSON = mustJSON(rc)
-			// Embed variant_id so the resumed node can look up the variant row.
-			seed := jsonToMap(cont.ContextJSON)
-			seed["variant_id"] = variantID
-			cont.ContextJSON = mustJSON(NewRunContext(seed))
-			vjp.Continuation = &cont
-			payload, _ := json.Marshal(vjp)
-			if _, enqErr := n.deps.Queue.Enqueue(ctx, workspaceID, prepared.Type, string(payload)); enqErr != nil {
-				return "", nil, enqErr
-			}
-			// Return portContinued (no edges) — the job worker will resume the run.
-			return portContinued, map[string]any{
-				"variant_id":   variantID,
-				"variant_type": prepared.Type,
-			}, nil
+	cont := variantContinuation(rc, variantID)
+	if err = attachStepID(ctx, cont); err != nil {
+		return "", nil, err
+	}
+	if cont != nil {
+		vjp.Continuation = cont
+		payload, _ := json.Marshal(vjp)
+		if _, enqErr := n.deps.Queue.Enqueue(ctx, workspaceID, prepared.Type, string(payload)); enqErr != nil {
+			return "", nil, enqErr
 		}
+		// Return portContinued (no edges) — the job worker will resume the run.
+		return portContinued, map[string]any{
+			"variant_id":   variantID,
+			"variant_type": prepared.Type,
+		}, nil
 	}
 
 	payload, _ := json.Marshal(vjp)
@@ -886,6 +878,20 @@ func (n createVariantNode) Execute(
 		"variant_job_id": job.ID,
 		"variant_type":   prepared.Type,
 	}, nil
+}
+
+// variantContinuation snapshots the pre-populated continuation (nil if none)
+// with the current context (before variant outputs) plus the variant_id the
+// resumed node uses to look up the variant row.
+func variantContinuation(rc *RunContext, variantID string) *NodeContinuation {
+	cont := snapshotContinuation(rc)
+	if cont == nil {
+		return nil
+	}
+	seed := jsonToMap(cont.ContextJSON)
+	seed["variant_id"] = variantID
+	cont.ContextJSON = mustJSON(NewRunContext(seed))
+	return cont
 }
 
 func buildVariantJobPayload(
@@ -1139,19 +1145,19 @@ func snapshotContinuation(rc *RunContext) *NodeContinuation {
 	return &cont
 }
 
-// snapshotDeferredContinuation is snapshotContinuation for nodes that defer
-// their step (StepDeferrer): it also records the step the job must settle,
-// which is what makes a redelivered job detectable. Errors if the executor
-// did not provide a step id, since the step could then never be settled.
-func snapshotDeferredContinuation(ctx context.Context, rc *RunContext) (*NodeContinuation, error) {
-	cont := snapshotContinuation(rc)
+// attachStepID records, on the continuation of a node that defers its step
+// (StepDeferrer), the step the job must settle — which is what makes a
+// redelivered job detectable. No-op for a nil continuation. Errors if the
+// executor did not provide a step id, since the step could then never be
+// settled.
+func attachStepID(ctx context.Context, cont *NodeContinuation) error {
 	if cont == nil {
-		return nil, nil
+		return nil
 	}
 	if cont.StepID = stepIDFrom(ctx); cont.StepID == "" {
-		return nil, errors.New("workflow continuation: missing step id")
+		return errors.New("workflow continuation: missing step id")
 	}
-	return cont, nil
+	return nil
 }
 
 // resolveImageVersionForDescription validates node dependencies, resolves
@@ -1253,8 +1259,8 @@ func (n aiImageDescriptionNode) Execute(
 	// If the executor pre-populated a continuation (meaning at least one node
 	// is wired to our "out" port), snapshot the current context so the job
 	// worker can resume the run once the description is ready.
-	cont, err := snapshotDeferredContinuation(ctx, rc)
-	if err != nil {
+	cont := snapshotContinuation(rc)
+	if err = attachStepID(ctx, cont); err != nil {
 		return "", nil, err
 	}
 
@@ -1359,8 +1365,8 @@ func (n ocrNode) Execute(
 	// If the executor pre-populated a continuation (meaning at least one node
 	// is wired to our "out" port), snapshot the current context so the job
 	// worker can resume the run once the OCR text is ready.
-	cont, err := snapshotDeferredContinuation(ctx, rc)
-	if err != nil {
+	cont := snapshotContinuation(rc)
+	if err = attachStepID(ctx, cont); err != nil {
 		return "", nil, err
 	}
 
@@ -1452,8 +1458,8 @@ func (n autoTagNode) Execute(
 	// If the executor pre-populated a continuation (meaning at least one node
 	// is wired to our "out" port), snapshot the current context so the job
 	// worker can resume the run once tagging is ready.
-	cont, err := snapshotDeferredContinuation(ctx, rc)
-	if err != nil {
+	cont := snapshotContinuation(rc)
+	if err = attachStepID(ctx, cont); err != nil {
 		return "", nil, err
 	}
 

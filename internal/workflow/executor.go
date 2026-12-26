@@ -108,7 +108,9 @@ func (e *Executor) Run(ctx context.Context, runID string) error {
 		span.RecordError(runErr)
 		span.SetStatus(codes.Error, runErr.Error())
 	}
-	runErr, _ = e.finishInvocation(ctx, st, wf, runID, rc, runErr)
+	if persistErr := e.finishInvocation(ctx, st, wf, runID, rc, runErr); persistErr != nil && runErr == nil {
+		runErr = persistErr
+	}
 	return runErr
 }
 
@@ -328,7 +330,9 @@ func (e *Executor) ResumeAt(ctx context.Context, cont NodeContinuation, updates 
 		span.RecordError(runErr)
 		span.SetStatus(codes.Error, runErr.Error())
 	}
-	runErr, _ = e.finishInvocation(ctx, st, wf, cont.RunID, rc, runErr)
+	if persistErr := e.finishInvocation(ctx, st, wf, cont.RunID, rc, runErr); persistErr != nil && runErr == nil {
+		runErr = persistErr
+	}
 	return runErr
 }
 
@@ -407,8 +411,8 @@ func (e *Executor) stepNodeID(ctx context.Context, runID, stepID string) string 
 // is recorded at once. A success completes the run only when no branch is
 // still waiting on an async job — neither in this invocation (paused) nor in
 // another one (a step still "running") — so the last branch to finish closes
-// the run. Returns the run error (including a failure to persist it) and the
-// persistence error alone.
+// the run. Returns only the error that prevented recording the outcome; the
+// run's own error stays with the caller.
 func (e *Executor) finishInvocation(
 	ctx context.Context,
 	st *runState,
@@ -416,18 +420,19 @@ func (e *Executor) finishInvocation(
 	runID string,
 	rc *RunContext,
 	runErr error,
-) (error, error) {
+) error {
 	if runErr == nil {
 		outstanding, err := e.hasOutstandingSteps(ctx, runID)
 		if err != nil {
-			return err, err
+			return err
 		}
 		if st.paused.Load() || outstanding {
 			_ = e.deps.Workflows.TouchLastRunAt(ctx, wf.ID)
-			return nil, nil
+			return nil
 		}
 	}
-	return e.finalizeRunDetailed(ctx, wf, runID, rc, runErr, finalizeGuard(runErr)...)
+	_, persistErr := e.finalizeRunDetailed(ctx, wf, runID, rc, runErr, finalizeGuard(runErr)...)
+	return persistErr
 }
 
 func (e *Executor) hasOutstandingSteps(ctx context.Context, runID string) (bool, error) {
