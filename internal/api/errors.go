@@ -25,6 +25,13 @@ func errRes(c fiber.Ctx, status int, msg string) error {
 	return c.Status(status).JSON(fiber.Map{apiErrorKey: msg})
 }
 
+// isKnownServiceError reports whether err wraps one of the apperr sentinels
+// that ErrorStatusResponse maps to a 4xx status.
+func isKnownServiceError(err error) bool {
+	return errors.Is(err, apperr.ErrNotFound) || errors.Is(err, apperr.ErrForbidden) ||
+		errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrInvalidInput)
+}
+
 func isInvalidInput(err error) bool {
 	return errors.Is(err, apperr.ErrInvalidInput)
 }

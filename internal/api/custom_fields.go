@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"damask/server/internal/assetio"
+	"damask/server/internal/assetquery"
 	"damask/server/internal/auth"
 	"damask/server/internal/service"
 
@@ -100,7 +101,7 @@ func (s *Server) handleListAssetsByFields(c fiber.Ctx, workspaceID string, limit
 	var cursorAt *string
 	var cursorID *string
 	if cursor := c.Query("cursor"); cursor != "" {
-		cv, err := decodeCursor(cursor)
+		cv, err := assetquery.DecodeCursor(cursor)
 		if err == nil {
 			cursorAt = &cv.Value
 			cursorID = &cv.ID
@@ -122,7 +123,7 @@ func (s *Server) handleListAssetsByFields(c fiber.Ctx, workspaceID string, limit
 	// batchVersionCounts / batchVariantCounts still use s.db; that is handled
 	// by the assets handler layer which calls those helpers directly.
 	// For now return the slim asset list without counts (consistent with other list paths).
-	return c.JSON(buildAssetListResponseFromDTOs(assets, limit, apiCreatedAtField, nil, nil, nil))
+	return c.JSON(buildAssetListResponseFromDTOs(assets, limit, assetquery.CreatedAtField, nil, nil, nil))
 }
 
 var keyRegexp = regexp.MustCompile(`^[a-z0-9_]+$`)

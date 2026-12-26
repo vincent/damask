@@ -2,6 +2,8 @@ package api
 
 import (
 	"testing"
+
+	"damask/server/internal/assetquery"
 )
 
 func TestParseFolderFilter(t *testing.T) {
@@ -53,7 +55,7 @@ func TestParseFolderFilter(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			folderID, projectID, isRoot, err := parseFolderFilter(tc.folderParam, tc.projectParam)
+			folderID, projectID, isRoot, err := assetquery.ParseFolderFilter(tc.folderParam, tc.projectParam)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatal("expected error, got nil")
