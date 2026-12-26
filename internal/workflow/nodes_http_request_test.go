@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"damask/server/internal/apperr"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/jobspec"
 	"damask/server/internal/queue"
@@ -323,13 +324,19 @@ func TestHTTPRequestNode_SettleFailureWithoutErrorPortFailsRun(t *testing.T) {
 	}
 }
 
-func TestBuildHTTPRequest_DeletedNodeIsNotFound(t *testing.T) {
+func TestBuildHTTPRequest_RemovedNodeIsDistinctFromDeletedWorkflow(t *testing.T) {
 	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
 	p := env.payload(t)
 	p.Continuation.NodeID = "gone"
-	if _, err := env.exec.BuildHTTPRequest(context.Background(), p); err == nil ||
-		!strings.Contains(err.Error(), "no longer exists") {
-		t.Fatalf("expected not-found, got %v", err)
+	_, err := env.exec.BuildHTTPRequest(context.Background(), p)
+	if !errors.Is(err, ErrHTTPNodeRemoved) || errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("expected ErrHTTPNodeRemoved only, got %v", err)
+	}
+
+	p = env.payload(t)
+	p.Continuation.WorkflowID = "wf_missing"
+	if _, err = env.exec.BuildHTTPRequest(context.Background(), p); !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for a deleted workflow, got %v", err)
 	}
 }
 

@@ -31,6 +31,15 @@ func (q *captureQueue) Enqueue(_ context.Context, ws, jobType, payload string) (
 // target and returns the queued delivery job plus the server to process it.
 func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, *memory.WorkflowRunRepo) {
 	t.Helper()
+	js, job, runs, _ := newHTTPRequestJobEnvWF(t, target)
+	return js, job, runs
+}
+
+func newHTTPRequestJobEnvWF(
+	t *testing.T,
+	target string,
+) (*JobServer, dbgen.Job, *memory.WorkflowRunRepo, *memory.WorkflowRepo) {
+	t.Helper()
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
 		`{"id":"http","type":"action.http_request","config":{"url":"` + target + `","secret":"s3cret"}}],` +
 		`"edges":[{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"}]}`
@@ -49,7 +58,7 @@ func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, *
 		t.Fatalf("expected one queued job, got %d", len(q.jobs))
 	}
 	js := &JobServer{workflowExec: exec, webhookClient: webhook.NewClient(webhook.Options{AllowPrivate: true})}
-	return js, q.jobs[0], runs
+	return js, q.jobs[0], runs, workflows
 }
 
 func statusServer(t *testing.T, status int, hits *atomic.Int32) *httptest.Server {
@@ -151,5 +160,51 @@ func TestJobWorkflowHTTPRequest_SuccessCompletesRun(t *testing.T) {
 	}
 	if got := httpStepStatus(t, runs); got != "completed" {
 		t.Fatalf("step status = %q", got)
+	}
+}
+
+func TestJobWorkflowHTTPRequest_NodeRemovedSettlesTheRun(t *testing.T) {
+	var hits atomic.Int32
+	srv := statusServer(t, http.StatusOK, &hits)
+	js, job, runs, workflows := newHTTPRequestJobEnvWF(t, srv.URL)
+	job.Attempts = 1
+	if got := runStatus(t, runs); got != "completed" {
+		t.Fatalf("precondition: provisional run status = %q", got)
+	}
+
+	// An editor removes the http node (the run survives).
+	workflows.Seed(repository.Workflow{
+		ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.manual",
+		Graph: `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}}],"edges":[]}`,
+	})
+
+	err := js.jobWorkflowHTTPRequest(context.Background(), job)
+	if !queue.IsPermanent(err) {
+		t.Fatalf("expected a permanent job error, got %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("no request may be sent once the node is gone")
+	}
+	if got := runStatus(t, runs); got != "failed" {
+		t.Fatalf("run status = %q, want failed (delivery never happened)", got)
+	}
+	if got := httpStepStatus(t, runs); got != "failed" {
+		t.Fatalf("step status = %q, want failed", got)
+	}
+}
+
+func TestJobWorkflowHTTPRequest_WorkflowDeletedIsPermanentNoop(t *testing.T) {
+	var hits atomic.Int32
+	srv := statusServer(t, http.StatusOK, &hits)
+	js, job, _, workflows := newHTTPRequestJobEnvWF(t, srv.URL)
+	job.Attempts = 1
+	if err := workflows.Delete(context.Background(), "ws_1", "wf_1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := js.jobWorkflowHTTPRequest(context.Background(), job); !queue.IsPermanent(err) {
+		t.Fatalf("expected a permanent error, got %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("no request may be sent for a deleted workflow")
 	}
 }

@@ -200,6 +200,12 @@ func (n httpRequestNode) Execute(
 	return portContinued, nil, nil
 }
 
+// ErrHTTPNodeRemoved reports that the workflow still exists but no longer has
+// the http_request node a queued job was created for (it was edited out
+// while the delivery was pending). Unlike a deleted workflow, the run
+// survives, so the caller must still settle it.
+var ErrHTTPNodeRemoved = errors.New("http_request node was removed from the workflow")
+
 // BuildHTTPRequest renders the outbound request for a queued http_request
 // node from the current workflow graph and the context snapshot taken when
 // the node ran.
@@ -218,8 +224,7 @@ func (e *Executor) BuildHTTPRequest(
 	}
 	node, ok := nodesByID(graph.Nodes)[cont.NodeID]
 	if !ok || node.Type != nodeTypeHTTPRequest {
-		return webhook.Request{}, fmt.Errorf(
-			"http_request node %q no longer exists: %w", cont.NodeID, apperr.ErrNotFound)
+		return webhook.Request{}, fmt.Errorf("http_request node %q: %w", cont.NodeID, ErrHTTPNodeRemoved)
 	}
 	cfg, err := parseHTTPRequestConfig(node.Config)
 	if err != nil {

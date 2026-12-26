@@ -12,6 +12,7 @@ import (
 	"damask/server/internal/jobspec"
 	"damask/server/internal/queue"
 	"damask/server/internal/webhook"
+	"damask/server/internal/workflow"
 )
 
 // jobWorkflowHTTPRequest delivers the request of a workflow action.http_request
@@ -34,9 +35,10 @@ func (s *JobServer) jobWorkflowHTTPRequest(ctx context.Context, job dbgen.Job) e
 	req, err := s.workflowExec.BuildHTTPRequest(ctx, p)
 	switch {
 	case errors.Is(err, apperr.ErrNotFound):
-		// Workflow or node deleted since the job was queued: nothing to continue.
+		// Workflow deleted since the job was queued: its runs went with it.
 		return queue.Permanent(err)
-	case errors.Is(err, apperr.ErrInvalidInput),
+	case errors.Is(err, workflow.ErrHTTPNodeRemoved),
+		errors.Is(err, apperr.ErrInvalidInput),
 		err != nil && job.Attempts >= queue.MaxAttemptsFor(job.Type):
 		return s.settleHTTPRequest(ctx, p, nil, err)
 	case err != nil:
