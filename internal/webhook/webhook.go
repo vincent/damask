@@ -182,7 +182,8 @@ func NewClient(opts Options) *Client {
 }
 
 // checkRedirect follows GET/HEAD redirects only: net/http rewrites other
-// methods to GET on 301-303, which would silently drop the payload.
+// methods to GET on 301-303, which would silently drop the payload. Redirects
+// to another host are followed without the configured request headers.
 func checkRedirect(req *http.Request, via []*http.Request) error {
 	if m := via[0].Method; m != http.MethodGet && m != http.MethodHead {
 		return http.ErrUseLastResponse
@@ -194,6 +195,16 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	// http -> https -> http chain must not end up in plaintext.
 	if prev := via[len(via)-1]; prev.URL.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS {
 		return errors.New("webhook: refusing redirect from https to http")
+	}
+	// net/http only drops Authorization/Cookie/WWW-Authenticate on a
+	// cross-host redirect; configured headers such as X-API-Key and the
+	// signature headers would otherwise reach whoever the endpoint points to.
+	if !strings.EqualFold(req.URL.Hostname(), via[0].URL.Hostname()) {
+		for name := range req.Header {
+			if !strings.EqualFold(name, "User-Agent") {
+				req.Header.Del(name)
+			}
+		}
 	}
 	return nil
 }

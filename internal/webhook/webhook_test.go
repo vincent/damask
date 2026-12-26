@@ -186,3 +186,59 @@ func TestCheckRedirect_RefusesEveryHTTPSDowngrade(t *testing.T) {
 		t.Fatalf("http->http must be allowed: %v", err)
 	}
 }
+
+func TestSend_CrossHostRedirectDropsConfiguredHeaders(t *testing.T) {
+	var got http.Header
+	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+	}))
+	defer target.Close()
+	// Same server reached through a different hostname = a different host.
+	targetURL := strings.Replace(target.URL, "127.0.0.1", "localhost", 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, targetURL, http.StatusFound)
+	}))
+	defer srv.Close()
+
+	c := NewClient(Options{AllowPrivate: true})
+	_, err := c.Send(context.Background(), Request{
+		Method: http.MethodGet, URL: srv.URL, MessageID: "m", Secret: "s",
+		Headers: map[string]string{"X-Api-Key": "k"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		t.Fatal("redirect target was not reached")
+	}
+	for _, h := range []string{"X-Api-Key", HeaderID, HeaderTimestamp, HeaderSignature} {
+		if got.Get(h) != "" {
+			t.Errorf("header %s leaked to another host", h)
+		}
+	}
+	if got.Get("User-Agent") == "" {
+		t.Error("User-Agent should be kept")
+	}
+}
+
+func TestSend_SameHostRedirectKeepsHeaders(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/final" {
+			got = r.Header.Clone()
+			return
+		}
+		http.Redirect(w, r, "/final", http.StatusFound)
+	}))
+	defer srv.Close()
+	c := NewClient(Options{AllowPrivate: true})
+	_, err := c.Send(context.Background(), Request{
+		Method: http.MethodGet, URL: srv.URL, Headers: map[string]string{"X-Api-Key": "k"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("X-Api-Key") != "k" {
+		t.Fatalf("same-host redirect lost the configured header: %v", got)
+	}
+}
