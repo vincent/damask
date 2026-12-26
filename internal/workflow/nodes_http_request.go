@@ -356,10 +356,19 @@ func (e *Executor) SettleHTTPRequest(
 	}
 	rc.Merge(httpOutcomeUpdates(resp, sendErr))
 
-	// Persist the step first: if that fails nothing has been continued yet,
-	// so the caller can retry settlement without duplicating downstream work.
-	if err = e.settleHTTPStep(ctx, cont, rc, sendErr); err != nil {
+	// Claim the step first. The conditional update lets exactly one
+	// settlement of this invocation continue the run: if the worker died
+	// after settling but before the job completed, stall recovery replays
+	// the job and must not schedule the successors a second time. If the
+	// claim itself fails nothing has been continued yet, so the caller can
+	// retry. (Downstream work is therefore at-most-once: a crash after the
+	// claim and before the run result is saved is not resumed.)
+	claimed, err := e.settleHTTPStep(ctx, cont, rc, sendErr)
+	if err != nil {
 		return fmt.Errorf("record http_request step outcome: %w", err)
+	}
+	if !claimed {
+		return nil
 	}
 
 	port := portOut
@@ -396,16 +405,23 @@ func (e *Executor) SettleHTTPRequest(
 	return nil
 }
 
-// settleHTTPStep moves the invoking step (completed with the "continued"
-// port when the job was queued) to its real outcome.
-func (e *Executor) settleHTTPStep(ctx context.Context, cont NodeContinuation, rc *RunContext, sendErr error) error {
+// settleHTTPStep moves the invoking step from running to its real outcome and
+// reports whether this call did it (false: already settled).
+func (e *Executor) settleHTTPStep(
+	ctx context.Context,
+	cont NodeContinuation,
+	rc *RunContext,
+	sendErr error,
+) (bool, error) {
 	if cont.StepID == "" {
-		return errors.New("continuation has no step id")
+		return false, errors.New("continuation has no step id")
 	}
 	if sendErr != nil {
-		return e.deps.Runs.SetStepFailed(ctx, cont.StepID, sendErr.Error())
+		msg := sendErr.Error()
+		return e.deps.Runs.SettleStep(ctx, cont.StepID, workflowRunStatusFailed, nil, &msg)
 	}
-	return e.deps.Runs.SetStepCompleted(ctx, cont.StepID, mustJSON(rc))
+	output := mustJSON(rc)
+	return e.deps.Runs.SettleStep(ctx, cont.StepID, workflowRunStatusCompleted, &output, nil)
 }
 
 // MarkHTTPRequestAttempt bumps the step's attempt counter when the queue

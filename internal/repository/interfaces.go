@@ -396,6 +396,12 @@ type WorkflowRunRepository interface {
 	SetStepStatus(ctx context.Context, id, status string) error
 	SetStepFailed(ctx context.Context, id, errMsg string) error
 	SetStepCompleted(ctx context.Context, id, outputCtx string) error
+	// SettleStep moves a step that is still "running" to a terminal status
+	// (completed or failed) in one conditional update and reports whether it
+	// did. false means the step was already settled by an earlier call, so
+	// the caller must not continue the run again. Returns ErrNotFound if the
+	// step does not exist.
+	SettleStep(ctx context.Context, id, status string, outputCtx, errMsg *string) (bool, error)
 	IncrementStepAttempt(ctx context.Context, id string) error
 }
 

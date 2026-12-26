@@ -424,6 +424,40 @@ func (r *workflowRunRepo) SetStepCompleted(ctx context.Context, id, outputCtx st
 	return requireRowsAffected(res)
 }
 
+func (r *workflowRunRepo) SettleStep(
+	ctx context.Context,
+	id, status string,
+	outputCtx, errMsg *string,
+) (bool, error) {
+	res, err := r.writerDB.ExecContext(
+		ctx,
+		`UPDATE workflow_run_steps SET status = ?, output_ctx = ?, error = ?, completed_at = ? WHERE id = ? AND status = 'running'`,
+		status,
+		outputCtx,
+		errMsg,
+		time.Now().UTC(),
+		id,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	var exists int
+	if err = r.writerDB.QueryRowContext(ctx, `SELECT 1 FROM workflow_run_steps WHERE id = ?`, id).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, apperr.ErrNotFound
+		}
+		return false, err
+	}
+	return false, nil
+}
+
 func (r *workflowRunRepo) IncrementStepAttempt(ctx context.Context, id string) error {
 	res, err := r.writerDB.ExecContext(ctx, `UPDATE workflow_run_steps SET attempt = attempt + 1 WHERE id = ?`, id)
 	if err != nil {

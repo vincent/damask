@@ -506,14 +506,15 @@ func TestHTTPRequestNode_ConvergingBranchesSettleTheirOwnStep(t *testing.T) {
 	}
 }
 
-// failingStepRuns fails the step writes that record a settled outcome.
+// failingStepRuns fails the step write that records a settled outcome.
 type failingStepRuns struct {
 	repository.WorkflowRunRepository
 	err error
 }
 
-func (f failingStepRuns) SetStepFailed(context.Context, string, string) error    { return f.err }
-func (f failingStepRuns) SetStepCompleted(context.Context, string, string) error { return f.err }
+func (f failingStepRuns) SettleStep(context.Context, string, string, *string, *string) (bool, error) {
+	return false, f.err
+}
 
 func TestHTTPRequestNode_SettleReturnsStepPersistFailureWithoutContinuing(t *testing.T) {
 	for name, sendErr := range map[string]error{"success": nil, "failure": errors.New("receiver down")} {
@@ -654,6 +655,50 @@ func TestHTTPRequestNode_StepStaysRunningUntilSettled(t *testing.T) {
 	for _, s := range steps {
 		if s.NodeID == "http" && s.Status != workflowRunStatusRunning {
 			t.Fatalf("queued http step = %q, want running until its delivery settles", s.Status)
+		}
+	}
+}
+
+func TestHTTPRequestNode_ReplayedSettlementDoesNotScheduleSuccessorsAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		resp    *webhook.Response
+		sendErr error
+	}{
+		"success": {resp: &webhook.Response{Status: 200}},
+		"failure": {sendErr: errors.New("receiver down")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+			cont := env.payload(t).Continuation
+
+			// The worker settles, then dies before CompleteJob; stall recovery
+			// replays the job, which delivers again and settles again.
+			for range 3 {
+				if err := env.exec.SettleHTTPRequest(context.Background(), cont, tc.resp, tc.sendErr); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(*env.seen) != 1 {
+				t.Fatalf("successors ran %d times, want exactly once", len(*env.seen))
+			}
+		})
+	}
+}
+
+func TestHTTPRequestNode_ReplayKeepsTheFirstRecordedOutcome(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	cont := env.payload(t).Continuation
+	if err := env.exec.SettleHTTPRequest(context.Background(), cont, &webhook.Response{Status: 200}, nil); err != nil {
+		t.Fatal(err)
+	}
+	// A replay that happens to fail must not rewrite the step.
+	if err := env.exec.SettleHTTPRequest(context.Background(), cont, nil, errors.New("late failure")); err != nil {
+		t.Fatal(err)
+	}
+	steps, _ := env.runs.ListSteps(context.Background(), "run_1")
+	for _, s := range steps {
+		if s.ID == cont.StepID && (s.Status != workflowRunStatusCompleted || s.Error != nil) {
+			t.Fatalf("step = %q error %v, want the first (completed) outcome", s.Status, s.Error)
 		}
 	}
 }

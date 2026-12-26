@@ -398,6 +398,29 @@ func (r *WorkflowRunRepo) SetStepCompleted(_ context.Context, id, outputCtx stri
 	return nil
 }
 
+func (r *WorkflowRunRepo) SettleStep(
+	_ context.Context,
+	id, status string,
+	outputCtx, errMsg *string,
+) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	step, ok := r.steps[id]
+	if !ok {
+		return false, apperr.ErrNotFound
+	}
+	if step.Status != "running" {
+		return false, nil
+	}
+	now := time.Now().UTC()
+	step.Status = status
+	step.OutputCtx = outputCtx
+	step.Error = errMsg
+	step.CompletedAt = &now
+	r.steps[id] = step
+	return true, nil
+}
+
 func (r *WorkflowRunRepo) IncrementStepAttempt(_ context.Context, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
