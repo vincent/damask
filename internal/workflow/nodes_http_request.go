@@ -37,6 +37,15 @@ const (
 	maxHTTPTimeoutSeconds  = 120
 )
 
+// httpOutputKeys are all the run-context keys an http_request node writes.
+var httpOutputKeys = []string{
+	outputKeyHTTPStatus,
+	outputKeyHTTPResponse,
+	outputKeyHTTPResponseJSON,
+	outputKeyHTTPError,
+	outputKeyHTTPDurationMS,
+}
+
 // reservedHTTPHeaders cannot be set through node config: signature headers
 // are computed per attempt, the rest are owned by net/http.
 // Keys are lowercase.
@@ -325,6 +334,13 @@ func (e *Executor) SettleHTTPRequest(
 
 	rc := NewRunContext(jsonToMap(cont.ContextJSON))
 	rc.Delete(rcKeyContinuation)
+	// httpOutcomeUpdates only sets the keys that apply to this outcome and
+	// Merge never removes any, so outputs of an earlier HTTP node would
+	// otherwise survive and mix with this one (e.g. a stale http_error or
+	// http_response_json).
+	for _, key := range httpOutputKeys {
+		rc.Delete(key)
+	}
 	rc.Merge(httpOutcomeUpdates(resp, sendErr))
 
 	e.settleHTTPStep(ctx, cont, rc, sendErr)

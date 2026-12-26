@@ -405,3 +405,29 @@ func TestHTTPRequestNode_BodyEscapingFollowsEffectiveContentType(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPRequestNode_SettleClearsPreviousHTTPOutputs(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	p := env.payload(t)
+	// Context as left behind by an earlier HTTP node that returned JSON and
+	// then a handled failure.
+	p.Continuation.ContextJSON = `{"asset_id":"a1","http_status":200,"http_response":"{}",` +
+		`"http_response_json":{"old":true},"http_error":"old failure","http_duration_ms":5}`
+
+	resp := &webhook.Response{Status: 204, Headers: map[string]string{}}
+	if err := env.exec.SettleHTTPRequest(context.Background(), p.Continuation, resp, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(*env.seen) != 1 {
+		t.Fatalf("expected the out successor to run, got %d", len(*env.seen))
+	}
+	got := (*env.seen)[0]
+	for _, stale := range []string{"http_response_json", "http_error"} {
+		if _, ok := got[stale]; ok {
+			t.Errorf("stale %s survived into the new outcome: %v", stale, got)
+		}
+	}
+	if got["asset_id"] != "a1" || got["http_status"] != float64(204) && got["http_status"] != 204 {
+		t.Errorf("unexpected context %v", got)
+	}
+}
