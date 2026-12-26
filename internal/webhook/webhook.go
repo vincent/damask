@@ -190,7 +190,9 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return errors.New("webhook: too many redirects")
 	}
-	if via[0].URL.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS {
+	// Compare with the previous hop, not the original request: an
+	// http -> https -> http chain must not end up in plaintext.
+	if prev := via[len(via)-1]; prev.URL.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS {
 		return errors.New("webhook: refusing redirect from https to http")
 	}
 	return nil

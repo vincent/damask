@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -161,5 +162,27 @@ func TestValidateURL(t *testing.T) {
 	}
 	if _, err := ValidateURL("https://example.com/hook?x=1"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCheckRedirect_RefusesEveryHTTPSDowngrade(t *testing.T) {
+	mk := func(raw string) *http.Request {
+		r, err := http.NewRequest(http.MethodGet, raw, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	// http://a -> https://b -> http://c: via is [a, b], the next request is c.
+	err := checkRedirect(mk("http://c.example/"), []*http.Request{mk("http://a.example/"), mk("https://b.example/")})
+	if err == nil || !strings.Contains(err.Error(), "https to http") {
+		t.Fatalf("expected https->http refusal on the second hop, got %v", err)
+	}
+	// Upgrades and plain http chains stay allowed.
+	if err = checkRedirect(mk("https://b.example/"), []*http.Request{mk("http://a.example/")}); err != nil {
+		t.Fatalf("http->https must be allowed: %v", err)
+	}
+	if err = checkRedirect(mk("http://c.example/"), []*http.Request{mk("http://a.example/")}); err != nil {
+		t.Fatalf("http->http must be allowed: %v", err)
 	}
 }
