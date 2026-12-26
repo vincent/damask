@@ -152,6 +152,9 @@ type httpRequestNode struct {
 
 func (n httpRequestNode) Schema() NodeSchema { return n.schema }
 
+// DefersStepCompletion: SettleHTTPRequest records the step's real outcome.
+func (n httpRequestNode) DefersStepCompletion() bool { return true }
+
 // InjectContinuation always seeds a continuation — unlike the other async
 // nodes — because the queued delivery outcome decides between the out and
 // error ports and must be recorded on the run even with nothing wired.

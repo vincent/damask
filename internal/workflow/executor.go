@@ -183,8 +183,14 @@ func (e *Executor) executeNode(
 	rc.Delete(rcKeyContinuation)
 
 	span.SetAttributes(attribute.String("workflow.output_port", outPort))
-	_ = e.deps.Runs.SetStepCompleted(ctx, stepID, mustJSON(rc))
-	e.publishStepEvent(ctx, workspaceID, rc, runID, workflowID, node.ID, workflowRunStatusCompleted, "")
+	if d, ok := n.(StepDeferrer); ok && outPort == portContinued && d.DefersStepCompletion() {
+		// The queued job may already have settled this step by now; writing
+		// "completed" here could overwrite its outcome. It records the result.
+		span.SetAttributes(attribute.Bool("workflow.step_deferred", true))
+	} else {
+		_ = e.deps.Runs.SetStepCompleted(ctx, stepID, mustJSON(rc))
+		e.publishStepEvent(ctx, workspaceID, rc, runID, workflowID, node.ID, workflowRunStatusCompleted, "")
+	}
 
 	err = e.walkSuccessors(ctx, g, g.Successors(node.ID, outPort), rc, runID, workspaceID, workflowID)
 	return err

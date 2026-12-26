@@ -21,6 +21,9 @@ import (
 type recordingQueue struct {
 	mu   sync.Mutex
 	jobs []dbgen.Job
+	// onEnqueue, when set, runs inside Enqueue after the job is recorded,
+	// simulating a worker that picks it up immediately.
+	onEnqueue func(dbgen.Job)
 }
 
 func (q *recordingQueue) Register(string, queue.HandlerFunc) {}
@@ -31,6 +34,9 @@ func (q *recordingQueue) Enqueue(_ context.Context, ws, jobType, payload string)
 	defer q.mu.Unlock()
 	j := dbgen.Job{ID: "job_" + jobType, WorkspaceID: ws, Type: jobType, Payload: payload}
 	q.jobs = append(q.jobs, j)
+	if q.onEnqueue != nil {
+		q.onEnqueue(j)
+	}
 	return j, nil
 }
 
@@ -599,5 +605,55 @@ func TestFinalizeRun_DoesNotOverwriteAnAlreadySettledRun(t *testing.T) {
 	}
 	if run, _ = env.runs.GetByID(context.Background(), "run_1"); run.Status != workflowRunStatusCompleted {
 		t.Fatalf("a running run must be finalized, got %q", run.Status)
+	}
+}
+
+func TestHTTPRequestNode_FastSettlementIsNotOverwrittenByProvisionalCompletion(t *testing.T) {
+	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
+		`{"id":"http","type":"action.http_request","config":{"url":"https://hooks.example.com"}}],` +
+		`"edges":[{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"}]}`
+	workflows := memory.NewWorkflowRepo()
+	runs := memory.NewWorkflowRunRepo()
+	workflows.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
+	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{}`, Context: `{}`,
+	})
+	q := &recordingQueue{}
+	exec := NewExecutor(Deps{Workflows: workflows, Runs: runs, Queue: q})
+	// A worker claims the job the moment it is enqueued, and the delivery
+	// fails permanently - all before executeNode has returned.
+	q.onEnqueue = func(j dbgen.Job) {
+		var p jobspec.WorkflowHTTPRequestPayload
+		if err := json.Unmarshal([]byte(j.Payload), &p); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := exec.SettleHTTPRequest(context.Background(), p.Continuation, nil, errors.New("receiver down")); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := exec.Run(context.Background(), "run_1"); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	run, _ := runs.GetByID(context.Background(), "run_1")
+	if run.Status != workflowRunStatusFailed || run.Error == nil {
+		t.Fatalf("run = %q (error %v), want the settled failure", run.Status, run.Error)
+	}
+	steps, _ := runs.ListSteps(context.Background(), "run_1")
+	for _, s := range steps {
+		if s.NodeID == "http" && s.Status != workflowRunStatusFailed {
+			t.Fatalf("http step = %q, want failed (settlement was overwritten)", s.Status)
+		}
+	}
+}
+
+func TestHTTPRequestNode_StepStaysRunningUntilSettled(t *testing.T) {
+	env := newHTTPFlow(t, `{"url":"https://hooks.example.com"}`)
+	steps, _ := env.runs.ListSteps(context.Background(), "run_1")
+	for _, s := range steps {
+		if s.NodeID == "http" && s.Status != workflowRunStatusRunning {
+			t.Fatalf("queued http step = %q, want running until its delivery settles", s.Status)
+		}
 	}
 }
