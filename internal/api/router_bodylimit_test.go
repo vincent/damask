@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -36,7 +34,7 @@ func TestUploadAsset_BodyLimitExceeded(t *testing.T) {
 		errCh <- env.App.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true})
 	}()
 	t.Cleanup(func() {
-		env.App.Shutdown() //nolint:errcheck
+		env.App.Shutdown()
 		if err := <-errCh; err != nil && !errors.Is(err, net.ErrClosed) {
 			t.Errorf("listener shutdown: %v", err)
 		}

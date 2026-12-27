@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -17,10 +15,10 @@ import (
 
 const embedPublicTestToken = "tok_public_1"
 
-func embedPublicResolved(storageKey, contentHash, mimeType string) *service.ResolvedEmbed {
+func embedPublicResolved(storageKey, contentHash string) *service.ResolvedEmbed {
 	return &service.ResolvedEmbed{
 		StorageKey:  storageKey,
-		MimeType:    mimeType,
+		MimeType:    "image/jpeg",
 		Filename:    "photo.jpg",
 		ContentHash: contentHash,
 	}
@@ -28,14 +26,15 @@ func embedPublicResolved(storageKey, contentHash, mimeType string) *service.Reso
 
 func TestPublicEmbedFile_StreamsCurrentVersionFile(t *testing.T) {
 	env := testutil.NewTestEnv(t)
-	if err := env.Server.StorageForTest().Put(t.Context(), "key/v1", bytes.NewReader([]byte("file-bytes-v1"))); err != nil {
+	if err := env.Server.StorageForTest().
+		Put(t.Context(), "key/v1", bytes.NewReader([]byte("file-bytes-v1"))); err != nil {
 		t.Fatalf("seed storage: %v", err)
 	}
 	env.EmbedTokens.ResolveFn = func(_ context.Context, tokenID string) (*service.ResolvedEmbed, error) {
 		if tokenID != embedPublicTestToken {
 			return nil, fmt.Errorf("not found: %w", apperr.ErrNotFound)
 		}
-		return embedPublicResolved("key/v1", "hash_v1", "image/jpeg"), nil
+		return embedPublicResolved("key/v1", "hash_v1"), nil
 	}
 
 	req := testutil.AuthRequest(http.MethodGet, "/e/"+embedPublicTestToken, nil, nil)
@@ -55,11 +54,12 @@ func TestPublicEmbedFile_StreamsCurrentVersionFile(t *testing.T) {
 
 func TestPublicEmbedFile_SetsETagFromContentHash(t *testing.T) {
 	env := testutil.NewTestEnv(t)
-	if err := env.Server.StorageForTest().Put(t.Context(), "key/v1", bytes.NewReader([]byte("file-bytes"))); err != nil {
+	if err := env.Server.StorageForTest().
+		Put(t.Context(), "key/v1", bytes.NewReader([]byte("file-bytes"))); err != nil {
 		t.Fatalf("seed storage: %v", err)
 	}
 	env.EmbedTokens.ResolveFn = func(_ context.Context, _ string) (*service.ResolvedEmbed, error) {
-		return embedPublicResolved("key/v1", "hash_v1", "image/jpeg"), nil
+		return embedPublicResolved("key/v1", "hash_v1"), nil
 	}
 
 	req := testutil.AuthRequest(http.MethodGet, "/e/"+embedPublicTestToken, nil, nil)
@@ -72,11 +72,12 @@ func TestPublicEmbedFile_SetsETagFromContentHash(t *testing.T) {
 
 func TestPublicEmbedFile_Returns304OnETagMatch(t *testing.T) {
 	env := testutil.NewTestEnv(t)
-	if err := env.Server.StorageForTest().Put(t.Context(), "key/v1", bytes.NewReader([]byte("file-bytes"))); err != nil {
+	if err := env.Server.StorageForTest().
+		Put(t.Context(), "key/v1", bytes.NewReader([]byte("file-bytes"))); err != nil {
 		t.Fatalf("seed storage: %v", err)
 	}
 	env.EmbedTokens.ResolveFn = func(_ context.Context, _ string) (*service.ResolvedEmbed, error) {
-		return embedPublicResolved("key/v1", "hash_v1", "image/jpeg"), nil
+		return embedPublicResolved("key/v1", "hash_v1"), nil
 	}
 
 	req := testutil.AuthRequest(http.MethodGet, "/e/"+embedPublicTestToken, nil, nil)
@@ -87,7 +88,8 @@ func TestPublicEmbedFile_Returns304OnETagMatch(t *testing.T) {
 
 func TestPublicEmbedFile_StreamsCurrentVersionFileWithSluggedURL(t *testing.T) {
 	env := testutil.NewTestEnv(t)
-	if err := env.Server.StorageForTest().Put(t.Context(), "key/v1", bytes.NewReader([]byte("file-bytes-v1"))); err != nil {
+	if err := env.Server.StorageForTest().
+		Put(t.Context(), "key/v1", bytes.NewReader([]byte("file-bytes-v1"))); err != nil {
 		t.Fatalf("seed storage: %v", err)
 	}
 	// Real token IDs are always exactly 16 chars (token.NewBase62(16)) — ExtractTokenID
@@ -97,7 +99,7 @@ func TestPublicEmbedFile_StreamsCurrentVersionFileWithSluggedURL(t *testing.T) {
 		if tokenID != realToken {
 			return nil, fmt.Errorf("not found: %w", apperr.ErrNotFound)
 		}
-		return embedPublicResolved("key/v1", "hash_v1", "image/jpeg"), nil
+		return embedPublicResolved("key/v1", "hash_v1"), nil
 	}
 
 	req := testutil.AuthRequest(http.MethodGet, "/e/vacation-photo-"+realToken, nil, nil)
@@ -146,7 +148,7 @@ func TestPublicEmbedFile_ServesNewVersionAfterPromotion(t *testing.T) {
 
 	current := "key/v1"
 	env.EmbedTokens.ResolveFn = func(_ context.Context, _ string) (*service.ResolvedEmbed, error) {
-		return embedPublicResolved(current, "hash_"+current, "image/jpeg"), nil
+		return embedPublicResolved(current, "hash_"+current), nil
 	}
 
 	req1 := testutil.AuthRequest(http.MethodGet, "/e/"+embedPublicTestToken, nil, nil)
@@ -168,7 +170,8 @@ func TestPublicEmbedFile_ServesNewVersionAfterPromotion(t *testing.T) {
 
 func TestPublicEmbedThumb_StreamsThumbnail(t *testing.T) {
 	env := testutil.NewTestEnv(t)
-	if err := env.Server.StorageForTest().Put(t.Context(), "thumbs/v1", bytes.NewReader([]byte("thumb-bytes"))); err != nil {
+	if err := env.Server.StorageForTest().
+		Put(t.Context(), "thumbs/v1", bytes.NewReader([]byte("thumb-bytes"))); err != nil {
 		t.Fatalf("seed storage: %v", err)
 	}
 	thumbKey := "thumbs/v1"
@@ -197,7 +200,7 @@ func TestPublicEmbedThumb_StreamsThumbnail(t *testing.T) {
 func TestPublicEmbedThumb_Returns202WhenThumbnailPending(t *testing.T) {
 	env := testutil.NewTestEnv(t)
 	env.EmbedTokens.ResolveFn = func(_ context.Context, _ string) (*service.ResolvedEmbed, error) {
-		return embedPublicResolved("key/v1", "hash_v1", "image/jpeg"), nil
+		return embedPublicResolved("key/v1", "hash_v1"), nil
 	}
 
 	req := testutil.AuthRequest(http.MethodGet, "/e/"+embedPublicTestToken+"/thumb", nil, nil)

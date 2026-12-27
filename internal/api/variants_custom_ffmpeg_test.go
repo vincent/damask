@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -40,11 +38,11 @@ func TestCreateVariant_CustomFFmpeg_HappyPath_Returns202(t *testing.T) {
 	}
 
 	var payload string
-	if err := env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
+	if err = env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
 		t.Fatalf("load job payload: %v", err)
 	}
 	var jobPayload map[string]any
-	if err := json.Unmarshal([]byte(payload), &jobPayload); err != nil {
+	if err = json.Unmarshal([]byte(payload), &jobPayload); err != nil {
 		t.Fatalf("decode job payload: %v", err)
 	}
 	params, ok := jobPayload["params"].(map[string]any)

@@ -42,7 +42,16 @@ Order by dependency. Old tests stay until their package is fully ported.
 
 ### Default test run
 
-Ported tests join default `go test ./...` (no build tag). Keep the `integration` tag only for tests needing ffmpeg or network. After the last port PR, compare the Phase 0 timings with the new `go test ./...` time and decide whether to drop the tag for the remaining `internal/api` and `internal/jobs` tests.
+Ported tests join default `go test ./...` (no build tag). Keep the `integration` tag only for tests needing ffmpeg or network.
+
+**Outcome (final PR):** the `integration` tag is dropped. None of the 43 tagged tests needs ffmpeg or the network (the `custom_ffmpeg` tests only validate command strings; the suite passes with `ffmpeg` off `PATH`; no test skips). `SetupTestApp` now starts from the `testdb` template database instead of running every migration per test, which halved `internal/api` (about 146 s to 68 s). Measured on one machine, median of three runs, no recorded Phase 0 baseline exists (`baseline.md` was never created):
+
+| | before | after |
+| --- | --- | --- |
+| `go test ./internal/...` (no tag) | 40 s | 75 s (includes the 43 formerly tagged files) |
+| `go test -tags=integration ./internal/api/... ./internal/jobs/` | 146 s + 19 s (api and jobs in parallel: about 165 s of CI) | folded into the line above |
+
+`make test-integration` and `.github/workflows/integration-tests.yml` are removed; `ci.yml` runs everything with `go test ./...`.
 
 ### `mockservice` stays
 
@@ -63,7 +72,7 @@ Numbers measured on `main`: files importing `repository/memory` and `.Seed(` lin
 | 6     | `service`: workspace (22)                                                                              | 1          | 22         | [x]    |
 | 6     | `service`: workflows (39)                                                                              | 1          | 39         | [x]    |
 | 6     | `service`, no `Seed`: api_tokens, audit_log, custom_fields, exif, recipe_ai, recipes_audit, recipes, shares, text_tracks_repo | 9 | 0 | [x]    |
-| 7     | `repository/memory` own test (`workflows_test.go`): delete                                             | 1          | 4          | [ ]    |
+| 7     | `repository/memory` deleted; its own test (`workflows_test.go`) replaced by `repository/sqlc/workflows_test.go` | 1          | 4          | [x]    |
 | **Total** |                                                                                                    | **39**     | **220**    |        |
 
 Service totals: 31 files, 200 sites. Workflow 4 / 11, jobs 3 / 5. Re-run `grep -rl 'repository/memory' --include='*_test.go' internal` before each PR and update this table in the same PR.

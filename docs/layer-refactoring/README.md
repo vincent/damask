@@ -51,7 +51,7 @@ Order is fixed: 2 needs 1 (fixtures use `Queries` for every column), 3 needs 2, 
 1. Run `make coverage`; record per-package coverage in `baseline.md`.
 2. Record wall time for `go test ./...` and `make test-integration` (three runs each, median).
 3. Add a CI step that fails when a package drops below its floor.
-4. Decide later, with the Phase 3 numbers, whether to drop the `integration` build tag. Until then ported tests run in default `go test ./...`; the tag stays for ffmpeg and network tests.
+4. Decide later, with the Phase 3 numbers, whether to drop the `integration` build tag. Decision (end of Phase 3): dropped, see `03-port-tests-off-memory-repo.md`.
 
 No production code changes.
 

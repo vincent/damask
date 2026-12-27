@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -28,7 +26,13 @@ func createProject(t *testing.T, env *th.TestEnv, cookie *http.Cookie, name, col
 	return th.CreateProject(t, env, cookie, name, color)
 }
 
-func getAssetEvents(t *testing.T, env *th.TestEnv, assetID string, cookie *http.Cookie, query string) (int, api.EventListResponse) {
+func getAssetEvents(
+	t *testing.T,
+	env *th.TestEnv,
+	assetID string,
+	cookie *http.Cookie,
+	query string,
+) (int, api.EventListResponse) {
 	t.Helper()
 	path := fmt.Sprintf("/api/v1/assets/%s/events", assetID)
 	if query != "" {
@@ -44,7 +48,13 @@ func getAssetEvents(t *testing.T, env *th.TestEnv, assetID string, cookie *http.
 	return resp.StatusCode, body
 }
 
-func getProjectEvents(t *testing.T, env *th.TestEnv, projectID string, cookie *http.Cookie, query string) (int, api.EventListResponse) {
+func getProjectEvents(
+	t *testing.T,
+	env *th.TestEnv,
+	projectID string,
+	cookie *http.Cookie,
+	query string,
+) (int, api.EventListResponse) {
 	t.Helper()
 	path := fmt.Sprintf("/api/v1/projects/%s/events", projectID)
 	if query != "" {
@@ -155,7 +165,13 @@ func TestListAssetEvents_Pagination(t *testing.T) {
 	}
 
 	// Fetch next page using cursor — just verify it returns 200 without panic.
-	code2, _ := getAssetEvents(t, env, assetID, owner.Cookie, fmt.Sprintf("limit=2&cursor=%s", url.QueryEscape(*body.NextCursor)))
+	code2, _ := getAssetEvents(
+		t,
+		env,
+		assetID,
+		owner.Cookie,
+		fmt.Sprintf("limit=2&cursor=%s", url.QueryEscape(*body.NextCursor)),
+	)
 	if code2 != http.StatusOK {
 		t.Fatalf("expected 200 on page 2, got %d", code2)
 	}
@@ -233,7 +249,7 @@ func TestListWorkspaceActivity_Success(t *testing.T) {
 		Events  []map[string]any `json:"events"`
 		HasMore bool             `json:"has_more"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(body.Events) == 0 {
@@ -381,7 +397,12 @@ func TestExportActivity_UntilFilter(t *testing.T) {
 	body3, _ := io.ReadAll(resp3.Body)
 	lines3 := strings.Split(strings.TrimSpace(string(body3)), "\n")
 	if len(lines3) > 1 {
-		t.Errorf("until=%s: expected no data rows, got %d lines\ncontent:\n%s", twoDaysAgoUTC, len(lines3), string(body3))
+		t.Errorf(
+			"until=%s: expected no data rows, got %d lines\ncontent:\n%s",
+			twoDaysAgoUTC,
+			len(lines3),
+			string(body3),
+		)
 	}
 }
 
@@ -447,9 +468,20 @@ func TestGetAssetFile_AuditEvent_SkippedForImageFetch(t *testing.T) {
 
 // --- variant file download audit ---
 
-func downloadVariantFile(t *testing.T, env *th.TestEnv, assetID, variantID string, cookie *http.Cookie, secFetchDest string) int {
+func downloadVariantFile(
+	t *testing.T,
+	env *th.TestEnv,
+	assetID, variantID string,
+	cookie *http.Cookie,
+	secFetchDest string,
+) int {
 	t.Helper()
-	req := th.AuthRequest(http.MethodGet, fmt.Sprintf("/api/v1/assets/%s/variants/%s/file", assetID, variantID), nil, cookie)
+	req := th.AuthRequest(
+		http.MethodGet,
+		fmt.Sprintf("/api/v1/assets/%s/variants/%s/file", assetID, variantID),
+		nil,
+		cookie,
+	)
 	if secFetchDest != "" {
 		req.Header.Set("Sec-Fetch-Dest", secFetchDest)
 	}
@@ -622,8 +654,14 @@ func TestCreateVariant_AuditEvent_Written(t *testing.T) {
 	env, owner := th.SetupWithOwner(t)
 	assetID := uploadTestAsset(t, env, owner)
 
-	req := th.AuthRequest(http.MethodPost, fmt.Sprintf("/api/v1/assets/%s/variants", assetID),
-		th.JSONBody(api.CreateVariantRequest{Type: "image_resize", Params: json.RawMessage(`{"width":100,"height":100}`)}), owner.Cookie)
+	req := th.AuthRequest(
+		http.MethodPost,
+		fmt.Sprintf("/api/v1/assets/%s/variants", assetID),
+		th.JSONBody(
+			api.CreateVariantRequest{Type: "image_resize", Params: json.RawMessage(`{"width":100,"height":100}`)},
+		),
+		owner.Cookie,
+	)
 	resp, err := env.App.Test(req)
 	if err != nil {
 		t.Fatalf("request: %v", err)
@@ -646,7 +684,12 @@ func TestDeleteVariant_AuditEvent_Written(t *testing.T) {
 	assetID := uploadTestAsset(t, env, owner)
 	variant := insertVariantDirectly(t, env, assetID, owner.WorkspaceID)
 
-	req := th.AuthRequest(http.MethodDelete, fmt.Sprintf("/api/v1/assets/%s/variants/%s", assetID, variant.ID), nil, owner.Cookie)
+	req := th.AuthRequest(
+		http.MethodDelete,
+		fmt.Sprintf("/api/v1/assets/%s/variants/%s", assetID, variant.ID),
+		nil,
+		owner.Cookie,
+	)
 	resp, err := env.App.Test(req)
 	if err != nil {
 		t.Fatalf("request: %v", err)

@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 // Tests for HTTP caching headers (Cache-Control, ETag, Last-Modified) and
@@ -170,7 +168,12 @@ func TestCaching_VariantFile_HeadersPresent(t *testing.T) {
 	// Insert variant directly into DB (mirrors variants_test.go pattern).
 	variantID := insertVariantFile(t, env2, asset2.ID, owner2.WorkspaceID)
 
-	req := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+asset2.ID+"/variants/"+variantID+"/file", nil, owner2.Cookie)
+	req := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+asset2.ID+"/variants/"+variantID+"/file",
+		nil,
+		owner2.Cookie,
+	)
 	resp, err := env2.App.Test(req, fiber.TestConfig{Timeout: 5000})
 	if err != nil {
 		t.Fatalf("variant file request: %v", err)
@@ -186,13 +189,22 @@ func TestCaching_VariantFile_HeadersPresent(t *testing.T) {
 	}
 
 	// 304 on ETag
-	req2 := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+asset2.ID+"/variants/"+variantID+"/file", nil, owner2.Cookie)
+	req2 := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+asset2.ID+"/variants/"+variantID+"/file",
+		nil,
+		owner2.Cookie,
+	)
 	do304WithETag(t, env2, req2, etag, "variant file ETag")
 
 	// 304 on Last-Modified
-	req3 := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+asset2.ID+"/variants/"+variantID+"/file", nil, owner2.Cookie)
+	req3 := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+asset2.ID+"/variants/"+variantID+"/file",
+		nil,
+		owner2.Cookie,
+	)
 	do304WithLastMod(t, env2, req3, lastMod, "variant file Last-Modified")
-
 }
 
 // insertVariantFile seeds a variant row and copies the asset's stored file as
@@ -224,11 +236,11 @@ func insertVariantFile(t *testing.T, env *th.TestEnv, assetID, workspaceID strin
 	if err != nil {
 		t.Fatalf("read original: %v", err)
 	}
-	if err := env.Storage.Put(t.Context(), variantKey, rc); err != nil {
-		rc.Close() //nolint:errcheck
+	if err = env.Storage.Put(t.Context(), variantKey, rc); err != nil {
+		rc.Close()
 		t.Fatalf("put variant copy: %v", err)
 	}
-	rc.Close() //nolint:errcheck
+	rc.Close()
 
 	_, err = env.Database.Exec(`
 		INSERT INTO variants (id, workspace_id, asset_version_id, type, storage_key, size, created_at)
@@ -246,7 +258,12 @@ func TestCaching_Preview_HeadersPresent(t *testing.T) {
 	env, owner := th.SetupWithOwner(t)
 	assetID := uploadAndSeedThumb(t, env, owner)
 
-	req := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+assetID+"/preview?w=100&h=100&format=jpeg", nil, owner.Cookie)
+	req := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+assetID+"/preview?w=100&h=100&format=jpeg",
+		nil,
+		owner.Cookie,
+	)
 	resp, err := env.App.Test(req, fiber.TestConfig{Timeout: 10000})
 	if err != nil {
 		t.Fatalf("preview request: %v", err)
@@ -262,7 +279,12 @@ func TestCaching_Preview_ETag304_SkipsTransform(t *testing.T) {
 	assetID := uploadAndSeedThumb(t, env, owner)
 
 	// First request — fills cache and returns headers.
-	req := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+assetID+"/preview?w=100&h=100&format=jpeg", nil, owner.Cookie)
+	req := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+assetID+"/preview?w=100&h=100&format=jpeg",
+		nil,
+		owner.Cookie,
+	)
 	resp, err := env.App.Test(req, fiber.TestConfig{Timeout: 10000})
 	if err != nil {
 		t.Fatalf("preview request: %v", err)
@@ -273,7 +295,12 @@ func TestCaching_Preview_ETag304_SkipsTransform(t *testing.T) {
 	}
 
 	// Second request with ETag — must be 304.
-	req2 := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+assetID+"/preview?w=100&h=100&format=jpeg", nil, owner.Cookie)
+	req2 := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+assetID+"/preview?w=100&h=100&format=jpeg",
+		nil,
+		owner.Cookie,
+	)
 	do304WithETag(t, env, req2, etag, "preview ETag")
 }
 
@@ -305,7 +332,7 @@ func TestCaching_VersionFile_HeadersAndImmutable(t *testing.T) {
 		t.Fatalf("list versions: %v", err)
 	}
 	var versions []api.VersionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&versions); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&versions); err != nil {
 		t.Fatalf("decode versions: %v", err)
 	}
 	if len(versions) == 0 {
@@ -313,7 +340,12 @@ func TestCaching_VersionFile_HeadersAndImmutable(t *testing.T) {
 	}
 	versionID := versions[0].ID
 
-	fileReq := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+asset.ID+"/versions/"+versionID+"/file", nil, owner.Cookie)
+	fileReq := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+asset.ID+"/versions/"+versionID+"/file",
+		nil,
+		owner.Cookie,
+	)
 	fileResp, err := env.App.Test(fileReq, fiber.TestConfig{Timeout: 5000})
 	if err != nil {
 		t.Fatalf("version file request: %v", err)
@@ -350,7 +382,7 @@ func TestCaching_VersionThumb_HeadersAndImmutable(t *testing.T) {
 		t.Fatalf("list versions: %v", err)
 	}
 	var versions []api.VersionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&versions); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&versions); err != nil {
 		t.Fatalf("decode versions: %v", err)
 	}
 	if len(versions) == 0 {
@@ -358,7 +390,12 @@ func TestCaching_VersionThumb_HeadersAndImmutable(t *testing.T) {
 	}
 	versionID := versions[0].ID
 
-	thumbReq := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+asset.ID+"/versions/"+versionID+"/thumb", nil, owner.Cookie)
+	thumbReq := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+asset.ID+"/versions/"+versionID+"/thumb",
+		nil,
+		owner.Cookie,
+	)
 	thumbResp, err := env.App.Test(thumbReq, fiber.TestConfig{Timeout: 5000})
 	if err != nil {
 		t.Fatalf("version thumb request: %v", err)
@@ -373,7 +410,12 @@ func TestCaching_VersionThumb_HeadersAndImmutable(t *testing.T) {
 		t.Errorf("version thumb: Cache-Control must contain 'immutable', got %q", cc)
 	}
 
-	req2 := th.AuthRequest(http.MethodGet, "/api/v1/assets/"+asset.ID+"/versions/"+versionID+"/thumb", nil, owner.Cookie)
+	req2 := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets/"+asset.ID+"/versions/"+versionID+"/thumb",
+		nil,
+		owner.Cookie,
+	)
 	do304WithETag(t, env, req2, etag, "version thumb ETag")
 }
 
@@ -490,7 +532,7 @@ func TestCaching_VariantFile_ETagChangesWhenFileReplaced(t *testing.T) {
 	oldETag, lastMod := assertCacheHeaders(t, resp, "variant file")
 
 	var key string
-	if err := env.Database.QueryRow(`SELECT storage_key FROM variants WHERE id = ?`, variantID).Scan(&key); err != nil {
+	if err = env.Database.QueryRow(`SELECT storage_key FROM variants WHERE id = ?`, variantID).Scan(&key); err != nil {
 		t.Fatalf("lookup key: %v", err)
 	}
 	rc, err := env.Storage.Get(t.Context(), key)
@@ -498,12 +540,16 @@ func TestCaching_VariantFile_ETagChangesWhenFileReplaced(t *testing.T) {
 		t.Fatalf("read variant: %v", err)
 	}
 	newKey := key + ".rerun.jpg"
-	if err := env.Storage.Put(t.Context(), newKey, rc); err != nil {
-		rc.Close() //nolint:errcheck
+	if err = env.Storage.Put(t.Context(), newKey, rc); err != nil {
+		rc.Close()
 		t.Fatalf("put new file: %v", err)
 	}
-	rc.Close() //nolint:errcheck
-	if _, err := env.Database.Exec(`UPDATE variants SET storage_key = ?, size = 2048 WHERE id = ?`, newKey, variantID); err != nil {
+	rc.Close()
+	if _, err = env.Database.Exec(
+		`UPDATE variants SET storage_key = ?, size = 2048 WHERE id = ?`,
+		newKey,
+		variantID,
+	); err != nil {
 		t.Fatalf("update variant: %v", err)
 	}
 

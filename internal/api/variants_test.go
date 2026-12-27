@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -58,7 +56,7 @@ func uploadTestVariantAsset(t *testing.T, env *th.TestEnv, filename string, cook
 	}
 
 	var a api.AssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&a); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&a); err != nil {
 		t.Fatalf("decode asset: %v", err)
 	}
 	return a.ID
@@ -81,7 +79,7 @@ func uploadTestVideoAsset(t *testing.T, env *th.TestEnv, filename string, cookie
 	}
 
 	var a api.AssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&a); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&a); err != nil {
 		t.Fatalf("decode video asset: %v", err)
 	}
 	return a.ID
@@ -129,9 +127,21 @@ func insertVariantDirectly(t *testing.T, env *th.TestEnv, assetID, workspaceID s
 	}
 
 	var v dbgen.Variant
-	scanRow := env.Database.QueryRowContext(ctx,
-		`SELECT id, workspace_id, asset_version_id, type, storage_key, transform_params, size, created_at FROM variants WHERE id = ?`, variantID)
-	if err := scanRow.Scan(&v.ID, &v.WorkspaceID, &v.AssetVersionID, &v.Type, &v.StorageKey, &v.TransformParams, &v.Size, &v.CreatedAt); err != nil {
+	scanRow := env.Database.QueryRowContext(
+		ctx,
+		`SELECT id, workspace_id, asset_version_id, type, storage_key, transform_params, size, created_at FROM variants WHERE id = ?`,
+		variantID,
+	)
+	if err = scanRow.Scan(
+		&v.ID,
+		&v.WorkspaceID,
+		&v.AssetVersionID,
+		&v.Type,
+		&v.StorageKey,
+		&v.TransformParams,
+		&v.Size,
+		&v.CreatedAt,
+	); err != nil {
 		t.Fatalf("scan variant: %v", err)
 	}
 	return v
@@ -185,7 +195,7 @@ func TestListVariants_Empty(t *testing.T) {
 	}
 
 	var result api.ListVariantsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
 	if len(result.Variants) != 0 {
@@ -292,11 +302,11 @@ func TestCreateVariant_WatermarkQueued(t *testing.T) {
 	}
 
 	var payload string
-	if err := env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
+	if err = env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
 		t.Fatalf("load job payload: %v", err)
 	}
 	var jobPayload map[string]any
-	if err := json.Unmarshal([]byte(payload), &jobPayload); err != nil {
+	if err = json.Unmarshal([]byte(payload), &jobPayload); err != nil {
 		t.Fatalf("decode job payload: %v", err)
 	}
 	params, ok := jobPayload["params"].(map[string]any)
@@ -332,11 +342,11 @@ func TestCreateVariant_VideoWatermarkQueued(t *testing.T) {
 	}
 
 	var payload string
-	if err := env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
+	if err = env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
 		t.Fatalf("load job payload: %v", err)
 	}
 	var jobPayload map[string]any
-	if err := json.Unmarshal([]byte(payload), &jobPayload); err != nil {
+	if err = json.Unmarshal([]byte(payload), &jobPayload); err != nil {
 		t.Fatalf("decode job payload: %v", err)
 	}
 	params, ok := jobPayload["params"].(map[string]any)
@@ -382,7 +392,7 @@ func TestResolveWatermarkAsset(t *testing.T) {
 	}
 
 	var result api.WatermarkAssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
 	if result.ID != watermarkID {
@@ -447,7 +457,7 @@ func TestCreateVariant_ImageBgRemoveQueued(t *testing.T) {
 	var result api.CreateVariantResponse
 	_ = json.NewDecoder(resp.Body).Decode(&result)
 	var payload string
-	if err := env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
+	if err = env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
 		t.Fatalf("load job payload: %v", err)
 	}
 	if !strings.Contains(payload, `"model":"bria/remove-background"`) {
@@ -475,7 +485,7 @@ func TestCreateVariant_ImageWithPromptQueued(t *testing.T) {
 	var result api.CreateVariantResponse
 	_ = json.NewDecoder(resp.Body).Decode(&result)
 	var payload string
-	if err := env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
+	if err = env.Database.QueryRow(`SELECT payload FROM jobs WHERE id = ?`, result.JobID).Scan(&payload); err != nil {
 		t.Fatalf("load job payload: %v", err)
 	}
 	if !strings.Contains(payload, `"prompt":"add fog"`) {
@@ -604,7 +614,11 @@ func TestDeleteVariant_PreviousVersionGuard(t *testing.T) {
 	_ = png.Encode(&buf2, img)
 	var body2 bytes.Buffer
 	boundary2 := "B2"
-	_, _ = fmt.Fprintf(&body2, "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"v2.png\"\r\nContent-Type: image/png\r\n\r\n", boundary2)
+	_, _ = fmt.Fprintf(
+		&body2,
+		"--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"v2.png\"\r\nContent-Type: image/png\r\n\r\n",
+		boundary2,
+	)
 	_, _ = body2.Write(buf2.Bytes())
 	_, _ = fmt.Fprintf(&body2, "\r\n--%s--\r\n", boundary2)
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/assets/"+assetID+"/versions", &body2)
@@ -689,7 +703,7 @@ func TestPreviewTransform_Cached(t *testing.T) {
 	assetID, cookie := createTestAsset(t, env)
 
 	url := fmt.Sprintf("/api/v1/assets/%s/preview?w=50&h=50", assetID)
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		req := th.AuthRequest(http.MethodGet, url, nil, cookie)
 		resp, err := env.App.Test(req, fiber.TestConfig{Timeout: 10000})
 		if err != nil {
@@ -707,7 +721,11 @@ func TestPreviewTransform_NonImage(t *testing.T) {
 
 	var body bytes.Buffer
 	boundary := "TestBoundaryPDF"
-	_, _ = fmt.Fprintf(&body, "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"doc.pdf\"\r\nContent-Type: application/pdf\r\n\r\n", boundary)
+	_, _ = fmt.Fprintf(
+		&body,
+		"--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"doc.pdf\"\r\nContent-Type: application/pdf\r\n\r\n",
+		boundary,
+	)
 	_, _ = body.WriteString("%PDF-1.4 fake content")
 	_, _ = fmt.Fprintf(&body, "\r\n--%s--\r\n", boundary)
 
@@ -737,8 +755,14 @@ func TestCreateVariant_ViewerForbidden(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&a)
 
 	viewerToken := th.MintEditorToken(t, env, a.WorkspaceID, auth.Viewer)
-	createReq := th.BearerRequest(http.MethodPost, "/api/v1/assets/"+assetID+"/variants",
-		th.JSONBody(api.CreateVariantRequest{Type: "image_resize", Params: json.RawMessage(`{"width":100}`)}), viewerToken)
+	createReq := th.BearerRequest(
+		http.MethodPost,
+		"/api/v1/assets/"+assetID+"/variants",
+		th.JSONBody(
+			api.CreateVariantRequest{Type: "image_resize", Params: json.RawMessage(`{"width":100}`)},
+		),
+		viewerToken,
+	)
 	createResp, _ := env.App.Test(createReq)
 	if createResp.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403 for viewer create variant, got %d", createResp.StatusCode)
@@ -802,7 +826,11 @@ func TestListVariants_OnlyShowsCurrentVersionVariants(t *testing.T) {
 	_ = png.Encode(&buf, img)
 	var body bytes.Buffer
 	boundary := "B2"
-	_, _ = fmt.Fprintf(&body, "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"v2.png\"\r\nContent-Type: image/png\r\n\r\n", boundary)
+	_, _ = fmt.Fprintf(
+		&body,
+		"--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"v2.png\"\r\nContent-Type: image/png\r\n\r\n",
+		boundary,
+	)
 	_, _ = body.Write(buf.Bytes())
 	_, _ = fmt.Fprintf(&body, "\r\n--%s--\r\n", boundary)
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/assets/"+assetID+"/versions", &body)
@@ -829,7 +857,11 @@ func TestUploadManualVariant_Success(t *testing.T) {
 
 	var body bytes.Buffer
 	boundary := "ManualUploadBoundary"
-	_, _ = fmt.Fprintf(&body, "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"manual.png\"\r\nContent-Type: image/png\r\n\r\n", boundary)
+	_, _ = fmt.Fprintf(
+		&body,
+		"--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"manual.png\"\r\nContent-Type: image/png\r\n\r\n",
+		boundary,
+	)
 	_, _ = body.WriteString("fake manual variant content")
 	_, _ = fmt.Fprintf(&body, "\r\n--%s--\r\n", boundary)
 
@@ -846,7 +878,7 @@ func TestUploadManualVariant_Success(t *testing.T) {
 	}
 
 	var variant api.VariantResponse
-	if err := json.NewDecoder(resp.Body).Decode(&variant); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&variant); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
 	if variant.Type != "manual" {
@@ -877,7 +909,11 @@ func TestUploadManualVariant_AssetNotFound(t *testing.T) {
 
 	var body bytes.Buffer
 	boundary := "TestBoundaryManual"
-	_, _ = fmt.Fprintf(&body, "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.png\"\r\nContent-Type: image/png\r\n\r\n", boundary)
+	_, _ = fmt.Fprintf(
+		&body,
+		"--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.png\"\r\nContent-Type: image/png\r\n\r\n",
+		boundary,
+	)
 	_, _ = body.WriteString("data")
 	_, _ = fmt.Fprintf(&body, "\r\n--%s--\r\n", boundary)
 
@@ -904,7 +940,11 @@ func TestUploadManualVariant_ViewerForbidden(t *testing.T) {
 
 	var body bytes.Buffer
 	boundary := "ViewerBoundary"
-	_, _ = fmt.Fprintf(&body, "--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.png\"\r\nContent-Type: image/png\r\n\r\n", boundary)
+	_, _ = fmt.Fprintf(
+		&body,
+		"--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.png\"\r\nContent-Type: image/png\r\n\r\n",
+		boundary,
+	)
 	_, _ = body.WriteString("data")
 	_, _ = fmt.Fprintf(&body, "\r\n--%s--\r\n", boundary)
 
@@ -959,7 +999,7 @@ func TestGetVariantParamHistory_HappyPath(t *testing.T) {
 		t.Fatalf("expected 200, got %d", histResp.StatusCode)
 	}
 	var result api.VariantParamHistoryResponse
-	if err := json.NewDecoder(histResp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(histResp.Body).Decode(&result); err != nil {
 		t.Fatal(err)
 	}
 	if len(result.Entries) != 2 {
@@ -1038,7 +1078,15 @@ func TestGetVariantParamHistory_CrossWorkspaceIsolation(t *testing.T) {
 	var a api.AssetResponse
 	_ = json.NewDecoder(resp.Body).Decode(&a)
 
-	insertVariantWithParams(t, env, assetID, a.WorkspaceID, "ph-secret", "custom_ffmpeg", `{"command":"ffmpeg -i {input} -secret-flag {output}"}`)
+	insertVariantWithParams(
+		t,
+		env,
+		assetID,
+		a.WorkspaceID,
+		"ph-secret",
+		"custom_ffmpeg",
+		`{"command":"ffmpeg -i {input} -secret-flag {output}"}`,
+	)
 
 	other := th.Register(t, env, "Other", "other-ws@test.com", "password123")
 	histReq := th.AuthRequest(http.MethodGet, "/api/v1/variant-param-history?type=custom_ffmpeg", nil, other.Cookie)

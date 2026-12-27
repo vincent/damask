@@ -26,13 +26,13 @@ import (
 	"damask/server/internal/app"
 	"damask/server/internal/auth"
 	"damask/server/internal/config"
-	dbpkg "damask/server/internal/db"
 	"damask/server/internal/events"
 	"damask/server/internal/jobs"
 	"damask/server/internal/mail"
 	"damask/server/internal/queue"
 	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb"
 	"damask/server/internal/transform"
 	"damask/server/internal/versioning"
 
@@ -151,15 +151,7 @@ func SetupTestApp(t *testing.T, opts ...TestOption) *TestEnv {
 	}
 	cfg := setup.cfg
 
-	database, err := dbpkg.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := database.Close(); closeErr != nil {
-			t.Fatalf("close db: %v", closeErr)
-		}
-	})
+	database := testdb.New(t)
 	queries, sqlDB := database.WQ, database.Writer
 
 	eventsHub := events.NewEventHub()

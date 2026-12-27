@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -32,10 +30,10 @@ func TestStackExport_ValidZip(t *testing.T) {
 	env.Assets.CountByIDsFn = func(_ context.Context, _ string, ids []string) (int64, error) {
 		return int64(len(ids)), nil
 	}
-	env.Stack.ExportZipFn = func(_ context.Context, _ string, p service.ExportZipParams, w io.Writer) error {
+	env.Stack.ExportZipFn = func(_ context.Context, _ string, _ service.ExportZipParams, w io.Writer) error {
 		zw := zip.NewWriter(w)
 		f, _ := zw.Create("fixture.jpg")
-		f.Write([]byte("fake-jpeg-bytes")) //nolint:errcheck
+		f.Write([]byte("fake-jpeg-bytes"))
 		return zw.Close()
 	}
 	cookie := env.MintCookie(t, "usr_1", "ws_1")

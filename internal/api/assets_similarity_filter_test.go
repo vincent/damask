@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -18,7 +16,13 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-func uploadNamedJPEG(t *testing.T, env *th.TestEnv, cookie *http.Cookie, filename string, form map[string]string) api.AssetResponse {
+func uploadNamedJPEG(
+	t *testing.T,
+	env *th.TestEnv,
+	cookie *http.Cookie,
+	filename string,
+	form map[string]string,
+) api.AssetResponse {
 	t.Helper()
 	req := th.BuildUploadRequest(t, filename, th.MakeJPEG(32, 32), cookie, form)
 	resp, err := env.App.Test(req, fiber.TestConfig{Timeout: 5000})
@@ -31,7 +35,7 @@ func uploadNamedJPEG(t *testing.T, env *th.TestEnv, cookie *http.Cookie, filenam
 		t.Fatalf("upload %s: expected 201, got %d: %s", filename, resp.StatusCode, body)
 	}
 	var asset api.AssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&asset); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&asset); err != nil {
 		t.Fatalf("decode upload: %v", err)
 	}
 	return asset
@@ -40,13 +44,20 @@ func uploadNamedJPEG(t *testing.T, env *th.TestEnv, cookie *http.Cookie, filenam
 func currentVersionID(t *testing.T, env *th.TestEnv, assetID string) string {
 	t.Helper()
 	var id string
-	if err := env.Database.QueryRowContext(t.Context(), `SELECT current_version_id FROM assets WHERE id = ?`, assetID).Scan(&id); err != nil {
+	if err := env.Database.QueryRowContext(t.Context(), `SELECT current_version_id FROM assets WHERE id = ?`, assetID).
+		Scan(&id); err != nil {
 		t.Fatalf("current version for %s: %v", assetID, err)
 	}
 	return id
 }
 
-func seedSimilarityHash(t *testing.T, env *th.TestEnv, workspaceID, versionID string, central uint64, hashSet []uint64) {
+func seedSimilarityHash(
+	t *testing.T,
+	env *th.TestEnv,
+	workspaceID, versionID string,
+	central uint64,
+	hashSet []uint64,
+) {
 	t.Helper()
 	encoded, err := visualsimilarity.MarshalHashSet(hashSet)
 	if err != nil {
@@ -84,12 +95,25 @@ func listAssets(t *testing.T, env *th.TestEnv, cookie *http.Cookie, rawQuery str
 	return resp.StatusCode, body
 }
 
-func seedSimilarSet(t *testing.T, env *th.TestEnv, workspaceID string, anchor api.AssetResponse, matches ...api.AssetResponse) {
+func seedSimilarSet(
+	t *testing.T,
+	env *th.TestEnv,
+	workspaceID string,
+	anchor api.AssetResponse,
+	matches ...api.AssetResponse,
+) {
 	t.Helper()
 	anchorVersionID := currentVersionID(t, env, anchor.ID)
 	seedSimilarityHash(t, env, workspaceID, anchorVersionID, 900, []uint64{101, 102, 103})
 	for i, match := range matches {
-		seedSimilarityHash(t, env, workspaceID, currentVersionID(t, env, match.ID), uint64(101+i), []uint64{uint64(101 + i)})
+		seedSimilarityHash(
+			t,
+			env,
+			workspaceID,
+			currentVersionID(t, env, match.ID),
+			uint64(101+i),
+			[]uint64{uint64(101 + i)},
+		)
 	}
 }
 
@@ -120,7 +144,7 @@ func TestListAssets_SimilarToPinsAnchorAndReturnsMatches(t *testing.T) {
 func TestListAssets_SimilarToIntersectsFolderFilter(t *testing.T) {
 	env, owner := th.SetupWithOwner(t)
 	project := createProject(t, env, owner.Cookie, "Shoot", "#6366f1")
-	folder := createFolder(t, env, owner.Cookie, project.ID, "Set A", nil)
+	folder := createFolder(t, env, owner.Cookie, project.ID, "Set A")
 	anchor := uploadNamedJPEG(t, env, owner.Cookie, "hero.jpg", nil)
 	inFolder := uploadNamedJPEG(t, env, owner.Cookie, "in-folder.jpg", map[string]string{"folder_id": folder.ID})
 	outside := uploadNamedJPEG(t, env, owner.Cookie, "outside.jpg", nil)
@@ -165,7 +189,7 @@ func TestListAssets_SimilarToRejectsNonImageAndUnknownAnchor(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	var textAsset api.AssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&textAsset); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&textAsset); err != nil {
 		t.Fatalf("decode text asset: %v", err)
 	}
 

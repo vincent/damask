@@ -1,5 +1,3 @@
-//go:build integration
-
 package jobs_test
 
 import (
@@ -51,17 +49,17 @@ func startFakeImageRouter(t *testing.T, outputPNG []byte, statusCode int) (*http
 }
 
 // writeDraftMeta writes a .meta sidecar directly into test storage.
-func writeDraftMeta(t *testing.T, env *th.TestEnv, workspaceID, userID, nonce, assetID string, age time.Duration) {
+func writeDraftMeta(t *testing.T, env *th.TestEnv, workspaceID, userID, nonce string, age time.Duration) {
 	t.Helper()
 	metaKey := fmt.Sprintf("scratch/%s/%s/%s.meta", workspaceID, userID, nonce)
 	createdAt := time.Now().UTC().Add(-age)
 	meta := fmt.Sprintf(`{
-		"asset_id":%q,"workspace_id":%q,"user_id":%q,
+		"asset_id":"ast_1","workspace_id":%q,"user_id":%q,
 		"variant_type":"image_with_prompt",
 		"transform_params":"{\"prompt\":\"x\",\"model\":\"m\"}",
 		"content_type":"image/png",
 		"created_at":%q
-	}`, assetID, workspaceID, userID, createdAt.Format(time.RFC3339))
+	}`, workspaceID, userID, createdAt.Format(time.RFC3339))
 	if err := env.Storage.Put(t.Context(), metaKey, bytes.NewReader([]byte(meta))); err != nil {
 		t.Fatalf("write meta: %v", err)
 	}
@@ -107,7 +105,12 @@ func TestCreateVariantDraftJob_HappyPath(t *testing.T) {
 		Type:        "image_with_prompt",
 		Params:      json.RawMessage(`{"prompt":"make it blue","model":"flux"}`),
 	})
-	if _, err := env.JobServer.EnqueueForTest(context.Background(), res.WorkspaceID, "create_variant_draft", string(payload)); err != nil {
+	if _, err := env.JobServer.EnqueueForTest(
+		context.Background(),
+		res.WorkspaceID,
+		"create_variant_draft",
+		string(payload),
+	); err != nil {
 		t.Fatalf("enqueue draft job: %v", err)
 	}
 	env.JobServer.DrainForTest(context.Background())
@@ -143,7 +146,12 @@ func TestCreateVariantDraftJob_TransformError(t *testing.T) {
 		Type:        "image_with_prompt",
 		Params:      json.RawMessage(`{"prompt":"x","model":"flux"}`),
 	})
-	if _, err := env.JobServer.EnqueueForTest(context.Background(), res.WorkspaceID, "create_variant_draft", string(payload)); err != nil {
+	if _, err := env.JobServer.EnqueueForTest(
+		context.Background(),
+		res.WorkspaceID,
+		"create_variant_draft",
+		string(payload),
+	); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	env.JobServer.DrainForTest(context.Background())
@@ -168,7 +176,12 @@ func TestCreateVariantDraftJob_AssetNotFound(t *testing.T) {
 		Type:        "image_with_prompt",
 		Params:      json.RawMessage(`{"prompt":"x","model":"m"}`),
 	})
-	if _, err := env.JobServer.EnqueueForTest(context.Background(), res.WorkspaceID, "create_variant_draft", string(payload)); err != nil {
+	if _, err := env.JobServer.EnqueueForTest(
+		context.Background(),
+		res.WorkspaceID,
+		"create_variant_draft",
+		string(payload),
+	); err != nil {
 		t.Fatalf("enqueue: %v", err)
 	}
 	// Must not panic and must return nil (error surfaced via hub).
@@ -187,12 +200,17 @@ func TestPurgeScratchVariants_DeletesOldFiles(t *testing.T) {
 	for i, nonce := range []string{"old1111111111111", "old2222222222222", "old3333333333333"} {
 		_ = i
 		writeDraftOutput(t, env, wsID, userID, nonce)
-		writeDraftMeta(t, env, wsID, userID, nonce, "ast_1", 25*time.Hour)
+		writeDraftMeta(t, env, wsID, userID, nonce, 25*time.Hour)
 	}
 	writeDraftOutput(t, env, wsID, userID, "recent11111111111")
-	writeDraftMeta(t, env, wsID, userID, "recent11111111111", "ast_1", 1*time.Hour)
+	writeDraftMeta(t, env, wsID, userID, "recent11111111111", 1*time.Hour)
 
-	if _, err := env.JobServer.EnqueueForTest(context.Background(), "system", "purge_scratch_variants", "{}"); err != nil {
+	if _, err := env.JobServer.EnqueueForTest(
+		context.Background(),
+		"system",
+		"purge_scratch_variants",
+		"{}",
+	); err != nil {
 		t.Fatalf("enqueue purge: %v", err)
 	}
 	env.JobServer.DrainForTest(context.Background())
@@ -219,10 +237,15 @@ func TestPurgeScratchVariants_LeavesRecentFiles(t *testing.T) {
 
 	for _, nonce := range []string{"r1111111111111111", "r2222222222222222"} {
 		writeDraftOutput(t, env, wsID, userID, nonce)
-		writeDraftMeta(t, env, wsID, userID, nonce, "ast_1", 1*time.Hour)
+		writeDraftMeta(t, env, wsID, userID, nonce, 1*time.Hour)
 	}
 
-	if _, err := env.JobServer.EnqueueForTest(context.Background(), "system", "purge_scratch_variants", "{}"); err != nil {
+	if _, err := env.JobServer.EnqueueForTest(
+		context.Background(),
+		"system",
+		"purge_scratch_variants",
+		"{}",
+	); err != nil {
 		t.Fatalf("enqueue purge: %v", err)
 	}
 	env.JobServer.DrainForTest(context.Background())
@@ -243,9 +266,14 @@ func TestPurgeScratchVariants_OrphanMeta(t *testing.T) {
 	nonce := "orphan1111111111"
 
 	// Write only the meta, no output file.
-	writeDraftMeta(t, env, wsID, userID, nonce, "ast_1", 25*time.Hour)
+	writeDraftMeta(t, env, wsID, userID, nonce, 25*time.Hour)
 
-	if _, err := env.JobServer.EnqueueForTest(context.Background(), "system", "purge_scratch_variants", "{}"); err != nil {
+	if _, err := env.JobServer.EnqueueForTest(
+		context.Background(),
+		"system",
+		"purge_scratch_variants",
+		"{}",
+	); err != nil {
 		t.Fatalf("enqueue purge: %v", err)
 	}
 	env.JobServer.DrainForTest(context.Background())
@@ -264,10 +292,15 @@ func TestPurgeScratchVariants_Idempotent(t *testing.T) {
 	nonce := "idemp11111111111"
 
 	writeDraftOutput(t, env, wsID, userID, nonce)
-	writeDraftMeta(t, env, wsID, userID, nonce, "ast_1", 25*time.Hour)
+	writeDraftMeta(t, env, wsID, userID, nonce, 25*time.Hour)
 
 	for range 2 {
-		if _, err := env.JobServer.EnqueueForTest(context.Background(), "system", "purge_scratch_variants", "{}"); err != nil {
+		if _, err := env.JobServer.EnqueueForTest(
+			context.Background(),
+			"system",
+			"purge_scratch_variants",
+			"{}",
+		); err != nil {
 			t.Fatalf("enqueue purge: %v", err)
 		}
 		env.JobServer.DrainForTest(context.Background())

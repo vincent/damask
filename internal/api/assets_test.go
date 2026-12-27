@@ -1,12 +1,7 @@
-//go:build integration
-
 package api_test
 
 import (
 	"bytes"
-	"damask/server/internal/api"
-	"damask/server/internal/auth"
-	th "damask/server/internal/testhelpers"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,16 +12,25 @@ import (
 	"testing"
 	"time"
 
+	"damask/server/internal/api"
+	"damask/server/internal/auth"
+	th "damask/server/internal/testhelpers"
+
 	"github.com/gofiber/fiber/v3"
 )
 
 // createFolder creates a folder in the given project via the HTTP API and returns its parsed response.
 // Used by tests that still rely on testhelpers (th). Remove once assets_test.go and
 // router_isolation_test.go are migrated to testutil.
-func createFolder(t *testing.T, env *th.TestEnv, cookie *http.Cookie, projectID, name string, parentID *string) api.FolderResponse {
+func createFolder(
+	t *testing.T,
+	env *th.TestEnv,
+	cookie *http.Cookie,
+	projectID, name string,
+) api.FolderResponse {
 	t.Helper()
 	req := th.AuthRequest(http.MethodPost, "/api/v1/projects/"+projectID+"/folders",
-		th.JSONBody(api.CreateFolderRequest{Name: name, ParentID: parentID}), cookie)
+		th.JSONBody(api.CreateFolderRequest{Name: name}), cookie)
 	res, err := env.App.Test(req)
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +58,7 @@ func TestUploadAsset_Success(t *testing.T) {
 	}
 
 	var asset api.AssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&asset); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&asset); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
 	if asset.ID == "" {
@@ -91,12 +95,12 @@ func TestUploadAsset_InFolder(t *testing.T) {
 		t.Fatalf("create project: got %d", projRes.StatusCode)
 	}
 	var proj api.ProjectResponse
-	if err := json.NewDecoder(projRes.Body).Decode(&proj); err != nil {
+	if err = json.NewDecoder(projRes.Body).Decode(&proj); err != nil {
 		t.Fatalf("decode project: %v", err)
 	}
 
 	// Create a folder inside the project
-	folder := createFolder(t, env, owner.Cookie, proj.ID, "Photos", nil)
+	folder := createFolder(t, env, owner.Cookie, proj.ID, "Photos")
 
 	// Upload an asset into the folder
 	req := th.BuildUploadRequest(t, "photo.jpg", th.MakeJPEG(10, 10), owner.Cookie,
@@ -112,7 +116,7 @@ func TestUploadAsset_InFolder(t *testing.T) {
 	}
 
 	var asset api.AssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&asset); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&asset); err != nil {
 		t.Fatalf("decode asset: %v", err)
 	}
 	if asset.FolderID == nil || *asset.FolderID != folder.ID {
@@ -140,7 +144,7 @@ func TestUploadAsset_ViewerForbidden(t *testing.T) {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	fw, _ := w.CreateFormFile("file", "file.jpg")
-	fw.Write(th.MakeJPEG(10, 10)) //nolint:errcheck
+	fw.Write(th.MakeJPEG(10, 10))
 	err := w.Close()
 	if err != nil {
 		t.Fatalf("close form: %v", err)
@@ -172,7 +176,7 @@ func TestListAssets_Empty(t *testing.T) {
 	}
 
 	var result api.AssetListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(result.Assets) != 0 {
@@ -205,7 +209,7 @@ func TestListAssets_Pagination(t *testing.T) {
 	}
 
 	var page1 api.AssetListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&page1); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&page1); err != nil {
 		t.Fatalf("decode page1: %v", err)
 	}
 	if len(page1.Assets) != 2 {
@@ -223,7 +227,7 @@ func TestListAssets_Pagination(t *testing.T) {
 	}
 
 	var page2 api.AssetListResponse
-	if err := json.NewDecoder(resp2.Body).Decode(&page2); err != nil {
+	if err = json.NewDecoder(resp2.Body).Decode(&page2); err != nil {
 		t.Fatalf("decode page2: %v", err)
 	}
 	if len(page2.Assets) != 1 {
@@ -400,7 +404,10 @@ func TestListAssets_Sort(t *testing.T) {
 			sort: "size_asc",
 			check: func(t *testing.T, assets []api.AssetResponse) {
 				if assets[0].Size > assets[1].Size || assets[1].Size > assets[2].Size {
-					t.Errorf("size_asc: sizes not ascending: %v", []int64{assets[0].Size, assets[1].Size, assets[2].Size})
+					t.Errorf(
+						"size_asc: sizes not ascending: %v",
+						[]int64{assets[0].Size, assets[1].Size, assets[2].Size},
+					)
 				}
 			},
 		},
@@ -408,7 +415,10 @@ func TestListAssets_Sort(t *testing.T) {
 			sort: "size_desc",
 			check: func(t *testing.T, assets []api.AssetResponse) {
 				if assets[0].Size < assets[1].Size || assets[1].Size < assets[2].Size {
-					t.Errorf("size_desc: sizes not descending: %v", []int64{assets[0].Size, assets[1].Size, assets[2].Size})
+					t.Errorf(
+						"size_desc: sizes not descending: %v",
+						[]int64{assets[0].Size, assets[1].Size, assets[2].Size},
+					)
 				}
 			},
 		},
@@ -488,7 +498,7 @@ func TestSearchAssets_Pagination(t *testing.T) {
 		t.Fatalf("search page1: %v", err)
 	}
 	var page1 api.AssetListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&page1); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&page1); err != nil {
 		t.Fatalf("decode page1: %v", err)
 	}
 	if len(page1.Assets) != 2 {
@@ -499,13 +509,18 @@ func TestSearchAssets_Pagination(t *testing.T) {
 	}
 
 	// Page 2: use cursor, expect 1 remaining asset and no next_cursor
-	req2 := th.AuthRequest(http.MethodGet, "/api/v1/assets?q=photo&limit=2&cursor="+*page1.NextCursor, nil, owner.Cookie)
+	req2 := th.AuthRequest(
+		http.MethodGet,
+		"/api/v1/assets?q=photo&limit=2&cursor="+*page1.NextCursor,
+		nil,
+		owner.Cookie,
+	)
 	resp2, err := env.App.Test(req2)
 	if err != nil {
 		t.Fatalf("search page2: %v", err)
 	}
 	var page2 api.AssetListResponse
-	if err := json.NewDecoder(resp2.Body).Decode(&page2); err != nil {
+	if err = json.NewDecoder(resp2.Body).Decode(&page2); err != nil {
 		t.Fatalf("decode page2: %v", err)
 	}
 	if len(page2.Assets) != 1 {
@@ -555,7 +570,10 @@ func TestListAssets_PaginationSortBySizeDesc(t *testing.T) {
 		if cursor != "" {
 			url += "&cursor=" + cursor
 		}
-		resp, err := env.App.Test(th.AuthRequest(http.MethodGet, url, nil, owner.Cookie), fiber.TestConfig{Timeout: 5000})
+		resp, err := env.App.Test(
+			th.AuthRequest(http.MethodGet, url, nil, owner.Cookie),
+			fiber.TestConfig{Timeout: 5000},
+		)
 		if err != nil {
 			t.Fatalf("list assets: %v", err)
 		}
@@ -564,7 +582,7 @@ func TestListAssets_PaginationSortBySizeDesc(t *testing.T) {
 			t.Fatalf("expected 200, got %d: %s", resp.StatusCode, body)
 		}
 		var result api.AssetListResponse
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
 		return result
@@ -635,7 +653,10 @@ func TestListAssets_PaginationSortBySizeAsc(t *testing.T) {
 		if cursor != "" {
 			url += "&cursor=" + cursor
 		}
-		resp, err := env.App.Test(th.AuthRequest(http.MethodGet, url, nil, owner.Cookie), fiber.TestConfig{Timeout: 5000})
+		resp, err := env.App.Test(
+			th.AuthRequest(http.MethodGet, url, nil, owner.Cookie),
+			fiber.TestConfig{Timeout: 5000},
+		)
 		if err != nil {
 			t.Fatalf("list assets: %v", err)
 		}
@@ -644,7 +665,7 @@ func TestListAssets_PaginationSortBySizeAsc(t *testing.T) {
 			t.Fatalf("expected 200, got %d: %s", resp.StatusCode, body)
 		}
 		var result api.AssetListResponse
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 			t.Fatalf("decode: %v", err)
 		}
 		return result
@@ -732,7 +753,7 @@ func TestGetComments_Success(t *testing.T) {
 	}
 
 	var comments []api.CommentResponse
-	if err := json.NewDecoder(resp.Body).Decode(&comments); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&comments); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(comments) != 2 {
@@ -844,7 +865,7 @@ func TestListAssetsInFolder_ByFolderID(t *testing.T) {
 	env, owner := th.SetupWithOwner(t)
 
 	proj := th.CreateProject(t, env, owner.Cookie, "Proj", "")
-	folder := createFolder(t, env, owner.Cookie, proj.ID, "Docs", nil)
+	folder := createFolder(t, env, owner.Cookie, proj.ID, "Docs")
 
 	// Upload one asset into the folder, one without
 	req1 := th.BuildUploadRequest(t, "in-folder.jpg", th.MakeJPEG(10, 10), owner.Cookie,
@@ -870,7 +891,7 @@ func TestListAssetsInFolder_ByFolderID(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", resp.StatusCode, body)
 	}
 	var result api.AssetListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(result.Assets) != 1 {
@@ -885,7 +906,7 @@ func TestListAssetsInFolder_Root(t *testing.T) {
 	env, owner := th.SetupWithOwner(t)
 
 	proj := th.CreateProject(t, env, owner.Cookie, "Proj", "")
-	folder := createFolder(t, env, owner.Cookie, proj.ID, "Sub", nil)
+	folder := createFolder(t, env, owner.Cookie, proj.ID, "Sub")
 
 	// Asset in root of project (no folder)
 	req1 := th.BuildUploadRequest(t, "root.jpg", th.MakeJPEG(10, 10), owner.Cookie,
@@ -913,7 +934,7 @@ func TestListAssetsInFolder_Root(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", resp.StatusCode, body)
 	}
 	var result api.AssetListResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(result.Assets) != 1 {
@@ -951,7 +972,7 @@ func TestGetComments_Empty(t *testing.T) {
 	}
 
 	var comments []api.CommentResponse
-	if err := json.NewDecoder(resp.Body).Decode(&comments); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&comments); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(comments) != 0 {
@@ -978,7 +999,7 @@ func TestListAssets_SortByTakenAt(t *testing.T) {
 
 	// Manually set taken_at values for a1 and a2
 	var fieldID string
-	if err := env.Database.QueryRow(
+	if err = env.Database.QueryRow(
 		`SELECT id FROM field_definitions WHERE key = '_exif_taken_at' AND workspace_id = ?`,
 		owner.WorkspaceID,
 	).Scan(&fieldID); err != nil {
@@ -994,7 +1015,7 @@ func TestListAssets_SortByTakenAt(t *testing.T) {
 		{a1.ID, "2023-06-15"},
 		{a2.ID, "2024-01-20"},
 	} {
-		_, err := env.Database.Exec(
+		_, err = env.Database.Exec(
 			`INSERT OR REPLACE INTO asset_field_values (id, asset_id, field_id, value_date, created_by)
 			 VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?)`,
 			row.assetID, fieldID, row.date, userID,
@@ -1017,7 +1038,7 @@ func TestListAssets_SortByTakenAt(t *testing.T) {
 	var body struct {
 		Assets []api.AssetResponse `json:"assets"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(body.Assets) != 3 {

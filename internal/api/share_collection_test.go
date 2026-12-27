@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -30,7 +28,7 @@ func createShare(t *testing.T, env *th.TestEnv, cookie *http.Cookie, req api.Cre
 		t.Fatalf("expected 201, got %d", resp.StatusCode)
 	}
 	var s api.ShareResponse
-	if err := json.NewDecoder(resp.Body).Decode(&s); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&s); err != nil {
 		t.Fatalf("decode share: %v", err)
 	}
 	return s
@@ -136,7 +134,7 @@ func Test_PublicGallery_ListsCollectionAssets(t *testing.T) {
 	var result struct {
 		Assets []map[string]any `json:"assets"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(result.Assets) != 2 {
@@ -189,7 +187,11 @@ func Test_PublicGallery_PasswordProtected_NoToken_Returns401(t *testing.T) {
 	})
 
 	// Try to access without correct password — no session token.
-	req := httptest.NewRequest(http.MethodPost, "/shared/"+sh.ID+"/access", bytes.NewReader([]byte(`{"visitor_name":"Visitor","password":"wrong"}`)))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/shared/"+sh.ID+"/access",
+		bytes.NewReader([]byte(`{"visitor_name":"Visitor","password":"wrong"}`)),
+	)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := env.App.Test(req)
 	if err != nil {
@@ -328,7 +330,13 @@ type testCollection struct {
 	ID string `json:"id"`
 }
 
-func createCollection(t *testing.T, env *th.TestEnv, cookie *http.Cookie, name string, assetIDs []string) testCollection {
+func createCollection(
+	t *testing.T,
+	env *th.TestEnv,
+	cookie *http.Cookie,
+	name string,
+	assetIDs []string,
+) testCollection {
 	t.Helper()
 	body := map[string]any{"name": name}
 	if len(assetIDs) > 0 {
@@ -345,7 +353,7 @@ func createCollection(t *testing.T, env *th.TestEnv, cookie *http.Cookie, name s
 		t.Fatalf("expected 201, got %d: %s", resp.StatusCode, b)
 	}
 	var col testCollection
-	if err := json.NewDecoder(resp.Body).Decode(&col); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&col); err != nil {
 		t.Fatalf("decode collection: %v", err)
 	}
 	return col

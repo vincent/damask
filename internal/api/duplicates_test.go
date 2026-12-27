@@ -1,15 +1,14 @@
-//go:build integration
-
 package api_test
 
 import (
-	"damask/server/internal/api"
-	th "damask/server/internal/testhelpers"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"damask/server/internal/api"
+	th "damask/server/internal/testhelpers"
 
 	"github.com/gofiber/fiber/v3"
 )

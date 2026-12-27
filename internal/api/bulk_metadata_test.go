@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -19,9 +17,15 @@ func TestBulkFieldPreview_ReturnsOverwriteCounts(t *testing.T) {
 	env := testutil.NewTestEnv(t)
 	cookie := env.MintCookie(t, "user_1", "ws_1")
 
-	env.AssetFields.BulkPreviewFn = func(_ context.Context, workspaceID string, assetIDs, fieldIDs []string) ([]service.BulkPreviewEntry, error) {
+	env.AssetFields.BulkPreviewFn = func(_ context.Context, _ string, _, _ []string) ([]service.BulkPreviewEntry, error) {
 		return []service.BulkPreviewEntry{
-			{FieldID: "fld_1", FieldName: "Client", FieldType: "text", AssetsWithValue: 3, DistinctValues: []string{"Nike", "Adidas", "Puma"}},
+			{
+				FieldID:         "fld_1",
+				FieldName:       "Client",
+				FieldType:       "text",
+				AssetsWithValue: 3,
+				DistinctValues:  []string{"Nike", "Adidas", "Puma"},
+			},
 		}, nil
 	}
 
@@ -38,7 +42,7 @@ func TestBulkFieldPreview_ReturnsOverwriteCounts(t *testing.T) {
 	}
 
 	var body api.BulkFieldsPreviewResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
 	if len(body.Fields) != 1 {
@@ -55,7 +59,13 @@ func TestBulkFieldPreview_ExcludesEmptyValues(t *testing.T) {
 
 	env.AssetFields.BulkPreviewFn = func(_ context.Context, _ string, _, _ []string) ([]service.BulkPreviewEntry, error) {
 		return []service.BulkPreviewEntry{
-			{FieldID: "fld_1", FieldName: "Budget", FieldType: "number", AssetsWithValue: 0, DistinctValues: []string{}},
+			{
+				FieldID:         "fld_1",
+				FieldName:       "Budget",
+				FieldType:       "number",
+				AssetsWithValue: 0,
+				DistinctValues:  []string{},
+			},
 		}, nil
 	}
 
@@ -163,7 +173,7 @@ func TestBulkTagRemove_RemovesFromAllAssets(t *testing.T) {
 	cookie := env.MintCookie(t, "user_1", "ws_1")
 
 	called := false
-	env.Assets.BulkRemoveTagFn = func(_ context.Context, workspaceID, tagName string, assetIDs []string) error {
+	env.Assets.BulkRemoveTagFn = func(_ context.Context, _, tagName string, assetIDs []string) error {
 		called = true
 		if tagName != "urgent" {
 			t.Errorf("expected tag 'urgent', got %q", tagName)
@@ -229,7 +239,7 @@ func TestAssetList_IncludesTags(t *testing.T) {
 			{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "video.mp4", MimeType: "video/mp4"},
 		}, nil
 	}
-	env.Tags.BatchTagsForAssetsFn = func(_ context.Context, assetIDs []string) (map[string][]string, error) {
+	env.Tags.BatchTagsForAssetsFn = func(_ context.Context, _ []string) (map[string][]string, error) {
 		return map[string][]string{
 			"a1": {"urgent", "client-x"},
 			// a2 intentionally has no tags
@@ -251,7 +261,7 @@ func TestAssetList_IncludesTags(t *testing.T) {
 			Tags []string `json:"tags"`
 		} `json:"assets"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
 	if len(body.Assets) != 2 {

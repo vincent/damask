@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -36,7 +34,7 @@ func embedTokenEnv(t *testing.T) *testutil.TestEnv {
 	var active *service.EmbedTokenDTO
 	env.EmbedTokens.GetOrCreateFn = func(
 		_ context.Context,
-		wsID, assetID, _ string,
+		_, assetID, _ string,
 	) (*service.EmbedTokenDTO, error) {
 		if active == nil {
 			active = &service.EmbedTokenDTO{
@@ -149,7 +147,7 @@ func TestGetEmbedToken_Returns200WhenActive(t *testing.T) {
 	cookie := env.MintCookie(t, "usr_1", embedTestWorkspaceID)
 
 	createReq := testutil.AuthRequest(http.MethodPost, "/api/v1/assets/"+embedTestAssetID+"/embed-token", nil, cookie)
-	env.App.Test(createReq) //nolint:errcheck // setup call
+	env.App.Test(createReq)
 
 	getReq := testutil.AuthRequest(http.MethodGet, "/api/v1/assets/"+embedTestAssetID+"/embed-token", nil, cookie)
 	resp, _ := env.App.Test(getReq)
@@ -172,7 +170,7 @@ func TestDeleteEmbedToken_Revokes(t *testing.T) {
 	cookie := env.MintCookie(t, "usr_1", embedTestWorkspaceID)
 
 	createReq := testutil.AuthRequest(http.MethodPost, "/api/v1/assets/"+embedTestAssetID+"/embed-token", nil, cookie)
-	env.App.Test(createReq) //nolint:errcheck // setup call
+	env.App.Test(createReq)
 
 	delReq := testutil.AuthRequest(http.MethodDelete, "/api/v1/assets/"+embedTestAssetID+"/embed-token", nil, cookie)
 	resp, _ := env.App.Test(delReq)

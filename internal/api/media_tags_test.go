@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -42,7 +40,7 @@ VALUES
 	}
 
 	var body api.GetAssetFieldsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode body: %v", err)
 	}
 	if len(body.Fields) != 2 {
@@ -78,7 +76,9 @@ VALUES ('fd_media_title', ?, 'media_tags', 'asset', 'Title', '_media_title', 'te
 			Value:   "Changed by user",
 		}},
 	}
-	resp, err := env.App.Test(th.AuthRequest(http.MethodPatch, "/api/v1/assets/"+asset.ID+"/fields", th.JSONBody(req), owner.Cookie))
+	resp, err := env.App.Test(
+		th.AuthRequest(http.MethodPatch, "/api/v1/assets/"+asset.ID+"/fields", th.JSONBody(req), owner.Cookie),
+	)
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -109,7 +109,7 @@ VALUES
 	}
 
 	var defs []api.FieldDefinitionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&defs); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&defs); err != nil {
 		t.Fatalf("decode body: %v", err)
 	}
 	if len(defs) != 1 {

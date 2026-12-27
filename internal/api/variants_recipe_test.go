@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -15,7 +13,13 @@ import (
 	th "damask/server/internal/testhelpers"
 )
 
-func postRecipe(t *testing.T, env *th.TestEnv, path, assetID string, cookie *http.Cookie, recipe string) *http.Response {
+func postRecipe(
+	t *testing.T,
+	env *th.TestEnv,
+	path, assetID string,
+	cookie *http.Cookie,
+	recipe string,
+) *http.Response {
 	t.Helper()
 	req := th.AuthRequest(http.MethodPost, "/api/v1/assets/"+assetID+path,
 		th.JSONBody(api.CreateVariantRequest{Type: "recipe", Params: json.RawMessage(recipe)}), cookie)
@@ -31,8 +35,14 @@ func TestCreateVariant_RecipeImageEndToEnd(t *testing.T) {
 	assetID, cookie := createTestAsset(t, env) // 10x10 PNG
 	env.JobServer.DrainForTest(context.Background())
 
-	resp := postRecipe(t, env, "/variants", assetID, cookie,
-		`{"version":1,"steps":[{"op":"fit","mode":"pad","width":40,"height":20,"background":"#00ff00"},{"op":"encode","format":"png"}]}`)
+	resp := postRecipe(
+		t,
+		env,
+		"/variants",
+		assetID,
+		cookie,
+		`{"version":1,"steps":[{"op":"fit","mode":"pad","width":40,"height":20,"background":"#00ff00"},{"op":"encode","format":"png"}]}`,
+	)
 	if resp.StatusCode != http.StatusAccepted {
 		body, _ := io.ReadAll(resp.Body)
 		t.Fatalf("expected 202, got %d: %s", resp.StatusCode, body)
@@ -115,7 +125,7 @@ func TestGenerateDraft_RecipeValidatedAndCanonicalized(t *testing.T) {
 		t.Fatalf("commit: expected 201, got %d: %s", commitResp.StatusCode, body)
 	}
 	var params string
-	if err := env.Database.QueryRowContext(t.Context(),
+	if err = env.Database.QueryRowContext(t.Context(),
 		`SELECT transform_params FROM variants WHERE type = 'recipe'`).Scan(&params); err != nil {
 		t.Fatalf("committed variant not found: %v", err)
 	}

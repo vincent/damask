@@ -1,16 +1,15 @@
-//go:build integration
-
 package api_test
 
 import (
-	"damask/server/internal/api"
-	"damask/server/internal/auth"
-	th "damask/server/internal/testhelpers"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+
+	"damask/server/internal/api"
+	"damask/server/internal/auth"
+	th "damask/server/internal/testhelpers"
 )
 
 // addTag is a test helper that adds a tag to an asset.
@@ -153,7 +152,8 @@ func TestAddTag_SystemTag_EnsuresTagRow(t *testing.T) {
 	}
 
 	var groupName string
-	if err := env.Database.QueryRow(`SELECT group_name FROM tags WHERE workspace_id = ? AND name = ?`, owner.WorkspaceID, "_watermark").Scan(&groupName); err != nil {
+	if err := env.Database.QueryRow(`SELECT group_name FROM tags WHERE workspace_id = ? AND name = ?`, owner.WorkspaceID, "_watermark").
+		Scan(&groupName); err != nil {
 		t.Fatalf("load tag row: %v", err)
 	}
 	if groupName != "system" {
@@ -477,7 +477,12 @@ func TestPatchTag_RenameSystemTag_Returns422(t *testing.T) {
 	assetID := uploadTestAsset(t, env, owner)
 	addTag(t, env, owner.Cookie, assetID, "_watermark")
 
-	req := th.AuthRequest(http.MethodPatch, "/api/v1/tags/_watermark", strings.NewReader(`{"name":"other"}`), owner.Cookie)
+	req := th.AuthRequest(
+		http.MethodPatch,
+		"/api/v1/tags/_watermark",
+		strings.NewReader(`{"name":"other"}`),
+		owner.Cookie,
+	)
 	resp, _ := env.App.Test(req)
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d", resp.StatusCode)
@@ -567,7 +572,12 @@ func TestBulkDeleteTags_SystemTagInList_Returns422(t *testing.T) {
 	assetID := uploadTestAsset(t, env, owner)
 	addTag(t, env, owner.Cookie, assetID, "_watermark")
 
-	req := th.AuthRequest(http.MethodDelete, "/api/v1/tags", strings.NewReader(`{"names":["_watermark"]}`), owner.Cookie)
+	req := th.AuthRequest(
+		http.MethodDelete,
+		"/api/v1/tags",
+		strings.NewReader(`{"names":["_watermark"]}`),
+		owner.Cookie,
+	)
 	resp, _ := env.App.Test(req)
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d", resp.StatusCode)
@@ -647,7 +657,12 @@ func TestMergeTags_TargetExists(t *testing.T) {
 func TestMergeTags_MissingTarget(t *testing.T) {
 	env, owner := th.SetupWithOwner(t)
 
-	req := th.AuthRequest(http.MethodPost, "/api/v1/tags/merge", strings.NewReader(`{"sources":["x"],"target":""}`), owner.Cookie)
+	req := th.AuthRequest(
+		http.MethodPost,
+		"/api/v1/tags/merge",
+		strings.NewReader(`{"sources":["x"],"target":""}`),
+		owner.Cookie,
+	)
 	resp, _ := env.App.Test(req)
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d", resp.StatusCode)
@@ -657,7 +672,12 @@ func TestMergeTags_MissingTarget(t *testing.T) {
 func TestMergeTags_MissingSources(t *testing.T) {
 	env, owner := th.SetupWithOwner(t)
 
-	req := th.AuthRequest(http.MethodPost, "/api/v1/tags/merge", strings.NewReader(`{"sources":[],"target":"x"}`), owner.Cookie)
+	req := th.AuthRequest(
+		http.MethodPost,
+		"/api/v1/tags/merge",
+		strings.NewReader(`{"sources":[],"target":"x"}`),
+		owner.Cookie,
+	)
 	resp, _ := env.App.Test(req)
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("expected 422, got %d", resp.StatusCode)
@@ -702,7 +722,7 @@ func TestTagDuplicateSuggestions_EmptyWhenNoTags(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
-	var pairs []interface{}
+	var pairs []any
 	_ = json.NewDecoder(resp.Body).Decode(&pairs)
 	if len(pairs) != 0 {
 		t.Errorf("expected empty array, got %d items", len(pairs))

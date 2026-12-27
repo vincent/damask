@@ -1,14 +1,13 @@
-//go:build integration
-
 package api_test
 
 import (
-	"damask/server/internal/api"
-	th "damask/server/internal/testhelpers"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
+
+	"damask/server/internal/api"
+	th "damask/server/internal/testhelpers"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -19,7 +18,7 @@ func setupTwoWorkspaces(t *testing.T) (env *th.TestEnv, ws1 th.AuthResult, ws2 t
 	env = th.SetupTestApp(t)
 	ws1 = th.Register(t, env, "Alice", "alice@example.com", "password123")
 	ws2 = th.Register(t, env, "Bob", "bob@example.com", "password456")
-	return
+	return env, ws1, ws2
 }
 
 // --- Projects ---
@@ -37,8 +36,8 @@ func TestIsolation_ListProjects(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
-	var projects []interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&projects); err != nil {
+	var projects []any
+	if err = json.NewDecoder(resp.Body).Decode(&projects); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(projects) != 0 {
@@ -115,7 +114,7 @@ func TestIsolation_GetFolders(t *testing.T) {
 	env, ws1, ws2 := setupTwoWorkspaces(t)
 
 	p := createProject(t, env, ws1.Cookie, "WS1 Project", "#ff0000")
-	createFolder(t, env, ws1.Cookie, p.ID, "Folder A", nil)
+	createFolder(t, env, ws1.Cookie, p.ID, "Folder A")
 
 	req := th.AuthRequest(http.MethodGet, fmt.Sprintf("/api/v1/projects/%s/folders", p.ID), nil, ws2.Cookie)
 	resp, err := env.App.Test(req)
@@ -131,7 +130,7 @@ func TestIsolation_UpdateFolder(t *testing.T) {
 	env, ws1, ws2 := setupTwoWorkspaces(t)
 
 	p := createProject(t, env, ws1.Cookie, "WS1 Project", "#ff0000")
-	folder := createFolder(t, env, ws1.Cookie, p.ID, "Folder A", nil)
+	folder := createFolder(t, env, ws1.Cookie, p.ID, "Folder A")
 	folderID := folder.ID
 
 	hackedFolderName := "Hacked"
@@ -150,7 +149,7 @@ func TestIsolation_DeleteFolder(t *testing.T) {
 	env, ws1, ws2 := setupTwoWorkspaces(t)
 
 	p := createProject(t, env, ws1.Cookie, "WS1 Project", "#ff0000")
-	folder := createFolder(t, env, ws1.Cookie, p.ID, "Folder A", nil)
+	folder := createFolder(t, env, ws1.Cookie, p.ID, "Folder A")
 	folderID := folder.ID
 
 	req := th.AuthRequest(http.MethodDelete, "/api/v1/folders/"+folderID, nil, ws2.Cookie)
@@ -179,9 +178,9 @@ func TestIsolation_ListAssets(t *testing.T) {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 	var body struct {
-		Data []interface{} `json:"data"`
+		Data []any `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(body.Data) != 0 {
@@ -275,7 +274,7 @@ func TestIsolation_ListTags(t *testing.T) {
 	assetID := uploadTestAsset(t, env, ws1)
 	tagReq := th.AuthRequest(http.MethodPost, "/api/v1/assets/"+assetID+"/tags",
 		th.JSONBody(api.AddTagRequest{Name: "secret-tag"}), ws1.Cookie)
-	env.App.Test(tagReq, fiber.TestConfig{Timeout: 5000}) //nolint:errcheck
+	env.App.Test(tagReq, fiber.TestConfig{Timeout: 5000})
 
 	req := th.AuthRequest(http.MethodGet, "/api/v1/tags", nil, ws2.Cookie)
 	resp, err := env.App.Test(req)
@@ -285,8 +284,8 @@ func TestIsolation_ListTags(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
-	var tags []interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&tags); err != nil {
+	var tags []any
+	if err = json.NewDecoder(resp.Body).Decode(&tags); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(tags) != 0 {
@@ -343,7 +342,7 @@ func TestIsolation_WorkspaceMe(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"workspace"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if body.Workspace.ID != ws2.WorkspaceID {
@@ -370,7 +369,7 @@ func TestIsolation_Members_CannotAccessOtherWorkspace(t *testing.T) {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 	var members []api.MemberResponse
-	if err := json.NewDecoder(resp.Body).Decode(&members); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&members); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	for _, m := range members {

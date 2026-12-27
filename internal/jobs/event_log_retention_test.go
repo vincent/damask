@@ -1,5 +1,3 @@
-//go:build integration
-
 package jobs_test
 
 import (
@@ -17,7 +15,10 @@ func TestPurgeAuditLog_WorkspaceLevelEvents(t *testing.T) {
 	owner := th.Register(t, env, "Owner", "retention-owner@example.com", "password123")
 	db := env.Database
 
-	if _, err := db.Exec(`UPDATE workspaces SET event_log_retention_days = 30 WHERE id = ?`, owner.WorkspaceID); err != nil {
+	if _, err := db.Exec(
+		`UPDATE workspaces SET event_log_retention_days = 30 WHERE id = ?`,
+		owner.WorkspaceID,
+	); err != nil {
 		t.Fatalf("set retention: %v", err)
 	}
 	insert := `INSERT INTO workspace_events (id, workspace_id, entity_type, entity_id, event_type, payload, created_at)
@@ -43,12 +44,12 @@ func TestPurgeAuditLog_WorkspaceLevelEvents(t *testing.T) {
 	var ids []string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err = rows.Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		t.Fatal(err)
 	}
 	if len(ids) != 1 || ids[0] != "recent" {
