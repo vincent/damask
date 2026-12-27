@@ -13,7 +13,7 @@ import (
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, workspace_id, name, description, color, cover_asset_id)
 VALUES (?, ?, ?, ?, ?, ?)
-RETURNING id, workspace_id, name, description, color, cover_asset_id, cover_version_id, created_at, updated_at, guidelines
+RETURNING id, workspace_id, name, description, color, cover_asset_id, created_at, updated_at, cover_version_id, guidelines
 `
 
 type CreateProjectParams struct {
@@ -42,9 +42,9 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Description,
 		&i.Color,
 		&i.CoverAssetID,
-		&i.CoverVersionID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CoverVersionID,
 		&i.Guidelines,
 	)
 	return i, err
@@ -65,7 +65,7 @@ func (q *Queries) DeleteProject(ctx context.Context, arg DeleteProjectParams) er
 }
 
 const getProjectByCoverAsset = `-- name: GetProjectByCoverAsset :one
-SELECT id, workspace_id, name, description, color, cover_asset_id, cover_version_id, created_at, updated_at, guidelines FROM projects WHERE cover_asset_id = ? AND workspace_id = ? LIMIT 1
+SELECT id, workspace_id, name, description, color, cover_asset_id, created_at, updated_at, cover_version_id, guidelines FROM projects WHERE cover_asset_id = ? AND workspace_id = ? LIMIT 1
 `
 
 type GetProjectByCoverAssetParams struct {
@@ -83,16 +83,16 @@ func (q *Queries) GetProjectByCoverAsset(ctx context.Context, arg GetProjectByCo
 		&i.Description,
 		&i.Color,
 		&i.CoverAssetID,
-		&i.CoverVersionID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CoverVersionID,
 		&i.Guidelines,
 	)
 	return i, err
 }
 
 const getProjectByID = `-- name: GetProjectByID :one
-SELECT id, workspace_id, name, description, color, cover_asset_id, cover_version_id, created_at, updated_at, guidelines FROM projects WHERE id = ? AND workspace_id = ?
+SELECT id, workspace_id, name, description, color, cover_asset_id, created_at, updated_at, cover_version_id, guidelines FROM projects WHERE id = ? AND workspace_id = ?
 `
 
 type GetProjectByIDParams struct {
@@ -110,16 +110,16 @@ func (q *Queries) GetProjectByID(ctx context.Context, arg GetProjectByIDParams) 
 		&i.Description,
 		&i.Color,
 		&i.CoverAssetID,
-		&i.CoverVersionID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CoverVersionID,
 		&i.Guidelines,
 	)
 	return i, err
 }
 
 const listProjectsWithCount = `-- name: ListProjectsWithCount :many
-SELECT p.id, p.workspace_id, p.name, p.description, p.color, p.cover_asset_id, p.cover_version_id, p.created_at, p.updated_at, p.guidelines, COUNT(a.id) AS asset_count
+SELECT p.id, p.workspace_id, p.name, p.description, p.color, p.cover_asset_id, p.created_at, p.updated_at, p.cover_version_id, p.guidelines, COUNT(a.id) AS asset_count
 FROM projects p
 LEFT JOIN assets a ON a.project_id = p.id
 WHERE p.workspace_id = ?
@@ -134,9 +134,9 @@ type ListProjectsWithCountRow struct {
 	Description    *string   `json:"description"`
 	Color          *string   `json:"color"`
 	CoverAssetID   *string   `json:"cover_asset_id"`
-	CoverVersionID *string   `json:"cover_version_id"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	CoverVersionID *string   `json:"cover_version_id"`
 	Guidelines     *string   `json:"guidelines"`
 	AssetCount     int64     `json:"asset_count"`
 }
@@ -157,9 +157,9 @@ func (q *Queries) ListProjectsWithCount(ctx context.Context, workspaceID string)
 			&i.Description,
 			&i.Color,
 			&i.CoverAssetID,
-			&i.CoverVersionID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.CoverVersionID,
 			&i.Guidelines,
 			&i.AssetCount,
 		); err != nil {
@@ -200,7 +200,7 @@ SET name           = COALESCE(?1, name),
     guidelines     = COALESCE(?5, guidelines),
     updated_at     = datetime('now')
 WHERE id = ?6 AND workspace_id = ?7
-RETURNING id, workspace_id, name, description, color, cover_asset_id, cover_version_id, created_at, updated_at, guidelines
+RETURNING id, workspace_id, name, description, color, cover_asset_id, created_at, updated_at, cover_version_id, guidelines
 `
 
 type UpdateProjectParams struct {
@@ -231,9 +231,9 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.Description,
 		&i.Color,
 		&i.CoverAssetID,
-		&i.CoverVersionID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CoverVersionID,
 		&i.Guidelines,
 	)
 	return i, err

@@ -15,6 +15,21 @@ jobs:
       issues: write
       pull-requests: write
     steps:
+      # GitHub expressions have no arithmetic, so compute the effort in shell.
+      # "high" only for small PRs (<= 500 changed lines); larger PRs and
+      # comment-triggered runs use "medium" so the job stays within the timeout.
+      - name: Pick reasoning effort
+        id: effort
+        env:
+          ADDITIONS: ${{ github.event.pull_request.additions || 0 }}
+          DELETIONS: ${{ github.event.pull_request.deletions || 0 }}
+          IS_PR: ${{ github.event.pull_request && 'true' || 'false' }}
+        run: |
+          if [ "$IS_PR" = "true" ] && [ $((ADDITIONS + DELETIONS)) -le 500 ]; then
+            echo "value=high" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=medium" >> "$GITHUB_OUTPUT"
+          fi
       - name: PR Agent action step
         id: pragent
         # Pinned to v0.51.0 by image digest; bump deliberately.
@@ -23,9 +38,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Z.AI (GLM) via LiteLLM; no OPENAI_KEY needed.
           config.model: "zai/glm-5.3"
-          # "high" only for small PRs (<= 500 changed lines); larger PRs and
-          # comment-triggered runs use "medium" so the job stays within the timeout.
-          config.reasoning_effort: ${{ (github.event.pull_request && (github.event.pull_request.additions + github.event.pull_request.deletions) <= 500) && 'high' || 'medium' }}
+          config.reasoning_effort: ${{ steps.effort.outputs.value }}
           config.fallback_models: '[]'
           ZAI.KEY: ${{ secrets.ZAI_API_KEY }}
           github_action_config.auto_review: "true"

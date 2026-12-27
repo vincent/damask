@@ -12,7 +12,7 @@ import (
 const createFolder = `-- name: CreateFolder :one
 INSERT INTO folders (id, workspace_id, project_id, parent_id, name, slug, position)
 VALUES (?, ?, ?, ?, ?, ?, ?)
-RETURNING id, workspace_id, project_id, parent_id, name, slug, position, created_at
+RETURNING id, workspace_id, project_id, parent_id, name, position, created_at, slug
 `
 
 type CreateFolderParams struct {
@@ -42,9 +42,9 @@ func (q *Queries) CreateFolder(ctx context.Context, arg CreateFolderParams) (Fol
 		&i.ProjectID,
 		&i.ParentID,
 		&i.Name,
-		&i.Slug,
 		&i.Position,
 		&i.CreatedAt,
+		&i.Slug,
 	)
 	return i, err
 }
@@ -64,7 +64,7 @@ func (q *Queries) DeleteFolder(ctx context.Context, arg DeleteFolderParams) erro
 }
 
 const getFolderByID = `-- name: GetFolderByID :one
-SELECT id, workspace_id, project_id, parent_id, name, slug, position, created_at FROM folders WHERE id = ? AND workspace_id = ?
+SELECT id, workspace_id, project_id, parent_id, name, position, created_at, slug FROM folders WHERE id = ? AND workspace_id = ?
 `
 
 type GetFolderByIDParams struct {
@@ -81,15 +81,15 @@ func (q *Queries) GetFolderByID(ctx context.Context, arg GetFolderByIDParams) (F
 		&i.ProjectID,
 		&i.ParentID,
 		&i.Name,
-		&i.Slug,
 		&i.Position,
 		&i.CreatedAt,
+		&i.Slug,
 	)
 	return i, err
 }
 
 const getFolderBySlug = `-- name: GetFolderBySlug :one
-SELECT id, workspace_id, project_id, parent_id, name, slug, position, created_at FROM folders
+SELECT id, workspace_id, project_id, parent_id, name, position, created_at, slug FROM folders
 WHERE workspace_id = ? AND slug = ?
 ORDER BY created_at ASC
 LIMIT 1
@@ -109,15 +109,15 @@ func (q *Queries) GetFolderBySlug(ctx context.Context, arg GetFolderBySlugParams
 		&i.ProjectID,
 		&i.ParentID,
 		&i.Name,
-		&i.Slug,
 		&i.Position,
 		&i.CreatedAt,
+		&i.Slug,
 	)
 	return i, err
 }
 
 const getFolderChildren = `-- name: GetFolderChildren :many
-SELECT id, workspace_id, project_id, parent_id, name, slug, position, created_at FROM folders WHERE parent_id = ? AND workspace_id = ? ORDER BY position, name
+SELECT id, workspace_id, project_id, parent_id, name, position, created_at, slug FROM folders WHERE parent_id = ? AND workspace_id = ? ORDER BY position, name
 `
 
 type GetFolderChildrenParams struct {
@@ -140,9 +140,9 @@ func (q *Queries) GetFolderChildren(ctx context.Context, arg GetFolderChildrenPa
 			&i.ProjectID,
 			&i.ParentID,
 			&i.Name,
-			&i.Slug,
 			&i.Position,
 			&i.CreatedAt,
+			&i.Slug,
 		); err != nil {
 			return nil, err
 		}
@@ -179,7 +179,7 @@ SET
     slug     = COALESCE(?2, slug),
     position = COALESCE(?3, position)
 WHERE id = ?4 AND workspace_id = ?5
-RETURNING id, workspace_id, project_id, parent_id, name, slug, position, created_at
+RETURNING id, workspace_id, project_id, parent_id, name, position, created_at, slug
 `
 
 type UpdateFolderParams struct {
@@ -205,9 +205,9 @@ func (q *Queries) UpdateFolder(ctx context.Context, arg UpdateFolderParams) (Fol
 		&i.ProjectID,
 		&i.ParentID,
 		&i.Name,
-		&i.Slug,
 		&i.Position,
 		&i.CreatedAt,
+		&i.Slug,
 	)
 	return i, err
 }

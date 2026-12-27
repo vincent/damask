@@ -26,7 +26,6 @@ type Asset struct {
 	ID                   string    `json:"id"`
 	WorkspaceID          string    `json:"workspace_id"`
 	ProjectID            *string   `json:"project_id"`
-	FolderID             *string   `json:"folder_id"`
 	OriginalFilename     string    `json:"original_filename"`
 	StorageKey           string    `json:"storage_key"`
 	MimeType             string    `json:"mime_type"`
@@ -34,12 +33,13 @@ type Asset struct {
 	Width                *int64    `json:"width"`
 	Height               *int64    `json:"height"`
 	ThumbnailKey         *string   `json:"thumbnail_key"`
-	ThumbnailContentType string    `json:"thumbnail_content_type"`
 	Metadata             *string   `json:"metadata"`
-	CurrentVersionID     *string   `json:"current_version_id"`
-	DerivedFromAssetID   *string   `json:"derived_from_asset_id"`
 	CreatedAt            time.Time `json:"created_at"`
 	UpdatedAt            time.Time `json:"updated_at"`
+	FolderID             *string   `json:"folder_id"`
+	CurrentVersionID     *string   `json:"current_version_id"`
+	ThumbnailContentType string    `json:"thumbnail_content_type"`
+	DerivedFromAssetID   *string   `json:"derived_from_asset_id"`
 	TouchedAt            time.Time `json:"touched_at"`
 }
 
@@ -113,12 +113,12 @@ type AssetVersion struct {
 	Height               *int64   `json:"height"`
 	DurationSec          *float64 `json:"duration_sec"`
 	ThumbnailKey         *string  `json:"thumbnail_key"`
-	ThumbnailContentType string   `json:"thumbnail_content_type"`
 	Comment              *string  `json:"comment"`
 	CreatedBy            *string  `json:"created_by"`
 	CreatedAt            string   `json:"created_at"`
 	IsCurrent            int64    `json:"is_current"`
 	DeletedAt            *string  `json:"deleted_at"`
+	ThumbnailContentType string   `json:"thumbnail_content_type"`
 }
 
 type AssetVisualSimilarityHash struct {
@@ -228,9 +228,9 @@ type Folder struct {
 	ProjectID   string  `json:"project_id"`
 	ParentID    *string `json:"parent_id"`
 	Name        string  `json:"name"`
-	Slug        *string `json:"slug"`
 	Position    int64   `json:"position"`
 	CreatedAt   string  `json:"created_at"`
+	Slug        *string `json:"slug"`
 }
 
 type IngressLog struct {
@@ -262,16 +262,16 @@ type IngressSource struct {
 	Type            string     `json:"type"`
 	Label           string     `json:"label"`
 	Config          string     `json:"config"`
-	PublicToken     string     `json:"public_token"`
 	DestFolderID    *string    `json:"dest_folder_id"`
 	DestProjectID   *string    `json:"dest_project_id"`
 	Enabled         int64      `json:"enabled"`
 	PollIntervalMin int64      `json:"poll_interval_min"`
 	LastPolledAt    *time.Time `json:"last_polled_at"`
 	LastError       *string    `json:"last_error"`
-	ErrorCount      int64      `json:"error_count"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+	PublicToken     string     `json:"public_token"`
+	ErrorCount      int64      `json:"error_count"`
 }
 
 type Job struct {
@@ -282,10 +282,10 @@ type Job struct {
 	Status      string     `json:"status"`
 	Attempts    int64      `json:"attempts"`
 	Error       *string    `json:"error"`
-	Result      *string    `json:"result"`
-	RunAfter    *time.Time `json:"run_after"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+	Result      *string    `json:"result"`
+	RunAfter    *time.Time `json:"run_after"`
 }
 
 type OauthConnection struct {
@@ -310,9 +310,9 @@ type Project struct {
 	Description    *string   `json:"description"`
 	Color          *string   `json:"color"`
 	CoverAssetID   *string   `json:"cover_asset_id"`
-	CoverVersionID *string   `json:"cover_version_id"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	CoverVersionID *string   `json:"cover_version_id"`
 	Guidelines     *string   `json:"guidelines"`
 }
 
@@ -469,16 +469,16 @@ type Variant struct {
 	WorkspaceID          string    `json:"workspace_id"`
 	AssetVersionID       string    `json:"asset_version_id"`
 	Type                 string    `json:"type"`
-	StorageKey           string    `json:"storage_key"`
 	TransformParams      *string   `json:"transform_params"`
+	StorageKey           string    `json:"storage_key"`
 	Size                 *int64    `json:"size"`
-	Status               string    `json:"status"`
+	CreatedAt            time.Time `json:"created_at"`
 	ThumbnailKey         *string   `json:"thumbnail_key"`
 	ThumbnailContentType string    `json:"thumbnail_content_type"`
+	Status               string    `json:"status"`
 	Title                *string   `json:"title"`
 	IsShared             int64     `json:"is_shared"`
 	ContentHash          string    `json:"content_hash"`
-	CreatedAt            time.Time `json:"created_at"`
 }
 
 type Workflow struct {
@@ -488,13 +488,13 @@ type Workflow struct {
 	Description          string     `json:"description"`
 	Enabled              int64      `json:"enabled"`
 	TriggerType          string     `json:"trigger_type"`
-	TriggerConfig        string     `json:"trigger_config"`
 	Graph                string     `json:"graph"`
 	NotifyOnFailureEmail string     `json:"notify_on_failure_email"`
 	LastRunAt            *time.Time `json:"last_run_at"`
 	CreatedBy            string     `json:"created_by"`
 	CreatedAt            time.Time  `json:"created_at"`
 	UpdatedAt            time.Time  `json:"updated_at"`
+	TriggerConfig        string     `json:"trigger_config"`
 }
 
 type WorkflowRun struct {
@@ -533,24 +533,25 @@ type WorkflowWebhookToken struct {
 type Workspace struct {
 	ID                       string    `json:"id"`
 	Name                     string    `json:"name"`
+	CreatedAt                time.Time `json:"created_at"`
+	UpdatedAt                time.Time `json:"updated_at"`
 	IngestToken              *string   `json:"ingest_token"`
-	ImagerouterApiKeyEnc     *string   `json:"imagerouter_api_key_enc"`
-	OpenrouterApiKeyEnc      *string   `json:"openrouter_api_key_enc"`
 	VersionRetentionCount    int64     `json:"version_retention_count"`
-	EventLogRetentionDays    int64     `json:"event_log_retention_days"`
-	DownloadLogRetentionDays int64     `json:"download_log_retention_days"`
 	IconAssetID              *string   `json:"icon_asset_id"`
 	IconVersionID            *string   `json:"icon_version_id"`
+	EventLogRetentionDays    int64     `json:"event_log_retention_days"`
+	DownloadLogRetentionDays int64     `json:"download_log_retention_days"`
+	IsDemo                   int64     `json:"is_demo"`
 	ExifKeep                 int64     `json:"exif_keep"`
 	ExifKeepGps              int64     `json:"exif_keep_gps"`
 	LockedTaxonomy           int64     `json:"locked_taxonomy"`
+	ImagerouterApiKeyEnc     *string   `json:"imagerouter_api_key_enc"`
 	StorageLimitBytes        *int64    `json:"storage_limit_bytes"`
+	OpenrouterApiKeyEnc      *string   `json:"openrouter_api_key_enc"`
 	AutoTagEnabled           int64     `json:"auto_tag_enabled"`
-	McpEnabled               int64     `json:"mcp_enabled"`
 	AutoTagMode              string    `json:"auto_tag_mode"`
 	DuplicateDetectionMode   string    `json:"duplicate_detection_mode"`
-	CreatedAt                time.Time `json:"created_at"`
-	UpdatedAt                time.Time `json:"updated_at"`
+	McpEnabled               int64     `json:"mcp_enabled"`
 }
 
 type WorkspaceEvent struct {

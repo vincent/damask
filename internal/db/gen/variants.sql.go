@@ -58,7 +58,7 @@ func (q *Queries) CountVariantsByVersion(ctx context.Context, assetVersionID str
 const createVariant = `-- name: CreateVariant :one
 INSERT INTO variants (id, workspace_id, asset_version_id, type, storage_key, transform_params, size, status, content_hash)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, workspace_id, asset_version_id, type, storage_key, transform_params, size, status, thumbnail_key, thumbnail_content_type, title, is_shared, content_hash, created_at
+RETURNING id, workspace_id, asset_version_id, type, transform_params, storage_key, size, created_at, thumbnail_key, thumbnail_content_type, status, title, is_shared, content_hash
 `
 
 type CreateVariantParams struct {
@@ -91,16 +91,16 @@ func (q *Queries) CreateVariant(ctx context.Context, arg CreateVariantParams) (V
 		&i.WorkspaceID,
 		&i.AssetVersionID,
 		&i.Type,
-		&i.StorageKey,
 		&i.TransformParams,
+		&i.StorageKey,
 		&i.Size,
-		&i.Status,
+		&i.CreatedAt,
 		&i.ThumbnailKey,
 		&i.ThumbnailContentType,
+		&i.Status,
 		&i.Title,
 		&i.IsShared,
 		&i.ContentHash,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -108,7 +108,7 @@ func (q *Queries) CreateVariant(ctx context.Context, arg CreateVariantParams) (V
 const createVariantFull = `-- name: CreateVariantFull :one
 INSERT INTO variants (id, workspace_id, asset_version_id, type, storage_key, transform_params, size, status, title, is_shared, content_hash)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, workspace_id, asset_version_id, type, storage_key, transform_params, size, status, thumbnail_key, thumbnail_content_type, title, is_shared, content_hash, created_at
+RETURNING id, workspace_id, asset_version_id, type, transform_params, storage_key, size, created_at, thumbnail_key, thumbnail_content_type, status, title, is_shared, content_hash
 `
 
 type CreateVariantFullParams struct {
@@ -145,16 +145,16 @@ func (q *Queries) CreateVariantFull(ctx context.Context, arg CreateVariantFullPa
 		&i.WorkspaceID,
 		&i.AssetVersionID,
 		&i.Type,
-		&i.StorageKey,
 		&i.TransformParams,
+		&i.StorageKey,
 		&i.Size,
-		&i.Status,
+		&i.CreatedAt,
 		&i.ThumbnailKey,
 		&i.ThumbnailContentType,
+		&i.Status,
 		&i.Title,
 		&i.IsShared,
 		&i.ContentHash,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -183,7 +183,7 @@ func (q *Queries) DeleteVariantsByVersion(ctx context.Context, assetVersionID st
 }
 
 const getVariantByID = `-- name: GetVariantByID :one
-SELECT id, workspace_id, asset_version_id, type, storage_key, transform_params, size, status, thumbnail_key, thumbnail_content_type, title, is_shared, content_hash, created_at FROM variants WHERE id = ? AND workspace_id = ?
+SELECT id, workspace_id, asset_version_id, type, transform_params, storage_key, size, created_at, thumbnail_key, thumbnail_content_type, status, title, is_shared, content_hash FROM variants WHERE id = ? AND workspace_id = ?
 `
 
 type GetVariantByIDParams struct {
@@ -199,22 +199,22 @@ func (q *Queries) GetVariantByID(ctx context.Context, arg GetVariantByIDParams) 
 		&i.WorkspaceID,
 		&i.AssetVersionID,
 		&i.Type,
-		&i.StorageKey,
 		&i.TransformParams,
+		&i.StorageKey,
 		&i.Size,
-		&i.Status,
+		&i.CreatedAt,
 		&i.ThumbnailKey,
 		&i.ThumbnailContentType,
+		&i.Status,
 		&i.Title,
 		&i.IsShared,
 		&i.ContentHash,
-		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getVariantByTypeAndParams = `-- name: GetVariantByTypeAndParams :one
-SELECT id, workspace_id, asset_version_id, type, storage_key, transform_params, size, status, thumbnail_key, thumbnail_content_type, title, is_shared, content_hash, created_at FROM variants
+SELECT id, workspace_id, asset_version_id, type, transform_params, storage_key, size, created_at, thumbnail_key, thumbnail_content_type, status, title, is_shared, content_hash FROM variants
 WHERE asset_version_id = ? AND type = ? AND transform_params = ?
 LIMIT 1
 `
@@ -234,22 +234,22 @@ func (q *Queries) GetVariantByTypeAndParams(ctx context.Context, arg GetVariantB
 		&i.WorkspaceID,
 		&i.AssetVersionID,
 		&i.Type,
-		&i.StorageKey,
 		&i.TransformParams,
+		&i.StorageKey,
 		&i.Size,
-		&i.Status,
+		&i.CreatedAt,
 		&i.ThumbnailKey,
 		&i.ThumbnailContentType,
+		&i.Status,
 		&i.Title,
 		&i.IsShared,
 		&i.ContentHash,
-		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const listVariantsByAssetCurrentVersion = `-- name: ListVariantsByAssetCurrentVersion :many
-SELECT v.id, v.workspace_id, v.asset_version_id, v.type, v.storage_key, v.transform_params, v.size, v.status, v.thumbnail_key, v.thumbnail_content_type, v.title, v.is_shared, v.content_hash, v.created_at
+SELECT v.id, v.workspace_id, v.asset_version_id, v.type, v.transform_params, v.storage_key, v.size, v.created_at, v.thumbnail_key, v.thumbnail_content_type, v.status, v.title, v.is_shared, v.content_hash
 FROM variants v
 JOIN asset_versions av ON av.id = v.asset_version_id
 WHERE av.asset_id = ? AND av.is_current = 1
@@ -271,16 +271,16 @@ func (q *Queries) ListVariantsByAssetCurrentVersion(ctx context.Context, assetID
 			&i.WorkspaceID,
 			&i.AssetVersionID,
 			&i.Type,
-			&i.StorageKey,
 			&i.TransformParams,
+			&i.StorageKey,
 			&i.Size,
-			&i.Status,
+			&i.CreatedAt,
 			&i.ThumbnailKey,
 			&i.ThumbnailContentType,
+			&i.Status,
 			&i.Title,
 			&i.IsShared,
 			&i.ContentHash,
-			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -296,7 +296,7 @@ func (q *Queries) ListVariantsByAssetCurrentVersion(ctx context.Context, assetID
 }
 
 const listVariantsByVersion = `-- name: ListVariantsByVersion :many
-SELECT id, workspace_id, asset_version_id, type, storage_key, transform_params, size, status, thumbnail_key, thumbnail_content_type, title, is_shared, content_hash, created_at FROM variants WHERE asset_version_id = ? ORDER BY created_at DESC
+SELECT id, workspace_id, asset_version_id, type, transform_params, storage_key, size, created_at, thumbnail_key, thumbnail_content_type, status, title, is_shared, content_hash FROM variants WHERE asset_version_id = ? ORDER BY created_at DESC
 `
 
 // All variants for a specific asset_version_id, ordered newest first.
@@ -314,16 +314,16 @@ func (q *Queries) ListVariantsByVersion(ctx context.Context, assetVersionID stri
 			&i.WorkspaceID,
 			&i.AssetVersionID,
 			&i.Type,
-			&i.StorageKey,
 			&i.TransformParams,
+			&i.StorageKey,
 			&i.Size,
-			&i.Status,
+			&i.CreatedAt,
 			&i.ThumbnailKey,
 			&i.ThumbnailContentType,
+			&i.Status,
 			&i.Title,
 			&i.IsShared,
 			&i.ContentHash,
-			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

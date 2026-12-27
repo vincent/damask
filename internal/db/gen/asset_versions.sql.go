@@ -36,7 +36,7 @@ INSERT INTO asset_versions (
   mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, is_current
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at
+RETURNING id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type
 `
 
 type CreateAssetVersionParams struct {
@@ -89,12 +89,12 @@ func (q *Queries) CreateAssetVersion(ctx context.Context, arg CreateAssetVersion
 		&i.Height,
 		&i.DurationSec,
 		&i.ThumbnailKey,
-		&i.ThumbnailContentType,
 		&i.Comment,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.IsCurrent,
 		&i.DeletedAt,
+		&i.ThumbnailContentType,
 	)
 	return i, err
 }
@@ -170,7 +170,7 @@ func (q *Queries) FindVersionsByContentHash(ctx context.Context, arg FindVersion
 }
 
 const getCurrentVersion = `-- name: GetCurrentVersion :one
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions
 WHERE asset_id = ? AND is_current = 1 AND deleted_at IS NULL
 LIMIT 1
 `
@@ -191,18 +191,18 @@ func (q *Queries) GetCurrentVersion(ctx context.Context, assetID string) (AssetV
 		&i.Height,
 		&i.DurationSec,
 		&i.ThumbnailKey,
-		&i.ThumbnailContentType,
 		&i.Comment,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.IsCurrent,
 		&i.DeletedAt,
+		&i.ThumbnailContentType,
 	)
 	return i, err
 }
 
 const getFirstVersion = `-- name: GetFirstVersion :one
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions
 WHERE asset_id = ? AND deleted_at IS NULL
 ORDER BY version_num ASC
 LIMIT 1
@@ -224,18 +224,18 @@ func (q *Queries) GetFirstVersion(ctx context.Context, assetID string) (AssetVer
 		&i.Height,
 		&i.DurationSec,
 		&i.ThumbnailKey,
-		&i.ThumbnailContentType,
 		&i.Comment,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.IsCurrent,
 		&i.DeletedAt,
+		&i.ThumbnailContentType,
 	)
 	return i, err
 }
 
 const getVersionByHash = `-- name: GetVersionByHash :one
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions
 WHERE asset_id = ? AND content_hash = ? AND deleted_at IS NULL
 ORDER BY version_num DESC
 LIMIT 1
@@ -262,18 +262,18 @@ func (q *Queries) GetVersionByHash(ctx context.Context, arg GetVersionByHashPara
 		&i.Height,
 		&i.DurationSec,
 		&i.ThumbnailKey,
-		&i.ThumbnailContentType,
 		&i.Comment,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.IsCurrent,
 		&i.DeletedAt,
+		&i.ThumbnailContentType,
 	)
 	return i, err
 }
 
 const getVersionByID = `-- name: GetVersionByID :one
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions WHERE id = ? AND workspace_id = ?
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions WHERE id = ? AND workspace_id = ?
 `
 
 type GetVersionByIDParams struct {
@@ -297,18 +297,18 @@ func (q *Queries) GetVersionByID(ctx context.Context, arg GetVersionByIDParams) 
 		&i.Height,
 		&i.DurationSec,
 		&i.ThumbnailKey,
-		&i.ThumbnailContentType,
 		&i.Comment,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.IsCurrent,
 		&i.DeletedAt,
+		&i.ThumbnailContentType,
 	)
 	return i, err
 }
 
 const getVersionByIDUnchecked = `-- name: GetVersionByIDUnchecked :one
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions WHERE id = ?
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions WHERE id = ?
 `
 
 func (q *Queries) GetVersionByIDUnchecked(ctx context.Context, id string) (AssetVersion, error) {
@@ -327,18 +327,18 @@ func (q *Queries) GetVersionByIDUnchecked(ctx context.Context, id string) (Asset
 		&i.Height,
 		&i.DurationSec,
 		&i.ThumbnailKey,
-		&i.ThumbnailContentType,
 		&i.Comment,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.IsCurrent,
 		&i.DeletedAt,
+		&i.ThumbnailContentType,
 	)
 	return i, err
 }
 
 const getVersionByNum = `-- name: GetVersionByNum :one
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions WHERE asset_id = ? AND version_num = ?
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions WHERE asset_id = ? AND version_num = ?
 `
 
 type GetVersionByNumParams struct {
@@ -362,12 +362,12 @@ func (q *Queries) GetVersionByNum(ctx context.Context, arg GetVersionByNumParams
 		&i.Height,
 		&i.DurationSec,
 		&i.ThumbnailKey,
-		&i.ThumbnailContentType,
 		&i.Comment,
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.IsCurrent,
 		&i.DeletedAt,
+		&i.ThumbnailContentType,
 	)
 	return i, err
 }
@@ -401,7 +401,7 @@ func (q *Queries) IsVersionReferencedAsCover(ctx context.Context, arg IsVersionR
 }
 
 const listAllVersions = `-- name: ListAllVersions :many
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions
 WHERE asset_id = ?
 ORDER BY version_num DESC
 `
@@ -428,12 +428,12 @@ func (q *Queries) ListAllVersions(ctx context.Context, assetID string) ([]AssetV
 			&i.Height,
 			&i.DurationSec,
 			&i.ThumbnailKey,
-			&i.ThumbnailContentType,
 			&i.Comment,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.IsCurrent,
 			&i.DeletedAt,
+			&i.ThumbnailContentType,
 		); err != nil {
 			return nil, err
 		}
@@ -476,7 +476,7 @@ func (q *Queries) ListAssetsWithVersions(ctx context.Context, workspaceID string
 }
 
 const listVersions = `-- name: ListVersions :many
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions
 WHERE asset_id = ? AND deleted_at IS NULL
 ORDER BY version_num DESC
 `
@@ -503,12 +503,12 @@ func (q *Queries) ListVersions(ctx context.Context, assetID string) ([]AssetVers
 			&i.Height,
 			&i.DurationSec,
 			&i.ThumbnailKey,
-			&i.ThumbnailContentType,
 			&i.Comment,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.IsCurrent,
 			&i.DeletedAt,
+			&i.ThumbnailContentType,
 		); err != nil {
 			return nil, err
 		}
@@ -524,7 +524,7 @@ func (q *Queries) ListVersions(ctx context.Context, assetID string) ([]AssetVers
 }
 
 const listVersionsBeyondRetention = `-- name: ListVersionsBeyondRetention :many
-SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, thumbnail_content_type, comment, created_by, created_at, is_current, deleted_at FROM asset_versions
+SELECT id, asset_id, workspace_id, version_num, storage_key, content_hash, mime_type, size, width, height, duration_sec, thumbnail_key, comment, created_by, created_at, is_current, deleted_at, thumbnail_content_type FROM asset_versions
 WHERE asset_id = ?
   AND deleted_at IS NULL
   AND is_current = 0
@@ -559,12 +559,12 @@ func (q *Queries) ListVersionsBeyondRetention(ctx context.Context, arg ListVersi
 			&i.Height,
 			&i.DurationSec,
 			&i.ThumbnailKey,
-			&i.ThumbnailContentType,
 			&i.Comment,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.IsCurrent,
 			&i.DeletedAt,
+			&i.ThumbnailContentType,
 		); err != nil {
 			return nil, err
 		}
@@ -580,7 +580,7 @@ func (q *Queries) ListVersionsBeyondRetention(ctx context.Context, arg ListVersi
 }
 
 const listVersionsWithVariantCount = `-- name: ListVersionsWithVariantCount :many
-SELECT av.id, av.asset_id, av.workspace_id, av.version_num, av.storage_key, av.content_hash, av.mime_type, av.size, av.width, av.height, av.duration_sec, av.thumbnail_key, av.thumbnail_content_type, av.comment, av.created_by, av.created_at, av.is_current, av.deleted_at, COUNT(v.id) AS variant_count
+SELECT av.id, av.asset_id, av.workspace_id, av.version_num, av.storage_key, av.content_hash, av.mime_type, av.size, av.width, av.height, av.duration_sec, av.thumbnail_key, av.comment, av.created_by, av.created_at, av.is_current, av.deleted_at, av.thumbnail_content_type, COUNT(v.id) AS variant_count
 FROM asset_versions av
 LEFT JOIN variants v ON v.asset_version_id = av.id
 WHERE av.asset_id = ? AND av.deleted_at IS NULL
@@ -601,12 +601,12 @@ type ListVersionsWithVariantCountRow struct {
 	Height               *int64   `json:"height"`
 	DurationSec          *float64 `json:"duration_sec"`
 	ThumbnailKey         *string  `json:"thumbnail_key"`
-	ThumbnailContentType string   `json:"thumbnail_content_type"`
 	Comment              *string  `json:"comment"`
 	CreatedBy            *string  `json:"created_by"`
 	CreatedAt            string   `json:"created_at"`
 	IsCurrent            int64    `json:"is_current"`
 	DeletedAt            *string  `json:"deleted_at"`
+	ThumbnailContentType string   `json:"thumbnail_content_type"`
 	VariantCount         int64    `json:"variant_count"`
 }
 
@@ -633,12 +633,12 @@ func (q *Queries) ListVersionsWithVariantCount(ctx context.Context, assetID stri
 			&i.Height,
 			&i.DurationSec,
 			&i.ThumbnailKey,
-			&i.ThumbnailContentType,
 			&i.Comment,
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.IsCurrent,
 			&i.DeletedAt,
+			&i.ThumbnailContentType,
 			&i.VariantCount,
 		); err != nil {
 			return nil, err

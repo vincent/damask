@@ -97,6 +97,22 @@ jobs:
       - name: Assert backend and frontend types are in sync
         run: git diff --exit-code cmd/server/web/src/lib/api/types.gen.ts
 
+  check-sqlc-gen:
+    name: Check (sqlc gen)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Install sqlc
+        run: go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0
+      - name: Regenerate
+        run: sqlc generate -f internal/db/sqlc.yaml
+      - name: Assert generated code matches migrations and queries
+        run: git diff --exit-code internal/db/gen
+
   build-frontend:
     name: Build (SvelteKit)
     runs-on: ubuntu-latest
