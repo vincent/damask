@@ -104,6 +104,29 @@ Never edit generated files directly — they are overwritten on the next `make g
 
 The migrations are the only hand-edited schema source; sqlc reads them directly. CI (`check-sqlc-gen`) pins sqlc to v1.30.0 and fails if `internal/db/gen` is stale, so install the same version locally: `go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0`.
 
+## Writing tests
+
+Tests that touch the database run against real SQLite through the same `db.Open` the server uses (all migrations, WAL, `busy_timeout`, `foreign_keys(1)`, split writer/reader pools). Do not open a database any other way, except in `internal/db` tests of `Open`/migrations themselves.
+
+| Need                                   | Use                                                     |
+| -------------------------------------- | ------------------------------------------------------- |
+| A migrated database                    | `testdb.New(t)` (`internal/testdb`), closed on cleanup  |
+| The production repositories            | `stores.New(t)` (`internal/testdb/stores`) returns `(*db.DB, app.Stores)` |
+| Rows to work with                      | `fx.*` (`internal/testdb/fx`)                           |
+
+```go
+d, st := stores.New(t)
+ws := fx.Workspace(t, d, fx.WorkspaceOpts{Name: "Acme"})
+p  := fx.Project(t, d, fx.ProjectOpts{WorkspaceID: ws.ID})
+a  := fx.Asset(t, d, fx.AssetOpts{WorkspaceID: ws.ID, ProjectID: &p.ID})
+svc := service.NewTagService(st.Tag, audit.NopWriter{}, service.TagServiceDeps{Assets: st.Asset})
+```
+
+- `testdb.New` migrates a template database once per test binary (~0.5 s) and copies it for each call (~7 ms), so per-test cost stays small. Migrations are never skipped.
+- `fx` functions insert through the sqlc `Queries` (`d.WQ`), never through the repository under test. Each returns the inserted row, defaults every NOT NULL column, creates missing parents (an `fx.Asset` without `WorkspaceID` creates a workspace), and generates IDs unless you pass one. Foreign keys are enforced, so seed the workspace/asset a hard-coded ID refers to. Add a fixture only when a test needs it.
+- `stores` imports `internal/app`, so it only works from external test packages (`package foo_test`) and packages `internal/app` does not import. Tests inside a package `internal/app` depends on (for example `internal/queue`) use `testdb.New` and construct what they need directly, such as `queue.New(d.WQ, n)` or `reposqlc.NewTagRepo(d)`.
+- Install a recording OpenTelemetry tracer provider *after* the database is opened; otelsql panics on some migration statements while a span is recording.
+
 ## Structure
 
 ```

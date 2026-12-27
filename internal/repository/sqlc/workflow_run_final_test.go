@@ -4,18 +4,14 @@ import (
 	"errors"
 	"testing"
 
-	"damask/server/internal/db"
 	"damask/server/internal/repository"
 	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb"
 )
 
 func TestWorkflowRunSetFinal_OnlyIfStatusIn(t *testing.T) {
-	d, err := db.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	_, err = d.Writer.ExecContext(t.Context(), `
+	d := testdb.New(t)
+	_, err := d.Writer.ExecContext(t.Context(), `
 		INSERT INTO workspaces (id, name) VALUES ('w', 'Test');
 		INSERT INTO users (id, email, password_hash, name) VALUES ('u', 'u@example.com', 'x', 'U');
 		INSERT INTO workflows (id, workspace_id, name, trigger_type, graph, created_by)
@@ -66,12 +62,8 @@ func TestWorkflowRunSetFinal_OnlyIfStatusIn(t *testing.T) {
 }
 
 func TestWorkflowRunSettleStep_OnlyTheFirstCallWins(t *testing.T) {
-	d, err := db.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	_, err = d.Writer.ExecContext(t.Context(), `
+	d := testdb.New(t)
+	_, err := d.Writer.ExecContext(t.Context(), `
 		INSERT INTO workspaces (id, name) VALUES ('w', 'Test');
 		INSERT INTO users (id, email, password_hash, name) VALUES ('u', 'u@example.com', 'x', 'U');
 		INSERT INTO workflows (id, workspace_id, name, trigger_type, graph, created_by)

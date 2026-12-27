@@ -2,13 +2,13 @@ package queue
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"testing"
 
-	dbpkg "damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/telemetry"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -86,23 +86,18 @@ func TestWorker_JobChildSpansParentUnderJobSpan(t *testing.T) {
 
 func newTelemetryQueue(t *testing.T) (*Queue, *tracetest.SpanRecorder) {
 	t.Helper()
+	// Open the database before installing a recording tracer provider: with a
+	// recording span, otelsql dereferences the nil driver.Result that the
+	// sqlite driver returns for some migration statements and panics.
+	d := testdb.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1", Name: "Test"})
+
 	recorder := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	otel.SetTracerProvider(tp)
 	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 
-	sqlDB, err := sql.Open("sqlite", ":memory:?_foreign_keys=ON")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err = dbpkg.RunMigrations(sqlDB); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	if _, err = sqlDB.Exec(`INSERT INTO workspaces (id, name) VALUES ('ws_1', 'Test')`); err != nil {
-		t.Fatalf("insert workspace: %v", err)
-	}
-	return New(dbgen.New(sqlDB), 1), recorder
+	return New(d.WQ, 1), recorder
 }
 
 func mustEnqueue(t *testing.T, q *Queue, jobType string) {

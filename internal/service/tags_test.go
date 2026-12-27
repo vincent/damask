@@ -5,25 +5,47 @@ import (
 	"errors"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
 	"damask/server/internal/systemtags"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
-func newTagSvc(t *testing.T) (service.TagService, *memory.RealTagRepo) {
+// newTagEnv returns the production repositories over a fresh migrated test
+// database, with the workspaces and assets the tests below refer to by ID.
+func newTagEnv(t *testing.T) app.Stores {
 	t.Helper()
-	repo := memory.NewRealTagRepo()
-	return service.NewTagService(repo, audit.NopWriter{}), repo
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_A", "ws_B"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	for _, id := range []string{"ast_1", "ast_2"} {
+		fx.Asset(t, d, fx.AssetOpts{
+			ID:               id,
+			WorkspaceID:      "ws_1",
+			OriginalFilename: "photo.jpg",
+			StorageKey:       "ws_1/" + id + "/original/photo.jpg",
+			MimeType:         "image/jpeg",
+		})
+	}
+	return st
+}
+
+func newTagSvc(t *testing.T) (service.TagService, repository.TagRepository) {
+	t.Helper()
+	st := newTagEnv(t)
+	return service.NewTagService(st.Tag, audit.NopWriter{}), st.Tag
 }
 
 func newTagSvcSpy(t *testing.T) (service.TagService, *spyWriter) {
 	t.Helper()
 	spy := newSpy()
-	repo := memory.NewRealTagRepo()
-	return service.NewTagService(repo, spy), spy
+	st := newTagEnv(t)
+	return service.NewTagService(st.Tag, spy), spy
 }
 
 // --- Create ---
@@ -140,18 +162,10 @@ func TestTagService_RemoveFromAsset_OK(t *testing.T) {
 }
 
 func TestTagService_AddToAsset_DispatchesWorkflowTrigger(t *testing.T) {
-	repo := memory.NewRealTagRepo()
-	assets := memory.NewAssetRepo()
-	assets.Seed(repository.Asset{
-		ID:               "ast_1",
-		WorkspaceID:      "ws_1",
-		OriginalFilename: "photo.jpg",
-		StorageKey:       "ws_1/ast_1/original/photo.jpg",
-		MimeType:         "image/jpeg",
-	})
+	st := newTagEnv(t)
 	triggers := &triggerSpy{}
-	svc := service.NewTagService(repo, audit.NopWriter{}, service.TagServiceDeps{
-		Assets:   assets,
+	svc := service.NewTagService(st.Tag, audit.NopWriter{}, service.TagServiceDeps{
+		Assets:   st.Asset,
 		Triggers: triggers,
 	})
 
@@ -460,7 +474,6 @@ func TestTagService_ResolveSystemTag_InvalidTag(t *testing.T) {
 func TestTagService_ResolveSystemTag_NotFound(t *testing.T) {
 	t.Parallel()
 	svc, _ := newTagSvc(t)
-	// memory repo always returns ErrNotFound for FindAsset* methods
 	_, err := svc.ResolveSystemTag(context.Background(), "ws_1", systemtags.Watermark, service.SystemTagScope{})
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound when no asset tagged, got %v", err)

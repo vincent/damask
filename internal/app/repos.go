@@ -6,62 +6,65 @@ import (
 	reposqlc "damask/server/internal/repository/sqlc"
 )
 
-// repos groups every repository constructed from database. Splitting this
-// out of Build keeps Build itself focused on wiring services together.
-type repos struct {
-	workspace       repository.WorkspaceRepository
-	asset           repository.AssetRepository
-	tag             repository.TagRepository
-	field           repository.FieldRepository
-	user            repository.UserRepository
-	version         repository.VersionRepository
-	variant         repository.VariantRepository
-	assetField      repository.AssetFieldRepository
-	workflow        repository.WorkflowRepository
-	workflowRun     repository.WorkflowRunRepository
-	workflowWebhook repository.WorkflowWebhookRepository
-	project         repository.ProjectRepository
-	folder          repository.FolderRepository
-	collection      repository.CollectionRepository
-	share           repository.ShareRepository
-	projectField    repository.ProjectFieldRepository
-	embedToken      repository.EmbedTokenRepository
-	apiToken        repository.APITokenRepository
-	publish         repository.PublishRepository
-	recipe          repository.RecipeRepository
-	ingress         repository.IngressRepository
-	textTrack       repository.TextTrackRepository
-	auditLog        repository.AuditLogRepository
-	autoTagSug      repository.AutoTagSuggestionRepository
-	storageStats    repository.StorageStatsRepository
+// Stores groups every production repository constructed over one database.
+// Splitting this out of Build keeps Build focused on wiring services together,
+// and lets tests build the same repositories production does (see
+// internal/testdb).
+type Stores struct {
+	Workspace       repository.WorkspaceRepository
+	Asset           repository.AssetRepository
+	Tag             repository.TagRepository
+	Field           repository.FieldRepository
+	User            repository.UserRepository
+	Version         repository.VersionRepository
+	Variant         repository.VariantRepository
+	AssetField      repository.AssetFieldRepository
+	Workflow        repository.WorkflowRepository
+	WorkflowRun     repository.WorkflowRunRepository
+	WorkflowWebhook repository.WorkflowWebhookRepository
+	Project         repository.ProjectRepository
+	Folder          repository.FolderRepository
+	Collection      repository.CollectionRepository
+	Share           repository.ShareRepository
+	ProjectField    repository.ProjectFieldRepository
+	EmbedToken      repository.EmbedTokenRepository
+	APIToken        repository.APITokenRepository
+	Publish         repository.PublishRepository
+	Recipe          repository.RecipeRepository
+	Ingress         repository.IngressRepository
+	TextTrack       repository.TextTrackRepository
+	AuditLog        repository.AuditLogRepository
+	AutoTagSug      repository.AutoTagSuggestionRepository
+	StorageStats    repository.StorageStatsRepository
 }
 
-func buildRepos(database *db.DB) repos {
-	return repos{
-		workspace:       reposqlc.NewWorkspaceRepo(database),
-		asset:           reposqlc.NewAssetRepo(database),
-		tag:             reposqlc.NewTagRepo(database),
-		field:           reposqlc.NewFieldRepo(database),
-		user:            reposqlc.NewUserRepo(database),
-		version:         reposqlc.NewVersionRepo(database),
-		variant:         reposqlc.NewVariantRepo(database),
-		assetField:      reposqlc.NewAssetFieldRepo(database),
-		workflow:        reposqlc.NewWorkflowRepo(database),
-		workflowRun:     reposqlc.NewWorkflowRunRepo(database),
-		workflowWebhook: reposqlc.NewWorkflowWebhookRepo(database),
-		project:         reposqlc.NewProjectRepo(database),
-		folder:          reposqlc.NewFolderRepo(database),
-		collection:      reposqlc.NewCollectionRepo(database),
-		share:           reposqlc.NewShareRepo(database),
-		projectField:    reposqlc.NewProjectFieldRepo(database),
-		embedToken:      reposqlc.NewEmbedTokenRepo(database),
-		apiToken:        reposqlc.NewAPITokenRepo(database),
-		publish:         reposqlc.NewPublishRepo(database),
-		recipe:          reposqlc.NewRecipeRepo(database),
-		ingress:         reposqlc.NewIngressRepo(database),
-		textTrack:       reposqlc.NewTextTrackRepo(database),
-		auditLog:        reposqlc.NewAuditLogRepo(database),
-		autoTagSug:      reposqlc.NewAutoTagSuggestionRepo(database),
-		storageStats:    reposqlc.NewStorageStatsRepo(database),
+// NewStores constructs every production repository over database.
+func NewStores(database *db.DB) Stores {
+	return Stores{
+		Workspace:       reposqlc.NewWorkspaceRepo(database),
+		Asset:           reposqlc.NewAssetRepo(database),
+		Tag:             reposqlc.NewTagRepo(database),
+		Field:           reposqlc.NewFieldRepo(database),
+		User:            reposqlc.NewUserRepo(database),
+		Version:         reposqlc.NewVersionRepo(database),
+		Variant:         reposqlc.NewVariantRepo(database),
+		AssetField:      reposqlc.NewAssetFieldRepo(database),
+		Workflow:        reposqlc.NewWorkflowRepo(database),
+		WorkflowRun:     reposqlc.NewWorkflowRunRepo(database),
+		WorkflowWebhook: reposqlc.NewWorkflowWebhookRepo(database),
+		Project:         reposqlc.NewProjectRepo(database),
+		Folder:          reposqlc.NewFolderRepo(database),
+		Collection:      reposqlc.NewCollectionRepo(database),
+		Share:           reposqlc.NewShareRepo(database),
+		ProjectField:    reposqlc.NewProjectFieldRepo(database),
+		EmbedToken:      reposqlc.NewEmbedTokenRepo(database),
+		APIToken:        reposqlc.NewAPITokenRepo(database),
+		Publish:         reposqlc.NewPublishRepo(database),
+		Recipe:          reposqlc.NewRecipeRepo(database),
+		Ingress:         reposqlc.NewIngressRepo(database),
+		TextTrack:       reposqlc.NewTextTrackRepo(database),
+		AuditLog:        reposqlc.NewAuditLogRepo(database),
+		AutoTagSug:      reposqlc.NewAutoTagSuggestionRepo(database),
+		StorageStats:    reposqlc.NewStorageStatsRepo(database),
 	}
 }
