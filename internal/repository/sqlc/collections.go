@@ -11,16 +11,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type collectionRepo struct {
+// CollectionRepo handles persistence for Collection records.
+type CollectionRepo struct {
 	d *db.DB
 }
 
-// NewCollectionRepo returns a repository.CollectionRepository backed by sqlc-generated queries.
-func NewCollectionRepo(d *db.DB) repository.CollectionRepository {
-	return &collectionRepo{d: d}
+// NewCollectionRepo returns a CollectionRepo backed by sqlc-generated queries.
+func NewCollectionRepo(d *db.DB) *CollectionRepo {
+	return &CollectionRepo{d: d}
 }
 
-func (r *collectionRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Collection, error) {
+func (r *CollectionRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Collection, error) {
 	row, err := r.d.RQ.GetCollection(ctx, dbgen.GetCollectionParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -40,7 +41,7 @@ func (r *collectionRepo) GetByID(ctx context.Context, workspaceID, id string) (r
 	return col, nil
 }
 
-func (r *collectionRepo) List(ctx context.Context, workspaceID string) ([]repository.Collection, error) {
+func (r *CollectionRepo) List(ctx context.Context, workspaceID string) ([]repository.Collection, error) {
 	rows, err := r.d.RQ.ListCollections(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -61,7 +62,7 @@ func (r *collectionRepo) List(ctx context.Context, workspaceID string) ([]reposi
 	return out, nil
 }
 
-func (r *collectionRepo) Create(ctx context.Context, c repository.Collection) (repository.Collection, error) {
+func (r *CollectionRepo) Create(ctx context.Context, c repository.Collection) (repository.Collection, error) {
 	row, err := r.d.WQ.CreateCollection(ctx, dbgen.CreateCollectionParams{
 		ID:          c.ID,
 		WorkspaceID: c.WorkspaceID,
@@ -75,7 +76,7 @@ func (r *collectionRepo) Create(ctx context.Context, c repository.Collection) (r
 	return toCollection(row), nil
 }
 
-func (r *collectionRepo) Update(ctx context.Context, c repository.Collection) (repository.Collection, error) {
+func (r *CollectionRepo) Update(ctx context.Context, c repository.Collection) (repository.Collection, error) {
 	row, err := r.d.WQ.UpdateCollection(ctx, dbgen.UpdateCollectionParams{
 		ID:          c.ID,
 		WorkspaceID: c.WorkspaceID,
@@ -97,14 +98,14 @@ func (r *collectionRepo) Update(ctx context.Context, c repository.Collection) (r
 	return col, nil
 }
 
-func (r *collectionRepo) Delete(ctx context.Context, workspaceID, id string) error {
+func (r *CollectionRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteCollection(ctx, dbgen.DeleteCollectionParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
 	})
 }
 
-func (r *collectionRepo) AddAsset(ctx context.Context, collectionID, assetID string) error {
+func (r *CollectionRepo) AddAsset(ctx context.Context, collectionID, assetID string) error {
 	return r.d.WQ.AddCollectionAsset(ctx, dbgen.AddCollectionAssetParams{
 		CollectionID:   collectionID,
 		AssetID:        assetID,
@@ -112,14 +113,15 @@ func (r *collectionRepo) AddAsset(ctx context.Context, collectionID, assetID str
 	})
 }
 
-func (r *collectionRepo) RemoveAsset(ctx context.Context, collectionID, assetID string) error {
+func (r *CollectionRepo) RemoveAsset(ctx context.Context, collectionID, assetID string) error {
 	return r.d.WQ.RemoveCollectionAsset(ctx, dbgen.RemoveCollectionAssetParams{
 		CollectionID: collectionID,
 		AssetID:      assetID,
 	})
 }
 
-func (r *collectionRepo) ListForAsset(
+// ListForAsset returns all collections (with asset counts) that contain the asset.
+func (r *CollectionRepo) ListForAsset(
 	ctx context.Context,
 	workspaceID, assetID string,
 ) ([]repository.Collection, error) {
@@ -146,7 +148,8 @@ func (r *collectionRepo) ListForAsset(
 	return out, nil
 }
 
-func (r *collectionRepo) CountAssets(ctx context.Context, collectionID string) (int64, error) {
+// CountAssets returns the number of assets in the collection.
+func (r *CollectionRepo) CountAssets(ctx context.Context, collectionID string) (int64, error) {
 	row := r.d.R().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM collection_assets WHERE collection_id = ?`,
 		collectionID,
@@ -158,7 +161,8 @@ func (r *collectionRepo) CountAssets(ctx context.Context, collectionID string) (
 	return count, nil
 }
 
-func (r *collectionRepo) ListAssetIDs(ctx context.Context, collectionID string) ([]string, error) {
+// ListAssetIDs returns the asset IDs in the collection.
+func (r *CollectionRepo) ListAssetIDs(ctx context.Context, collectionID string) ([]string, error) {
 	rows, err := r.d.RQ.ListCollectionAssets(ctx, collectionID)
 	if err != nil {
 		return nil, err
