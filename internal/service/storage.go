@@ -8,6 +8,7 @@ import (
 
 	"damask/server/internal/ingress"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 )
 
 const (
@@ -78,12 +79,12 @@ type StorageService interface {
 }
 
 type storageService struct {
-	repo       repository.StorageStatsRepository
+	repo       *reposqlc.StorageStatsRepo
 	usageCache cache.Cache[string, *WorkspaceStorageUsage]
 }
 
 // NewStorageService constructs a StorageService with a 60-second TTL cache.
-func NewStorageService(repo repository.StorageStatsRepository) StorageService {
+func NewStorageService(repo *reposqlc.StorageStatsRepo) StorageService {
 	c := cache.NewCache[string, *WorkspaceStorageUsage]().
 		WithMaxKeys(usageCacheSize).
 		WithTTL(usageCacheTTL)

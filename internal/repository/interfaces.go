@@ -675,16 +675,6 @@ type UpdateIngressLogEntryParams struct {
 	Error   *string
 }
 
-// StorageStatsRepository handles the read-only aggregate queries backing workspace
-// storage usage/limit reporting. Named "StorageStats" (not "Storage") to avoid
-// colliding with internal/storage.Storage, the asset-bytes storage abstraction.
-type StorageStatsRepository interface {
-	GetByProjectAndType(ctx context.Context, workspaceID string) ([]StorageProjectTypeRow, error)
-	GetFolderCountsByProject(ctx context.Context, workspaceID string) ([]StorageFolderCountRow, error)
-	GetStorageLimitBytes(ctx context.Context, workspaceID string) (*int64, error)
-	GetByFolder(ctx context.Context, workspaceID, projectID string) ([]StorageFolderRow, error)
-}
-
 // StorageProjectTypeRow is one (project, asset_type) storage aggregate row.
 type StorageProjectTypeRow struct {
 	ProjectID     *string
