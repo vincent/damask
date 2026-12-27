@@ -68,7 +68,8 @@ Concrete constructors (step 1), one repository per PR:
 - [x] `OAuthRepo` (was `OAuthConnectionRepository`)
 - [x] `ExportConfigRepo`
 - [x] `ExportRunRepo`
-- [ ] Remaining, fewest consumers first: `ProjectField`, then the 3-5 file repos, then `Workflow`, `WorkflowRun`, `Workspace`, `Version`, `Asset`. Delete `interfaces.go` with the last one.
+- [x] `ProjectFieldRepo`
+- [ ] Remaining, fewest consumers first: then the 3-5 file repos, then `Workflow`, `WorkflowRun`, `Workspace`, `Version`, `Asset`. Delete `interfaces.go` with the last one.
 
 ## Gate / Acceptance
 

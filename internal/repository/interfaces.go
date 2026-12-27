@@ -228,21 +228,10 @@ type EnsureSystemFieldParams struct {
 }
 
 // AssetFieldRepository handles persistence for asset field values.
-//
-//nolint:iface // asset and project values are separate domains that happen to share a shape.
 type AssetFieldRepository interface {
 	GetValues(ctx context.Context, assetID string) ([]FieldValue, error)
 	DeleteValue(ctx context.Context, assetID, fieldID string) error
 	UpsertValue(ctx context.Context, assetID string, p SetFieldValueParams) error
-}
-
-// ProjectFieldRepository handles persistence for project field values.
-//
-//nolint:iface // asset and project values are separate domains that happen to share a shape.
-type ProjectFieldRepository interface {
-	GetValues(ctx context.Context, projectID string) ([]FieldValue, error)
-	DeleteValue(ctx context.Context, projectID, fieldID string) error
-	UpsertValue(ctx context.Context, projectID string, p SetFieldValueParams) error
 }
 
 // VariantRepository handles persistence for asset variant records.
