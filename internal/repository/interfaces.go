@@ -145,51 +145,6 @@ type WorkspaceRepository interface {
 	ListByUserID(ctx context.Context, userID string) ([]WorkspaceWithRole, error)
 }
 
-// UserRepository handles persistence for User records.
-type UserRepository interface {
-	GetByID(ctx context.Context, id string) (User, error)
-	GetByEmail(ctx context.Context, email string) (User, error)
-	Create(ctx context.Context, u User) (User, error)
-	Update(ctx context.Context, u User) (User, error)
-	UpdateProfile(ctx context.Context, id, displayName string) (User, error)
-	UpdateAvatarKey(ctx context.Context, id, storageKey string) (User, error)
-	ClearAvatarKey(ctx context.Context, id string) (User, error)
-	SetPassword(ctx context.Context, id, passwordHash string) error
-	SetAuthMethods(ctx context.Context, id, authMethods string) (User, error)
-	SetPendingEmail(ctx context.Context, id, email string) error
-	ClearPendingEmail(ctx context.Context, id string) error
-	ConfirmEmailChange(ctx context.Context, id, pendingEmail string) (User, error)
-	SoftDelete(ctx context.Context, id string) error
-	AnonymizeDeletedUser(ctx context.Context, id string) error
-	HardDelete(ctx context.Context, id string) error
-	// GetByGoogleID returns the user linked to this Google sub ID.
-	GetByGoogleID(ctx context.Context, googleUserID string) (User, error)
-	// GetByCanvaID returns the user linked to this Canva user ID.
-	GetByCanvaID(ctx context.Context, canvaUserID string) (User, error)
-	// GetByOIDC returns the user linked to this OIDC issuer+sub pair.
-	GetByOIDC(ctx context.Context, issuer, sub string) (User, error)
-	// CreateWithGoogle creates a new user with a Google identity in one query.
-	CreateWithGoogle(ctx context.Context, u User) (User, error)
-	// CreateWithOIDC creates a new user with an OIDC identity in one query.
-	CreateWithOIDC(ctx context.Context, u User) (User, error)
-	// CreateWithCanva creates a new user with a Canva identity in one query.
-	CreateWithCanva(ctx context.Context, u User) (User, error)
-	// LinkGoogle sets google_user_id + avatar_url + auth_methods on an existing user.
-	LinkGoogle(ctx context.Context, u User) (User, error)
-	// LinkOIDC sets oidc_issuer + oidc_sub + avatar_url + auth_methods on an existing user.
-	LinkOIDC(ctx context.Context, u User) (User, error)
-	// LinkCanva sets canva_user_id + avatar_url + auth_methods on an existing user.
-	LinkCanva(ctx context.Context, u User) (User, error)
-	// UnlinkGoogle clears google_user_id and updates auth_methods.
-	UnlinkGoogle(ctx context.Context, u User) (User, error)
-	// UnlinkOIDC clears oidc_sub/oidc_issuer and updates auth_methods.
-	UnlinkOIDC(ctx context.Context, u User) (User, error)
-	// UnlinkCanva clears canva_user_id and updates auth_methods.
-	UnlinkCanva(ctx context.Context, u User) (User, error)
-	// ListWorkspaceIDs returns the workspace IDs the user belongs to (ordered by join date).
-	ListWorkspaceIDs(ctx context.Context, userID string) ([]string, error)
-}
-
 // WorkflowRepository handles persistence for workflow definitions.
 type WorkflowRepository interface {
 	GetByID(ctx context.Context, workspaceID, id string) (Workflow, error)

@@ -100,13 +100,13 @@ type sharePublicService struct {
 	mailer   interface {
 		SendCommentPosted(ctx context.Context, workspaceID, assetID, ownerEmail, authorName, shareLabel, body string) error
 	}
-	users repository.UserRepository
+	users *reposqlc.UserRepo
 }
 
 // NewSharePublicService returns a SharePublicService.
 func NewSharePublicService(
 	shares *reposqlc.ShareRepo,
-	users repository.UserRepository,
+	users *reposqlc.UserRepo,
 	variants variantMentionResolver,
 	mailer interface {
 		SendCommentPosted(ctx context.Context, workspaceID, assetID, ownerEmail, authorName, shareLabel, body string) error

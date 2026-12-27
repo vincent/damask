@@ -13,7 +13,7 @@ type Stores struct {
 	Asset           repository.AssetRepository
 	Tag             *TagRepo
 	Field           *FieldRepo
-	User            repository.UserRepository
+	User            *UserRepo
 	Version         repository.VersionRepository
 	Variant         repository.VariantRepository
 	AssetField      *AssetFieldRepo

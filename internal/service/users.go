@@ -98,7 +98,7 @@ var ErrUnsupportedAvatarType = errors.New("unsupported avatar type")
 var ErrAvatarStorage = errors.New("avatar storage failure")
 
 type userService struct {
-	users      repository.UserRepository
+	users      *reposqlc.UserRepo
 	workspaces repository.WorkspaceRepository
 	stor       storage.Storage
 	tx         Transactor
@@ -106,7 +106,7 @@ type userService struct {
 
 // NewUserService returns a UserService.
 func NewUserService(
-	users repository.UserRepository,
+	users *reposqlc.UserRepo,
 	workspaces repository.WorkspaceRepository,
 	stor storage.Storage,
 	tx Transactor,
@@ -545,7 +545,7 @@ type oauthProvider struct {
 	lookupByID func(ctx context.Context) (repository.User, error)
 	applyID    func(u *repository.User)
 	linkUser   func(ctx context.Context, u repository.User) (repository.User, error)
-	createUser func(ctx context.Context, txUsers repository.UserRepository, u repository.User) (repository.User, error)
+	createUser func(ctx context.Context, txUsers *reposqlc.UserRepo, u repository.User) (repository.User, error)
 }
 
 func (s *userService) UpsertOIDCUser(ctx context.Context, p UpsertOIDCUserParams) (*OIDCUserDTO, error) {
@@ -573,7 +573,7 @@ func (s *userService) UpsertOIDCUser(ctx context.Context, p UpsertOIDCUserParams
 			}
 			return s.users.LinkOIDC(ctx, u)
 		},
-		createUser: func(ctx context.Context, txUsers repository.UserRepository, u repository.User) (repository.User, error) {
+		createUser: func(ctx context.Context, txUsers *reposqlc.UserRepo, u repository.User) (repository.User, error) {
 			if p.IsGoogle {
 				return txUsers.CreateWithGoogle(ctx, u)
 			}
@@ -604,7 +604,7 @@ func (s *userService) UpsertCanvaUser(ctx context.Context, p UpsertCanvaUserPara
 		linkUser: func(ctx context.Context, u repository.User) (repository.User, error) {
 			return s.users.LinkCanva(ctx, u)
 		},
-		createUser: func(ctx context.Context, txUsers repository.UserRepository, u repository.User) (repository.User, error) {
+		createUser: func(ctx context.Context, txUsers *reposqlc.UserRepo, u repository.User) (repository.User, error) {
 			return txUsers.CreateWithCanva(ctx, u)
 		},
 	}
