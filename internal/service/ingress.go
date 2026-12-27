@@ -117,7 +117,7 @@ type ReorderRuleEntry struct {
 
 type ingressService struct {
 	repo      *reposqlc.IngressRepo
-	users     repository.UserRepository
+	users     *reposqlc.UserRepo
 	appSecret string
 	q         queue.JobQueue
 	mailer    mail.Mailer
@@ -126,7 +126,7 @@ type ingressService struct {
 // NewIngressService returns an IngressService.
 func NewIngressService(
 	repo *reposqlc.IngressRepo,
-	users repository.UserRepository,
+	users *reposqlc.UserRepo,
 	appSecret string,
 	q queue.JobQueue,
 	mailer mail.Mailer,

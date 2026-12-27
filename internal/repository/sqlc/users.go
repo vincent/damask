@@ -11,7 +11,8 @@ import (
 	"damask/server/internal/repository"
 )
 
-type userRepo struct {
+// UserRepo handles persistence for User records.
+type UserRepo struct {
 	d *db.DB
 	// writerDB/readerDB carry the raw-SQL handles used by getOne (reads) and
 	// the hand-rolled UPDATE/DELETE statements (writes). Both are the open
@@ -20,12 +21,12 @@ type userRepo struct {
 	readerDB rawDB
 }
 
-// NewUserRepo returns a repository.UserRepository backed by sqlc-generated queries.
-func NewUserRepo(d *db.DB) repository.UserRepository {
-	return &userRepo{d: d, writerDB: d.W(), readerDB: d.R()}
+// NewUserRepo returns an UserRepo backed by sqlc-generated queries.
+func NewUserRepo(d *db.DB) *UserRepo {
+	return &UserRepo{d: d, writerDB: d.W(), readerDB: d.R()}
 }
 
-func (r *userRepo) GetByID(ctx context.Context, id string) (repository.User, error) {
+func (r *UserRepo) GetByID(ctx context.Context, id string) (repository.User, error) {
 	return r.getOne(
 		ctx,
 		`SELECT id, email, password_hash, name, created_at, updated_at, oidc_sub, oidc_issuer, canva_user_id, google_user_id, avatar_url, auth_methods, avatar_storage_key, pending_email, display_name, deleted_at FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
@@ -33,7 +34,7 @@ func (r *userRepo) GetByID(ctx context.Context, id string) (repository.User, err
 	)
 }
 
-func (r *userRepo) GetByEmail(ctx context.Context, email string) (repository.User, error) {
+func (r *UserRepo) GetByEmail(ctx context.Context, email string) (repository.User, error) {
 	return r.getOne(
 		ctx,
 		`SELECT id, email, password_hash, name, created_at, updated_at, oidc_sub, oidc_issuer, canva_user_id, google_user_id, avatar_url, auth_methods, avatar_storage_key, pending_email, display_name, deleted_at FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
@@ -41,7 +42,7 @@ func (r *userRepo) GetByEmail(ctx context.Context, email string) (repository.Use
 	)
 }
 
-func (r *userRepo) Create(ctx context.Context, u repository.User) (repository.User, error) {
+func (r *UserRepo) Create(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.CreateUser(ctx, dbgen.CreateUserParams{
 		ID:           u.ID,
 		Email:        u.Email,
@@ -54,11 +55,11 @@ func (r *userRepo) Create(ctx context.Context, u repository.User) (repository.Us
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) Update(ctx context.Context, u repository.User) (repository.User, error) {
+func (r *UserRepo) Update(ctx context.Context, u repository.User) (repository.User, error) {
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) UpdateProfile(ctx context.Context, id, displayName string) (repository.User, error) {
+func (r *UserRepo) UpdateProfile(ctx context.Context, id, displayName string) (repository.User, error) {
 	if _, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET display_name = ?, updated_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`,
@@ -70,7 +71,7 @@ func (r *userRepo) UpdateProfile(ctx context.Context, id, displayName string) (r
 	return r.GetByID(ctx, id)
 }
 
-func (r *userRepo) UpdateAvatarKey(ctx context.Context, id, storageKey string) (repository.User, error) {
+func (r *UserRepo) UpdateAvatarKey(ctx context.Context, id, storageKey string) (repository.User, error) {
 	if _, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET avatar_storage_key = ?, updated_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`,
@@ -82,7 +83,7 @@ func (r *userRepo) UpdateAvatarKey(ctx context.Context, id, storageKey string) (
 	return r.GetByID(ctx, id)
 }
 
-func (r *userRepo) ClearAvatarKey(ctx context.Context, id string) (repository.User, error) {
+func (r *UserRepo) ClearAvatarKey(ctx context.Context, id string) (repository.User, error) {
 	if _, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET avatar_storage_key = NULL, updated_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`,
@@ -93,7 +94,7 @@ func (r *userRepo) ClearAvatarKey(ctx context.Context, id string) (repository.Us
 	return r.GetByID(ctx, id)
 }
 
-func (r *userRepo) SetPassword(ctx context.Context, id, passwordHash string) error {
+func (r *UserRepo) SetPassword(ctx context.Context, id, passwordHash string) error {
 	_, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`,
@@ -103,7 +104,7 @@ func (r *userRepo) SetPassword(ctx context.Context, id, passwordHash string) err
 	return err
 }
 
-func (r *userRepo) SetAuthMethods(ctx context.Context, id, authMethods string) (repository.User, error) {
+func (r *UserRepo) SetAuthMethods(ctx context.Context, id, authMethods string) (repository.User, error) {
 	if _, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET auth_methods = ?, updated_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`,
@@ -115,7 +116,7 @@ func (r *userRepo) SetAuthMethods(ctx context.Context, id, authMethods string) (
 	return r.GetByID(ctx, id)
 }
 
-func (r *userRepo) SetPendingEmail(ctx context.Context, id, email string) error {
+func (r *UserRepo) SetPendingEmail(ctx context.Context, id, email string) error {
 	_, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET pending_email = ?, updated_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`,
@@ -125,7 +126,7 @@ func (r *userRepo) SetPendingEmail(ctx context.Context, id, email string) error 
 	return err
 }
 
-func (r *userRepo) ClearPendingEmail(ctx context.Context, id string) error {
+func (r *UserRepo) ClearPendingEmail(ctx context.Context, id string) error {
 	_, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET pending_email = NULL, updated_at = datetime('now') WHERE id = ?`,
@@ -134,7 +135,7 @@ func (r *userRepo) ClearPendingEmail(ctx context.Context, id string) error {
 	return err
 }
 
-func (r *userRepo) ConfirmEmailChange(ctx context.Context, id, pendingEmail string) (repository.User, error) {
+func (r *UserRepo) ConfirmEmailChange(ctx context.Context, id, pendingEmail string) (repository.User, error) {
 	if _, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET email = pending_email, pending_email = NULL, updated_at = datetime('now') WHERE id = ? AND pending_email = ? AND deleted_at IS NULL`,
@@ -146,7 +147,7 @@ func (r *userRepo) ConfirmEmailChange(ctx context.Context, id, pendingEmail stri
 	return r.GetByID(ctx, id)
 }
 
-func (r *userRepo) SoftDelete(ctx context.Context, id string) error {
+func (r *UserRepo) SoftDelete(ctx context.Context, id string) error {
 	_, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`,
@@ -155,7 +156,7 @@ func (r *userRepo) SoftDelete(ctx context.Context, id string) error {
 	return err
 }
 
-func (r *userRepo) AnonymizeDeletedUser(ctx context.Context, id string) error {
+func (r *UserRepo) AnonymizeDeletedUser(ctx context.Context, id string) error {
 	_, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE users SET email = 'deleted_' || id || '@deleted.invalid', display_name = 'Deleted user', password_hash = '', avatar_storage_key = NULL, avatar_url = NULL, pending_email = NULL, auth_methods = '[]', updated_at = datetime('now') WHERE id = ?`,
@@ -164,12 +165,13 @@ func (r *userRepo) AnonymizeDeletedUser(ctx context.Context, id string) error {
 	return err
 }
 
-func (r *userRepo) HardDelete(ctx context.Context, id string) error {
+func (r *UserRepo) HardDelete(ctx context.Context, id string) error {
 	_, err := r.writerDB.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
 	return err
 }
 
-func (r *userRepo) GetByGoogleID(ctx context.Context, googleUserID string) (repository.User, error) {
+// GetByGoogleID returns the user linked to this Google sub ID.
+func (r *UserRepo) GetByGoogleID(ctx context.Context, googleUserID string) (repository.User, error) {
 	return r.getOne(
 		ctx,
 		`SELECT id, email, password_hash, name, created_at, updated_at, oidc_sub, oidc_issuer, canva_user_id, google_user_id, avatar_url, auth_methods, avatar_storage_key, pending_email, display_name, deleted_at FROM users WHERE google_user_id = ? AND deleted_at IS NULL LIMIT 1`,
@@ -177,7 +179,8 @@ func (r *userRepo) GetByGoogleID(ctx context.Context, googleUserID string) (repo
 	)
 }
 
-func (r *userRepo) GetByCanvaID(ctx context.Context, canvaUserID string) (repository.User, error) {
+// GetByCanvaID returns the user linked to this Canva user ID.
+func (r *UserRepo) GetByCanvaID(ctx context.Context, canvaUserID string) (repository.User, error) {
 	return r.getOne(
 		ctx,
 		`SELECT id, email, password_hash, name, created_at, updated_at, oidc_sub, oidc_issuer, canva_user_id, google_user_id, avatar_url, auth_methods, avatar_storage_key, pending_email, display_name, deleted_at FROM users WHERE canva_user_id = ? AND deleted_at IS NULL LIMIT 1`,
@@ -185,7 +188,8 @@ func (r *userRepo) GetByCanvaID(ctx context.Context, canvaUserID string) (reposi
 	)
 }
 
-func (r *userRepo) GetByOIDC(ctx context.Context, issuer, sub string) (repository.User, error) {
+// GetByOIDC returns the user linked to this OIDC issuer+sub pair.
+func (r *UserRepo) GetByOIDC(ctx context.Context, issuer, sub string) (repository.User, error) {
 	return r.getOne(
 		ctx,
 		`SELECT id, email, password_hash, name, created_at, updated_at, oidc_sub, oidc_issuer, canva_user_id, google_user_id, avatar_url, auth_methods, avatar_storage_key, pending_email, display_name, deleted_at FROM users WHERE oidc_issuer = ? AND oidc_sub = ? AND deleted_at IS NULL LIMIT 1`,
@@ -194,7 +198,8 @@ func (r *userRepo) GetByOIDC(ctx context.Context, issuer, sub string) (repositor
 	)
 }
 
-func (r *userRepo) CreateWithGoogle(ctx context.Context, u repository.User) (repository.User, error) {
+// CreateWithGoogle creates a new user with a Google identity in one query.
+func (r *UserRepo) CreateWithGoogle(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.CreateUserWithGoogle(ctx, dbgen.CreateUserWithGoogleParams{
 		ID:           u.ID,
 		Email:        u.Email,
@@ -209,7 +214,8 @@ func (r *userRepo) CreateWithGoogle(ctx context.Context, u repository.User) (rep
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) CreateWithOIDC(ctx context.Context, u repository.User) (repository.User, error) {
+// CreateWithOIDC creates a new user with an OIDC identity in one query.
+func (r *UserRepo) CreateWithOIDC(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.CreateUserWithOIDC(ctx, dbgen.CreateUserWithOIDCParams{
 		ID:          u.ID,
 		Email:       u.Email,
@@ -225,7 +231,8 @@ func (r *userRepo) CreateWithOIDC(ctx context.Context, u repository.User) (repos
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) CreateWithCanva(ctx context.Context, u repository.User) (repository.User, error) {
+// CreateWithCanva creates a new user with a Canva identity in one query.
+func (r *UserRepo) CreateWithCanva(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.CreateUserWithCanva(ctx, dbgen.CreateUserWithCanvaParams{
 		ID:          u.ID,
 		Email:       u.Email,
@@ -240,7 +247,8 @@ func (r *userRepo) CreateWithCanva(ctx context.Context, u repository.User) (repo
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) LinkGoogle(ctx context.Context, u repository.User) (repository.User, error) {
+// LinkGoogle sets google_user_id + avatar_url + auth_methods on an existing user.
+func (r *UserRepo) LinkGoogle(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.LinkGoogle(ctx, dbgen.LinkGoogleParams{
 		ID:           u.ID,
 		GoogleUserID: u.GoogleUserID,
@@ -253,7 +261,8 @@ func (r *userRepo) LinkGoogle(ctx context.Context, u repository.User) (repositor
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) LinkOIDC(ctx context.Context, u repository.User) (repository.User, error) {
+// LinkOIDC sets oidc_issuer + oidc_sub + avatar_url + auth_methods on an existing user.
+func (r *UserRepo) LinkOIDC(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.LinkOIDC(ctx, dbgen.LinkOIDCParams{
 		ID:          u.ID,
 		OidcIssuer:  u.OidcIssuer,
@@ -267,7 +276,8 @@ func (r *userRepo) LinkOIDC(ctx context.Context, u repository.User) (repository.
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) LinkCanva(ctx context.Context, u repository.User) (repository.User, error) {
+// LinkCanva sets canva_user_id + avatar_url + auth_methods on an existing user.
+func (r *UserRepo) LinkCanva(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.LinkCanva(ctx, dbgen.LinkCanvaParams{
 		ID:          u.ID,
 		CanvaUserID: u.CanvaUserID,
@@ -280,7 +290,8 @@ func (r *userRepo) LinkCanva(ctx context.Context, u repository.User) (repository
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) UnlinkGoogle(ctx context.Context, u repository.User) (repository.User, error) {
+// UnlinkGoogle clears google_user_id and updates auth_methods.
+func (r *UserRepo) UnlinkGoogle(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.UnlinkGoogle(ctx, dbgen.UnlinkGoogleParams{
 		ID:          u.ID,
 		AuthMethods: u.AuthMethods,
@@ -291,7 +302,8 @@ func (r *userRepo) UnlinkGoogle(ctx context.Context, u repository.User) (reposit
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) UnlinkOIDC(ctx context.Context, u repository.User) (repository.User, error) {
+// UnlinkOIDC clears oidc_sub/oidc_issuer and updates auth_methods.
+func (r *UserRepo) UnlinkOIDC(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.UnlinkOIDC(ctx, dbgen.UnlinkOIDCParams{
 		ID:          u.ID,
 		AuthMethods: u.AuthMethods,
@@ -302,7 +314,8 @@ func (r *userRepo) UnlinkOIDC(ctx context.Context, u repository.User) (repositor
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) UnlinkCanva(ctx context.Context, u repository.User) (repository.User, error) {
+// UnlinkCanva clears canva_user_id and updates auth_methods.
+func (r *UserRepo) UnlinkCanva(ctx context.Context, u repository.User) (repository.User, error) {
 	_, err := r.d.WQ.UnlinkCanva(ctx, dbgen.UnlinkCanvaParams{
 		ID:          u.ID,
 		AuthMethods: u.AuthMethods,
@@ -313,7 +326,8 @@ func (r *userRepo) UnlinkCanva(ctx context.Context, u repository.User) (reposito
 	return r.GetByID(ctx, u.ID)
 }
 
-func (r *userRepo) ListWorkspaceIDs(ctx context.Context, userID string) ([]string, error) {
+// ListWorkspaceIDs returns the workspace IDs the user belongs to (ordered by join date).
+func (r *UserRepo) ListWorkspaceIDs(ctx context.Context, userID string) ([]string, error) {
 	rows, err := r.d.RQ.ListWorkspacesByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -325,7 +339,7 @@ func (r *userRepo) ListWorkspaceIDs(ctx context.Context, userID string) ([]strin
 	return ids, nil
 }
 
-func (r *userRepo) getOne(ctx context.Context, query string, args ...any) (repository.User, error) {
+func (r *UserRepo) getOne(ctx context.Context, query string, args ...any) (repository.User, error) {
 	row := r.readerDB.QueryRowContext(ctx, query, args...)
 	var u repository.User
 	err := row.Scan(

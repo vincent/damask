@@ -13,6 +13,7 @@ import (
 	"damask/server/internal/auth"
 	"damask/server/internal/ingress"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 )
 
 // WorkspaceDTO is the output of WorkspaceService methods.
@@ -116,7 +117,7 @@ type AcceptInviteResult struct {
 
 type workspaceService struct {
 	workspaces       repository.WorkspaceRepository
-	users            repository.UserRepository
+	users            *reposqlc.UserRepo
 	appSecret        string
 	aiAPIKeyResolver ai.KeyResolver
 }
@@ -124,7 +125,7 @@ type workspaceService struct {
 // NewWorkspaceService returns a WorkspaceService.
 func NewWorkspaceService(
 	workspaces repository.WorkspaceRepository,
-	users repository.UserRepository,
+	users *reposqlc.UserRepo,
 	appSecret string,
 	aiProviderKeyResolver ai.KeyResolver,
 ) WorkspaceService {
