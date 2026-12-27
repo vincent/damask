@@ -77,6 +77,7 @@ Concrete constructors (step 1), one repository per PR:
 - [x] `RecipeRepo`
 - [x] `TextTrackRepo`
 - [x] `FieldRepo`
+- [x] `FolderRepo`
 - [ ] Remaining: every interface still in `internal/repository/interfaces.go`, fewest consumers first. Delete `interfaces.go` with the last one.
 
 ## Gate / Acceptance

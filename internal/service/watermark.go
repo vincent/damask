@@ -7,6 +7,7 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 )
 
 var ErrNoWatermarkAsset = errors.New(
@@ -19,7 +20,7 @@ type watermarkService struct {
 
 func NewWatermarkService(
 	assets repository.AssetRepository,
-	folders repository.FolderRepository,
+	folders *reposqlc.FolderRepo,
 ) WatermarkService {
 	_ = folders
 	return &watermarkService{assets: assets}
