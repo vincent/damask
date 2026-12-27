@@ -2,7 +2,6 @@ package mailserver
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/ingress"
 	"damask/server/internal/queue"
@@ -94,7 +94,7 @@ func (s *Session) Data(r io.Reader) error {
 func (s *Session) resolveIngressSource(ctx context.Context, token string) (*dbgen.IngressSource, error) {
 	src, err := s.queries.GetIngressSourceByPublicToken(ctx, token)
 	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
+		if !errors.Is(err, db.ErrNoRows) {
 			slog.ErrorContext(ctx, "mailserver: lookup source token",
 				"token_prefix", safePrefix(token), "error", err)
 		}
@@ -153,7 +153,7 @@ func (s *Session) enqueueAttachment(
 		RemoteID: tmpPath,
 		Filename: filename,
 	})
-	if errors.Is(err, sql.ErrNoRows) { // INSERT OR IGNORE: duplicate
+	if errors.Is(err, db.ErrNoRows) { // INSERT OR IGNORE: duplicate
 		_ = os.Remove(tmpPath)
 		return nil
 	}

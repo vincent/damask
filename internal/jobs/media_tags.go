@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/jobspec"
 	"damask/server/internal/media/contentmeta"
@@ -109,7 +109,7 @@ func (s *JobServer) jobExtractMediaTags(ctx context.Context, job dbgen.Job) (err
 		WorkspaceID: p.WorkspaceID,
 	})
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, db.ErrNoRows) {
 			return nil
 		}
 		return fmt.Errorf("load asset: %w", err)
@@ -226,7 +226,7 @@ FROM asset_field_values afv
 JOIN field_definitions fd ON fd.id = afv.field_id
 WHERE afv.asset_id = ? AND fd.workspace_id = ? AND fd.source = ?`
 
-	var latest sql.NullString
+	var latest db.NullString
 	if err := s.sqlDB.QueryRowContext(ctx, q, asset.ID, asset.WorkspaceID, mediaTagsSource).Scan(&latest); err != nil {
 		return false, err
 	}

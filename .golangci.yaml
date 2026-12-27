@@ -259,6 +259,36 @@ linters:
           deny:
             - pkg: damask/server/internal/db/gen
               desc: Access the database through internal/repository (see docs/layer-refactoring/04-data-layer-boundaries.md).
+        # Same boundary for the raw database/sql handles. Use internal/db
+        # (db.ErrNoRows, db.NullString, *db.DB) or internal/repository instead.
+        "database-sql-boundary":
+          files:
+            - "!$test"
+            # The data layer itself, the queue and the admin CLI.
+            - "!**/internal/db/**"
+            - "!**/internal/repository/**"
+            - "!**/internal/queue/**"
+            - "!**/internal/admin/**"
+            # Job handlers and ingress pollers receive the raw handle through
+            # their Deps (jobs.Deps.SQLDB); same acceptance as db/gen above.
+            - "!**/internal/jobs/**"
+            - "!**/internal/ingress/**"
+            # Audit writer: shared by jobs and ingress, which only hold *sql.DB.
+            - "!**/internal/audit/writer.go"
+            # Export builder and the export service that hands it the handle.
+            - "!**/internal/export/**"
+            - "!**/internal/service/export.go"
+            # Visual-similarity search runs hand-written KNN SQL on the handle.
+            - "!**/internal/visualsimilarity/**"
+            # Demo seeding and wiping insert fixture rows in bulk transactions.
+            - "!**/internal/demo/**"
+            # Wiring and test support.
+            - "!**/cmd/server/**"
+            - "!**/internal/testhelpers/**"
+            - "!**/internal/testdb/**"
+          deny:
+            - pkg: database/sql$
+              desc: Use internal/db or internal/repository (see docs/layer-refactoring/04-data-layer-boundaries.md).
 
     embeddedstructfieldcheck:
       # Checks that sync.Mutex and sync.RWMutex are not used as embedded fields.

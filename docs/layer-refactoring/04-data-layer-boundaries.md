@@ -50,7 +50,7 @@ One data access path, explicit and CI-enforced. `internal/repository/interfaces.
 Boundary-rule PRs (steps 3 and 4), one rule per PR:
 
 - [x] `db-gen-boundary`: depguard rule on `internal/db/gen`. Leaks fixed: `api` (job status via `reposqlc.JobRepo`, asset lookup and response builders via `service.AssetDTO`). Named exceptions (reason in `.golangci.yaml`): `mailserver`, `oauth`, `visualsimilarity`, `service/export.go`, `cmd/server`, `api/router_test_server.go`, `testdb`.
-- [ ] `database-sql-boundary`: depguard rule on `database/sql`.
+- [x] `database-sql-boundary`: depguard rule on `database/sql`. `internal/db` re-exports `ErrNoRows` and `NullString` so code that only tests for no-rows no longer imports `database/sql` (`api/demo.go`, `mailserver`, four `jobs` files); `service/variants_actions.go` takes `*db.DB`. Named exceptions (reason in `.golangci.yaml`): `jobs`, `ingress`, `audit/writer.go`, `export`, `service/export.go`, `visualsimilarity`, `demo`, `cmd/server`, `testhelpers`, `testdb`. Moving those onto `*db.DB` means rewiring `jobs.Deps.SQLDB` and ~60 test call sites; left for when those packages are touched.
 
 Steps 1 and 2 (concrete constructors, `InTx`) are not boundary rules and are still open.
 

@@ -2,12 +2,12 @@ package jobs
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 
+	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/queue"
 	"damask/server/internal/variantkey"
@@ -37,7 +37,7 @@ func (s *JobServer) jobRebuildVariants(ctx context.Context, job dbgen.Job) error
 
 	// Load the new version to get storage key, mime, workspace, version num.
 	newVer, err := s.queries.GetVersionByIDUnchecked(ctx, p.NewVersionID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, db.ErrNoRows) {
 		return queue.Permanent(fmt.Errorf("version %s not found in workspace %s", p.NewVersionID, job.WorkspaceID))
 	}
 	if err != nil {
@@ -47,7 +47,7 @@ func (s *JobServer) jobRebuildVariants(ctx context.Context, job dbgen.Job) error
 		return queue.Permanent(fmt.Errorf("version %s not found in workspace %s", p.NewVersionID, job.WorkspaceID))
 	}
 	srcVer, err := s.queries.GetVersionByIDUnchecked(ctx, p.SourceVersionID)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, db.ErrNoRows) {
 		return queue.Permanent(fmt.Errorf("version %s not found in workspace %s", p.SourceVersionID, job.WorkspaceID))
 	}
 	if err != nil {
@@ -84,7 +84,7 @@ func (s *JobServer) jobRebuildVariants(ctx context.Context, job dbgen.Job) error
 			// Already exists.
 			continue
 		}
-		if !errors.Is(lookupErr, sql.ErrNoRows) {
+		if !errors.Is(lookupErr, db.ErrNoRows) {
 			slog.ErrorContext(
 				ctx,
 				"rebuild-variants: dedup check",
