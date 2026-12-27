@@ -496,16 +496,6 @@ type UpdateRecipeParams struct {
 	Recipe      string
 }
 
-// ExportRunRepository handles persistence for export_runs rows.
-type ExportRunRepository interface {
-	Create(ctx context.Context, p ExportRun) (ExportRun, error)
-	Get(ctx context.Context, workspaceID, id string) (ExportRun, error)
-	List(ctx context.Context, configID string, limit, offset int) ([]ExportRun, error)
-	Start(ctx context.Context, id string) error
-	UpdateProgress(ctx context.Context, id string, p ExportProgress) error
-	Finish(ctx context.Context, id string, p ExportFinish) error
-}
-
 // IngressRepository handles persistence for ingress sources, rules, and log entries.
 // Every method is workspace-scoped: rule and log-entry methods enforce this via a join
 // through their parent source rather than trusting the caller to have already checked it.
