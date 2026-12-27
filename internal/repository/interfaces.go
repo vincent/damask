@@ -227,13 +227,6 @@ type EnsureSystemFieldParams struct {
 	Position    int64
 }
 
-// AssetFieldRepository handles persistence for asset field values.
-type AssetFieldRepository interface {
-	GetValues(ctx context.Context, assetID string) ([]FieldValue, error)
-	DeleteValue(ctx context.Context, assetID, fieldID string) error
-	UpsertValue(ctx context.Context, assetID string, p SetFieldValueParams) error
-}
-
 // VariantRepository handles persistence for asset variant records.
 type VariantRepository interface {
 	GetByID(ctx context.Context, workspaceID, id string) (Variant, error)

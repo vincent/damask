@@ -12,6 +12,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/media/contentmeta"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 )
 
@@ -53,7 +54,7 @@ type ExifService struct {
 	workspaces repository.WorkspaceRepository
 	assets     repository.AssetRepository
 	fields     repository.FieldRepository
-	assetField repository.AssetFieldRepository
+	assetField *reposqlc.AssetFieldRepo
 	storage    storage.Storage
 }
 
@@ -61,7 +62,7 @@ func NewExifService(
 	workspaces repository.WorkspaceRepository,
 	assets repository.AssetRepository,
 	fields repository.FieldRepository,
-	assetField repository.AssetFieldRepository,
+	assetField *reposqlc.AssetFieldRepo,
 	stor storage.Storage,
 ) *ExifService {
 	return &ExifService{workspaces: workspaces, assets: assets, fields: fields, assetField: assetField, storage: stor}
