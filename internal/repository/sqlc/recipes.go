@@ -11,16 +11,20 @@ import (
 	"damask/server/internal/repository"
 )
 
-type recipeRepo struct {
+// RecipeRepo handles persistence for workspace-saved transform recipes.
+// Every method is scoped by workspace ID.
+type RecipeRepo struct {
 	d *db.DB
 }
 
-// NewRecipeRepo returns a repository.RecipeRepository backed by sqlc-generated queries.
-func NewRecipeRepo(d *db.DB) repository.RecipeRepository {
-	return &recipeRepo{d: d}
+// NewRecipeRepo returns a RecipeRepo backed by sqlc-generated queries.
+func NewRecipeRepo(d *db.DB) *RecipeRepo {
+	return &RecipeRepo{d: d}
 }
 
-func (r *recipeRepo) Create(ctx context.Context, p repository.CreateRecipeParams) (repository.Recipe, error) {
+// Create inserts a recipe. Returns apperr.ErrConflict when the workspace
+// already has a recipe with the same name (case-insensitive).
+func (r *RecipeRepo) Create(ctx context.Context, p repository.CreateRecipeParams) (repository.Recipe, error) {
 	row, err := r.d.WQ.CreateRecipe(ctx, dbgen.CreateRecipeParams{
 		ID:          p.ID,
 		WorkspaceID: p.WorkspaceID,
@@ -39,7 +43,8 @@ func (r *recipeRepo) Create(ctx context.Context, p repository.CreateRecipeParams
 	return toRecipe(row), nil
 }
 
-func (r *recipeRepo) Get(ctx context.Context, workspaceID, id string) (repository.Recipe, error) {
+// Get returns apperr.ErrNotFound when the recipe is not in the workspace.
+func (r *RecipeRepo) Get(ctx context.Context, workspaceID, id string) (repository.Recipe, error) {
 	row, err := r.d.RQ.GetRecipe(ctx, dbgen.GetRecipeParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -50,7 +55,8 @@ func (r *recipeRepo) Get(ctx context.Context, workspaceID, id string) (repositor
 	return toRecipe(row), nil
 }
 
-func (r *recipeRepo) List(ctx context.Context, workspaceID string) ([]repository.Recipe, error) {
+// List returns the workspace's recipes ordered by name.
+func (r *RecipeRepo) List(ctx context.Context, workspaceID string) ([]repository.Recipe, error) {
 	rows, err := r.d.RQ.ListRecipes(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -62,7 +68,9 @@ func (r *recipeRepo) List(ctx context.Context, workspaceID string) ([]repository
 	return out, nil
 }
 
-func (r *recipeRepo) Update(ctx context.Context, p repository.UpdateRecipeParams) (repository.Recipe, error) {
+// Update replaces name, description and recipe JSON. Returns
+// apperr.ErrNotFound or apperr.ErrConflict (duplicate name).
+func (r *RecipeRepo) Update(ctx context.Context, p repository.UpdateRecipeParams) (repository.Recipe, error) {
 	row, err := r.d.WQ.UpdateRecipe(ctx, dbgen.UpdateRecipeParams{
 		Name:        p.Name,
 		Description: p.Description,
@@ -82,7 +90,8 @@ func (r *recipeRepo) Update(ctx context.Context, p repository.UpdateRecipeParams
 	return toRecipe(row), nil
 }
 
-func (r *recipeRepo) Delete(ctx context.Context, workspaceID, id string) error {
+// Delete returns apperr.ErrNotFound when the recipe is not in the workspace.
+func (r *RecipeRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	n, err := r.d.WQ.DeleteRecipe(ctx, dbgen.DeleteRecipeParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		return err

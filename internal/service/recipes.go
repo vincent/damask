@@ -12,6 +12,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/transform"
 
 	"github.com/google/uuid"
@@ -80,7 +81,7 @@ type DeleteRecipeParams struct {
 }
 
 type recipeService struct {
-	recipes repository.RecipeRepository
+	recipes *reposqlc.RecipeRepo
 	audit   audit.Writer
 	model   RecipeTextModel // nil disables Generate (ai_not_configured)
 }
@@ -88,7 +89,7 @@ type recipeService struct {
 // NewRecipeService returns a RecipeService.
 // Create, update and delete are recorded as workspace-level audit events.
 // model powers Generate (text to recipe); nil disables it.
-func NewRecipeService(recipes repository.RecipeRepository, aw audit.Writer, model RecipeTextModel) RecipeService {
+func NewRecipeService(recipes *reposqlc.RecipeRepo, aw audit.Writer, model RecipeTextModel) RecipeService {
 	if aw == nil {
 		aw = audit.NopWriter{}
 	}

@@ -28,7 +28,7 @@ type Stores struct {
 	EmbedToken      *EmbedTokenRepo
 	APIToken        *APITokenRepo
 	Publish         *PublishRepo
-	Recipe          repository.RecipeRepository
+	Recipe          *RecipeRepo
 	Ingress         repository.IngressRepository
 	TextTrack       repository.TextTrackRepository
 	AuditLog        *AuditLogRepo
