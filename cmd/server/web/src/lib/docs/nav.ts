@@ -35,6 +35,7 @@ export const DOC_NAV: DocEntry[] = [
   { section: 'tech', slug: 'ingress', title: 'Ingress sources', order: 6 },
   { section: 'tech', slug: 'exports', title: 'Exports', order: 7 },
   { section: 'tech', slug: 'ai-providers', title: 'AI providers', order: 8 },
+  { section: 'tech', slug: 'mcp', title: 'MCP for AI agents', order: 9 },
 ]
 
 export function navForSection(section: DocSection): DocEntry[] {
