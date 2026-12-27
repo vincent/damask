@@ -169,3 +169,16 @@ func TestUser_OptionalColumns(t *testing.T) {
 		t.Errorf("AvatarStorageKey = %v, want %q", u.AvatarStorageKey, avatar)
 	}
 }
+
+func TestWorkspace_VersionRetentionCount(t *testing.T) {
+	d := testdb.New(t)
+
+	ws := fx.Workspace(t, d, fx.WorkspaceOpts{VersionRetentionCount: 7})
+	got, err := d.RQ.GetWorkspaceByID(t.Context(), ws.ID)
+	if err != nil {
+		t.Fatalf("GetWorkspaceByID: %v", err)
+	}
+	if got.VersionRetentionCount != 7 {
+		t.Fatalf("VersionRetentionCount = %d, want 7", got.VersionRetentionCount)
+	}
+}

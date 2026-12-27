@@ -60,7 +60,8 @@ Numbers measured on `main`: files importing `repository/memory` and `.Seed(` lin
 | 4     | `workflow`: executor, executor_continuation, nodes_http_request, trigger_depth                         | 4          | 11         | [x]    |
 | 5     | `jobs`: continuation_internal, workflow_http_request_internal, media_tags                              | 3          | 5          | [x]    |
 | 6     | `service`: users (14), users_avatar (5), auto_tag (5), workspace_imagerouter (1), ingress (1), shares_public (1) | 6 | 27 | [x]    |
-| 6     | `service`: workflows (39), workspace (22)                                                              | 2          | 61         | [ ]    |
+| 6     | `service`: workspace (22)                                                                              | 1          | 22         | [x]    |
+| 6     | `service`: workflows (39)                                                                              | 1          | 39         | [ ]    |
 | 6     | `service`, no `Seed`: api_tokens, audit_log, custom_fields, exif, recipe_ai, recipes_audit, recipes, shares, text_tracks_repo | 9 | 0 | [x]    |
 | 7     | `repository/memory` own test (`workflows_test.go`): delete                                             | 1          | 4          | [ ]    |
 | **Total** |                                                                                                    | **39**     | **220**    |        |
