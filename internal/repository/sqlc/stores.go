@@ -20,7 +20,7 @@ type Stores struct {
 	Workflow        repository.WorkflowRepository
 	WorkflowRun     repository.WorkflowRunRepository
 	WorkflowWebhook *WorkflowWebhookRepo
-	Project         repository.ProjectRepository
+	Project         *ProjectRepo
 	Folder          *FolderRepo
 	Collection      *CollectionRepo
 	Share           repository.ShareRepository

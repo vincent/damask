@@ -32,7 +32,7 @@ type exportService struct {
 	q          queue.JobQueue
 	configRepo *reposqlc.ExportConfigRepo
 	runRepo    *reposqlc.ExportRunRepo
-	projects   repository.ProjectRepository
+	projects   *reposqlc.ProjectRepo
 }
 
 // NewExportService creates a production ExportService with sqlc-backed repos.
@@ -41,7 +41,7 @@ func NewExportService(
 	stor storage.Storage,
 	appSecret string,
 	q queue.JobQueue,
-	projects repository.ProjectRepository,
+	projects *reposqlc.ProjectRepo,
 ) ExportService {
 	return &exportService{
 		queries:    database.WQ,
@@ -64,7 +64,7 @@ func NewExportServiceWithRepos(
 	q queue.JobQueue,
 	configRepo *reposqlc.ExportConfigRepo,
 	runRepo *reposqlc.ExportRunRepo,
-	projects repository.ProjectRepository,
+	projects *reposqlc.ProjectRepo,
 ) ExportService {
 	return &exportService{
 		queries:    queries,
