@@ -10,7 +10,7 @@ func TestRateLimiter(t *testing.T) {
 	l := newRateLimiter(2, time.Minute, func() time.Time { return now })
 
 	for i := range 2 {
-		if ok, _ := l.allow("a"); !ok {
+		if okA, _ := l.allow("a"); !okA {
 			t.Fatalf("request %d should pass", i+1)
 		}
 	}
@@ -18,12 +18,12 @@ func TestRateLimiter(t *testing.T) {
 	if ok || retry < 1 || retry > 61 {
 		t.Fatalf("third request: ok=%v retry=%d", ok, retry)
 	}
-	if ok, _ := l.allow("b"); !ok {
+	if okB, _ := l.allow("b"); !okB {
 		t.Fatal("other keys have their own budget")
 	}
 
 	now = now.Add(61 * time.Second)
-	if ok, _ := l.allow("a"); !ok {
+	if okA, _ := l.allow("a"); !okA {
 		t.Fatal("budget should reset after the window")
 	}
 }

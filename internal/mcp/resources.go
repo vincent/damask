@@ -19,7 +19,8 @@ type resourceDef struct {
 func (s *Server) resourceDefs() []resourceDef {
 	return []resourceDef{
 		{
-			"damask://field-definitions", "Field definitions",
+			"damask://field-definitions",
+			"Field definitions",
 			"Custom field definitions for assets and projects (key, type, options). Use keys with search_assets and update_asset_fields.",
 			func(ctx context.Context, ws string) (any, error) {
 				out := map[string]any{}

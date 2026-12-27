@@ -97,9 +97,9 @@ func (s *Server) listProjects(ctx context.Context, _ *sdk.CallToolRequest, _ lis
 	}
 	out := listProjectsOut{Projects: make([]projectView, 0, len(projects))}
 	for _, p := range projects {
-		tree, err := s.d.Folders.ListTree(ctx, claims.WorkspaceID, p.ID)
-		if err != nil {
-			return nil, out, toolErr(err)
+		tree, treeErr := s.d.Folders.ListTree(ctx, claims.WorkspaceID, p.ID)
+		if treeErr != nil {
+			return nil, out, toolErr(treeErr)
 		}
 		folders := flattenFolders(tree)
 		out.Projects = append(out.Projects, projectView{
@@ -112,21 +112,21 @@ func (s *Server) listProjects(ctx context.Context, _ *sdk.CallToolRequest, _ lis
 // ---- search_assets ----
 
 type fieldFilterIn struct {
-	Key   string `json:"key" jsonschema:"custom field key"`
+	Key   string `json:"key"          jsonschema:"custom field key"`
 	Op    string `json:"op,omitempty" jsonschema:"eq (default), lt, lte, gt, gte, contains or starts_with"`
-	Value string `json:"value" jsonschema:"value to compare against"`
+	Value string `json:"value"        jsonschema:"value to compare against"`
 }
 
 type searchAssetsIn struct {
-	Q         string          `json:"q,omitempty" jsonschema:"full-text query over filenames and custom field text"`
-	Tags      []string        `json:"tags,omitempty" jsonschema:"assets must have ALL of these tags"`
-	Mime      string          `json:"mime,omitempty" jsonschema:"MIME type prefix, e.g. image/ or video/mp4"`
-	FolderID  string          `json:"folder_id,omitempty" jsonschema:"folder ID, or root (requires project_id)"`
+	Q         string          `json:"q,omitempty"          jsonschema:"full-text query over filenames and custom field text"`
+	Tags      []string        `json:"tags,omitempty"       jsonschema:"assets must have ALL of these tags"`
+	Mime      string          `json:"mime,omitempty"       jsonschema:"MIME type prefix, e.g. image/ or video/mp4"`
+	FolderID  string          `json:"folder_id,omitempty"  jsonschema:"folder ID, or root (requires project_id)"`
 	ProjectID string          `json:"project_id,omitempty" jsonschema:"project ID"`
-	Fields    []fieldFilterIn `json:"fields,omitempty" jsonschema:"custom field filters (max 5); cannot be combined with other filters"`
-	Sort      string          `json:"sort,omitempty" jsonschema:"created_at_desc (default), created_at_asc, size_asc, size_desc, id_asc, id_desc, taken_at, taken_at_desc"`
-	Limit     int64           `json:"limit,omitempty" jsonschema:"page size 1-100 (default 50)"`
-	Cursor    string          `json:"cursor,omitempty" jsonschema:"next_cursor from the previous page"`
+	Fields    []fieldFilterIn `json:"fields,omitempty"     jsonschema:"custom field filters (max 5); cannot be combined with other filters"`
+	Sort      string          `json:"sort,omitempty"       jsonschema:"created_at_desc (default), created_at_asc, size_asc, size_desc, id_asc, id_desc, taken_at, taken_at_desc"`
+	Limit     int64           `json:"limit,omitempty"      jsonschema:"page size 1-100 (default 50)"`
+	Cursor    string          `json:"cursor,omitempty"     jsonschema:"next_cursor from the previous page"`
 }
 
 type searchAssetsOut struct {
@@ -148,40 +148,13 @@ func (s *Server) searchAssets(ctx context.Context, _ *sdk.CallToolRequest, in se
 		sortField string
 	)
 	if len(in.Fields) > 0 {
-		if in.Q != "" || len(in.Tags) > 0 || in.Mime != "" || in.FolderID != "" || in.ProjectID != "" || in.Sort != "" {
-			return nil, searchAssetsOut{}, userErr("fields filters cannot be combined with q, tags, mime, " +
-				"folder_id, project_id or sort; apply those by filtering the results instead")
-		}
-		filters := make([]service.FieldFilter, len(in.Fields))
-		for i, f := range in.Fields {
-			filters[i] = service.FieldFilter{Key: f.Key, Operator: f.Op, Value: f.Value}
-		}
-		filters, err = assetquery.BuildFieldFilters(filters)
-		if err != nil {
-			return nil, searchAssetsOut{}, err
-		}
-		p := service.ListAssetsByFieldsParams{WorkspaceID: claims.WorkspaceID, FieldFilters: filters, Limit: limit}
-		if in.Cursor != "" {
-			if cv, cvErr := assetquery.DecodeCursor(in.Cursor); cvErr == nil {
-				p.CursorAt, p.CursorID = &cv.Value, &cv.ID
-			}
-		}
-		assets, err = s.d.Assets.ListByFields(ctx, p)
+		assets, err = s.searchByFields(ctx, claims.WorkspaceID, in, limit)
 		sortField = assetquery.CreatedAtField
 	} else {
-		var lp service.ListAssetsParams
-		lp, err = assetquery.Build(claims.WorkspaceID, assetquery.Input{
-			Q: in.Q, Tags: strings.Join(in.Tags, ","), FolderID: in.FolderID, ProjectID: in.ProjectID,
-			Mime: in.Mime, Sort: in.Sort, Cursor: in.Cursor,
-		}, limit)
-		if err != nil {
-			return nil, searchAssetsOut{}, err
-		}
-		assets, err = s.d.Assets.List(ctx, lp)
-		sortField = lp.SortField
+		assets, sortField, err = s.searchByQuery(ctx, claims.WorkspaceID, in, limit)
 	}
 	if err != nil {
-		return nil, searchAssetsOut{}, toolErr(err)
+		return nil, searchAssetsOut{}, err
 	}
 
 	ids := make([]string, len(assets))
@@ -198,10 +171,49 @@ func (s *Server) searchAssets(ctx context.Context, _ *sdk.CallToolRequest, in se
 	return nil, out, nil
 }
 
+func (s *Server) searchByFields(
+	ctx context.Context, workspaceID string, in searchAssetsIn, limit int64,
+) ([]*service.AssetDTO, error) {
+	if in.Q != "" || len(in.Tags) > 0 || in.Mime != "" || in.FolderID != "" || in.ProjectID != "" || in.Sort != "" {
+		return nil, userErr("fields filters cannot be combined with q, tags, mime, " +
+			"folder_id, project_id or sort; apply those by filtering the results instead")
+	}
+	filters := make([]service.FieldFilter, len(in.Fields))
+	for i, f := range in.Fields {
+		filters[i] = service.FieldFilter{Key: f.Key, Operator: f.Op, Value: f.Value}
+	}
+	filters, err := assetquery.BuildFieldFilters(filters)
+	if err != nil {
+		return nil, err
+	}
+	p := service.ListAssetsByFieldsParams{WorkspaceID: workspaceID, FieldFilters: filters, Limit: limit}
+	if in.Cursor != "" {
+		if cv, cvErr := assetquery.DecodeCursor(in.Cursor); cvErr == nil {
+			p.CursorAt, p.CursorID = &cv.Value, &cv.ID
+		}
+	}
+	assets, err := s.d.Assets.ListByFields(ctx, p)
+	return assets, toolErr(err)
+}
+
+func (s *Server) searchByQuery(
+	ctx context.Context, workspaceID string, in searchAssetsIn, limit int64,
+) ([]*service.AssetDTO, string, error) {
+	lp, err := assetquery.Build(workspaceID, assetquery.Input{
+		Q: in.Q, Tags: strings.Join(in.Tags, ","), FolderID: in.FolderID, ProjectID: in.ProjectID,
+		Mime: in.Mime, Sort: in.Sort, Cursor: in.Cursor,
+	}, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	assets, err := s.d.Assets.List(ctx, lp)
+	return assets, lp.SortField, toolErr(err)
+}
+
 // ---- get_asset ----
 
 type getAssetIn struct {
-	AssetID          string `json:"asset_id" jsonschema:"asset ID"`
+	AssetID          string `json:"asset_id"                    jsonschema:"asset ID"`
 	IncludeThumbnail bool   `json:"include_thumbnail,omitempty" jsonschema:"also return the thumbnail as an image content block"`
 }
 
@@ -307,8 +319,8 @@ func (s *Server) listVariants(ctx context.Context, workspaceID string, a *servic
 // ---- tag_assets ----
 
 type tagAssetsIn struct {
-	AssetIDs []string `json:"asset_ids" jsonschema:"assets to modify (max 500)"`
-	Tag      string   `json:"tag" jsonschema:"tag name"`
+	AssetIDs []string `json:"asset_ids"      jsonschema:"assets to modify (max 500)"`
+	Tag      string   `json:"tag"            jsonschema:"tag name"`
 	Mode     string   `json:"mode,omitempty" jsonschema:"add (default) or remove"`
 }
 
@@ -362,13 +374,13 @@ func checkAssetIDs(ids []string) error {
 
 type fieldUpdateIn struct {
 	FieldKey string `json:"field_key,omitempty" jsonschema:"field key (see damask://field-definitions); or use field_id"`
-	FieldID  string `json:"field_id,omitempty" jsonschema:"field definition ID"`
-	Value    any    `json:"value" jsonschema:"new value; null clears the field"`
+	FieldID  string `json:"field_id,omitempty"  jsonschema:"field definition ID"`
+	Value    any    `json:"value"               jsonschema:"new value; null clears the field"`
 }
 
 type updateAssetFieldsIn struct {
-	AssetIDs []string        `json:"asset_ids" jsonschema:"assets to update (max 500)"`
-	Fields   []fieldUpdateIn `json:"fields" jsonschema:"field values to set"`
+	AssetIDs []string        `json:"asset_ids"         jsonschema:"assets to update (max 500)"`
+	Fields   []fieldUpdateIn `json:"fields"            jsonschema:"field values to set"`
 	Confirm  bool            `json:"confirm,omitempty" jsonschema:"apply even when more than 10 assets are affected, after reviewing the preview"`
 }
 
@@ -447,37 +459,58 @@ func (s *Server) resolveFieldInputs(ctx context.Context, workspaceID string, in 
 	var byKey map[string]string
 	out := make([]service.SetFieldValueInput, 0, len(in))
 	for _, f := range in {
-		id := f.FieldID
-		if id == "" {
-			if f.FieldKey == "" {
-				return nil, errors.New("each field needs field_key or field_id")
-			}
-			if byKey == nil {
-				defs, err := s.d.Fields.List(ctx, workspaceID, "asset")
-				if err != nil {
-					return nil, toolErr(err)
-				}
-				byKey = make(map[string]string, len(defs))
-				for _, d := range defs {
-					byKey[d.Key] = d.ID
-				}
-			}
-			var ok bool
-			if id, ok = byKey[f.FieldKey]; !ok {
-				return nil, userErr("unknown field key %q (see damask://field-definitions)", f.FieldKey)
-			}
+		id, err := s.resolveFieldID(ctx, workspaceID, f, &byKey)
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, service.SetFieldValueInput{FieldID: id, Value: f.Value})
 	}
 	return out, nil
 }
 
+// resolveFieldID returns the definition ID for f, loading the key index into
+// byKey on first use.
+func (s *Server) resolveFieldID(
+	ctx context.Context, workspaceID string, f fieldUpdateIn, byKey *map[string]string,
+) (string, error) {
+	if f.FieldID != "" {
+		return f.FieldID, nil
+	}
+	if f.FieldKey == "" {
+		return "", errors.New("each field needs field_key or field_id")
+	}
+	if *byKey == nil {
+		m, err := s.fieldIDsByKey(ctx, workspaceID)
+		if err != nil {
+			return "", err
+		}
+		*byKey = m
+	}
+	id, ok := (*byKey)[f.FieldKey]
+	if !ok {
+		return "", userErr("unknown field key %q (see damask://field-definitions)", f.FieldKey)
+	}
+	return id, nil
+}
+
+func (s *Server) fieldIDsByKey(ctx context.Context, workspaceID string) (map[string]string, error) {
+	defs, err := s.d.Fields.List(ctx, workspaceID, "asset")
+	if err != nil {
+		return nil, toolErr(err)
+	}
+	byKey := make(map[string]string, len(defs))
+	for _, d := range defs {
+		byKey[d.Key] = d.ID
+	}
+	return byKey, nil
+}
+
 // ---- move_assets ----
 
 type moveAssetsIn struct {
-	AssetIDs  []string `json:"asset_ids" jsonschema:"assets to move (max 500)"`
+	AssetIDs  []string `json:"asset_ids"            jsonschema:"assets to move (max 500)"`
 	ProjectID string   `json:"project_id,omitempty" jsonschema:"target project ID, or none to unassign; omit to keep the project"`
-	FolderID  string   `json:"folder_id,omitempty" jsonschema:"target folder ID, or root for no folder; omit to keep the folder"`
+	FolderID  string   `json:"folder_id,omitempty"  jsonschema:"target folder ID, or root for no folder; omit to keep the folder"`
 }
 
 type moveFailure struct {
@@ -486,8 +519,8 @@ type moveFailure struct {
 }
 
 type moveAssetsOut struct {
-	Moved          int           `json:"moved" jsonschema:"assets whose move completed"`
-	ProjectUpdated bool          `json:"project_updated" jsonschema:"true once the project change was applied to every asset"`
+	Moved          int           `json:"moved"            jsonschema:"assets whose move completed"`
+	ProjectUpdated bool          `json:"project_updated"  jsonschema:"true once the project change was applied to every asset"`
 	Failed         []moveFailure `json:"failed,omitempty" jsonschema:"assets whose folder move failed; the rest were still moved"`
 }
 
@@ -506,31 +539,8 @@ func (s *Server) moveAssets(ctx context.Context, _ *sdk.CallToolRequest, in move
 	}
 	ws := claims.WorkspaceID
 
-	var projectID *string
-	if in.ProjectID != "" && in.ProjectID != projectNoneToken {
-		if _, err = s.d.Projects.Get(ctx, ws, in.ProjectID); err != nil {
-			return nil, moveAssetsOut{}, toolErr(err)
-		}
-		projectID = &in.ProjectID
-	}
-	var folderID *string
-	if in.FolderID != "" && in.FolderID != folderRootToken {
-		f, fErr := s.d.Folders.Get(ctx, ws, in.FolderID)
-		if fErr != nil {
-			return nil, moveAssetsOut{}, toolErr(fErr)
-		}
-		if projectID != nil && f.ProjectID != *projectID {
-			return nil, moveAssetsOut{}, errors.New("folder_id does not belong to project_id")
-		}
-		folderID = &in.FolderID
-		if in.ProjectID == "" {
-			// Without a project change every asset must already be in the folder's project.
-			if err = s.checkAssetsInProject(ctx, ws, in.AssetIDs, f.ProjectID); err != nil {
-				return nil, moveAssetsOut{}, err
-			}
-		}
-	}
-	if err = s.checkAssetsExist(ctx, ws, in.AssetIDs); err != nil {
+	projectID, folderID, err := s.validateMove(ctx, ws, in)
+	if err != nil {
 		return nil, moveAssetsOut{}, err
 	}
 
@@ -560,6 +570,47 @@ func (s *Server) moveAssets(ctx context.Context, _ *sdk.CallToolRequest, in move
 		return res, out, nil
 	}
 	return nil, out, nil
+}
+
+// validateMove resolves the move targets and checks every precondition so that
+// nothing is modified when the request cannot be fully applied.
+func (s *Server) validateMove(ctx context.Context, ws string, in moveAssetsIn) (
+	projectID, folderID *string, err error,
+) {
+	if in.ProjectID != "" && in.ProjectID != projectNoneToken {
+		if _, err = s.d.Projects.Get(ctx, ws, in.ProjectID); err != nil {
+			return nil, nil, toolErr(err)
+		}
+		projectID = &in.ProjectID
+	}
+	if in.FolderID != "" && in.FolderID != folderRootToken {
+		if folderID, err = s.validateMoveFolder(ctx, ws, in, projectID); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err = s.checkAssetsExist(ctx, ws, in.AssetIDs); err != nil {
+		return nil, nil, err
+	}
+	return projectID, folderID, nil
+}
+
+func (s *Server) validateMoveFolder(ctx context.Context, ws string, in moveAssetsIn, projectID *string) (
+	*string, error,
+) {
+	f, err := s.d.Folders.Get(ctx, ws, in.FolderID)
+	if err != nil {
+		return nil, toolErr(err)
+	}
+	if projectID != nil && f.ProjectID != *projectID {
+		return nil, errors.New("folder_id does not belong to project_id")
+	}
+	if in.ProjectID == "" {
+		// Without a project change every asset must already be in the folder's project.
+		if err = s.checkAssetsInProject(ctx, ws, in.AssetIDs, f.ProjectID); err != nil {
+			return nil, err
+		}
+	}
+	return &in.FolderID, nil
 }
 
 func (s *Server) checkAssetsExist(ctx context.Context, ws string, ids []string) error {
@@ -594,7 +645,7 @@ func (s *Server) checkAssetsInProject(ctx context.Context, ws string, ids []stri
 
 type renameAssetIn struct {
 	AssetID string `json:"asset_id" jsonschema:"asset ID"`
-	Name    string `json:"name" jsonschema:"new file name (extension is preserved)"`
+	Name    string `json:"name"     jsonschema:"new file name (extension is preserved)"`
 }
 
 type renameAssetOut struct {

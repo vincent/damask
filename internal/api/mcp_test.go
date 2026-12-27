@@ -62,7 +62,12 @@ func TestMCP_RequiresBearerAuth(t *testing.T) {
 	testutil.AssertStatus(t, resp, http.StatusUnauthorized)
 
 	// The session cookie alone must not authenticate /mcp.
-	req := testutil.AuthRequest(http.MethodPost, "/mcp", strings.NewReader(listToolsBody), env.MintCookie(t, "usr_1", "ws_1"))
+	req := testutil.AuthRequest(
+		http.MethodPost,
+		"/mcp",
+		strings.NewReader(listToolsBody),
+		env.MintCookie(t, "usr_1", "ws_1"),
+	)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := env.App.Test(req)
 	if err != nil {
@@ -270,9 +275,7 @@ func TestMCP_CreateVariantAttributesResultByVariantID(t *testing.T) {
 	var wg sync.WaitGroup
 	results := make([]string, calls)
 	for i := range calls {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, body := mcpCall(t, env, token,
 				callToolBody("create_variant", `{"asset_id":"ast_1","type":"image_resize","params":{"width":100}}`))
 			var rpc struct {
@@ -300,7 +303,7 @@ func TestMCP_CreateVariantAttributesResultByVariantID(t *testing.T) {
 				t.Errorf("call %d got variant %q, its job was assigned %q", i, sc.Variant.ID, payload.VariantID)
 			}
 			results[i] = sc.Variant.ID
-		}()
+		})
 	}
 	wg.Wait()
 	if results[0] == results[1] {

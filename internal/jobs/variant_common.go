@@ -175,7 +175,16 @@ func (s *JobServer) runVariantJob(ctx context.Context, job dbgen.Job, p jobspec.
 
 	ver := assetVersionFromPayload(p)
 	variantID := resolveVariantID(p)
-	if e := s.finalizeRebuildVariant(ctx, ver, variantID, job.Type, paramsJSON, paramsHash, data, contentType); e != nil {
+	if e := s.finalizeRebuildVariant(
+		ctx,
+		ver,
+		variantID,
+		job.Type,
+		paramsJSON,
+		paramsHash,
+		data,
+		contentType,
+	); e != nil {
 		return e
 	}
 	if entry.postJobHook != nil {

@@ -112,7 +112,11 @@ func (s *Server) Handler() fiber.Handler {
 
 		if ok, retry := s.limiter.allow(limiterKey(claims)); !ok {
 			c.Set(fiber.HeaderRetryAfter, itoa(retry))
-			return jsonError(c, fiber.StatusTooManyRequests, "rate_limited: too many MCP requests; retry after "+itoa(retry)+"s")
+			return jsonError(
+				c,
+				fiber.StatusTooManyRequests,
+				"rate_limited: too many MCP requests; retry after "+itoa(retry)+"s",
+			)
 		}
 
 		ws, err := s.d.Workspace.Get(c.Context(), claims.WorkspaceID)

@@ -50,7 +50,7 @@ func (s *Server) registerAutomateTools() {
 
 type runWorkflowIn struct {
 	WorkflowID string   `json:"workflow_id,omitempty" jsonschema:"workflow to run; omit to list workflows"`
-	AssetIDs   []string `json:"asset_ids,omitempty" jsonschema:"assets to run on (max 500); omit for a run without an asset"`
+	AssetIDs   []string `json:"asset_ids,omitempty"   jsonschema:"assets to run on (max 500); omit for a run without an asset"`
 }
 
 type workflowView struct {
@@ -126,9 +126,9 @@ func (s *Server) runWorkflow(ctx context.Context, _ *sdk.CallToolRequest, in run
 // ---- get_run_status ----
 
 type getRunStatusIn struct {
-	Kind     string `json:"kind" jsonschema:"workflow or publish"`
+	Kind     string `json:"kind"      jsonschema:"workflow or publish"`
 	TargetID string `json:"target_id" jsonschema:"workflow ID (kind=workflow) or publish target ID (kind=publish)"`
-	RunID    string `json:"run_id" jsonschema:"run ID"`
+	RunID    string `json:"run_id"    jsonschema:"run ID"`
 }
 
 type runStepView struct {
@@ -272,9 +272,9 @@ func (s *Server) publish(ctx context.Context, _ *sdk.CallToolRequest, in publish
 // ---- get_activity ----
 
 type getActivityIn struct {
-	Limit  int64    `json:"limit,omitempty" jsonschema:"1-200 (default 50)"`
-	Cursor string   `json:"cursor,omitempty" jsonschema:"next_cursor from the previous page"`
-	Types  []string `json:"types,omitempty" jsonschema:"only these event types"`
+	Limit  int64    `json:"limit,omitempty"   jsonschema:"1-200 (default 50)"`
+	Cursor string   `json:"cursor,omitempty"  jsonschema:"next_cursor from the previous page"`
+	Types  []string `json:"types,omitempty"   jsonschema:"only these event types"`
 	UserID string   `json:"user_id,omitempty" jsonschema:"only events by this user"`
 }
 

@@ -56,7 +56,12 @@ func TestMCP_Integration_APITokens(t *testing.T) {
 	}
 
 	// Resources and the activity feed work too; unknown tokens do not.
-	status, body := mcpDo(t, env, editor.Token, `{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"damask://variant-capabilities"}}`)
+	status, body := mcpDo(
+		t,
+		env,
+		editor.Token,
+		`{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"damask://variant-capabilities"}}`,
+	)
 	if status != http.StatusOK || !strings.Contains(body, "video_resolutions") {
 		t.Fatalf("resource: %d %s", status, body)
 	}

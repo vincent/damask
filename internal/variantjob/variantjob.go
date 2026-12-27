@@ -27,7 +27,7 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Msg }
 
-// Unwrap exposes the apperr sentinel so errors.Is works.
+// Unwrap exposes the apperr sentinel so [errors.Is] works.
 func (e *Error) Unwrap() error { return e.Kind }
 
 // Creator enqueues variant jobs.

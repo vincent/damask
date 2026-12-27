@@ -23,7 +23,8 @@ import (
 )
 
 const (
-	maxUploadBytes     = 10 << 20
+	bytesPerMB         = 1 << 20
+	maxUploadBytes     = 10 * bytesPerMB
 	maxCommentLen      = 500
 	variantPollWait    = 60 * time.Second
 	variantPollEvery   = time.Second
@@ -73,12 +74,12 @@ func (s *Server) registerTransformTools() {
 // ---- upload_asset ----
 
 type uploadAssetIn struct {
-	Filename      string `json:"filename" jsonschema:"file name including extension"`
-	ContentBase64 string `json:"content_base64" jsonschema:"file content, base64 encoded (max 10 MB decoded)"`
+	Filename      string `json:"filename"             jsonschema:"file name including extension"`
+	ContentBase64 string `json:"content_base64"       jsonschema:"file content, base64 encoded (max 10 MB decoded)"`
 	ProjectID     string `json:"project_id,omitempty" jsonschema:"project for a new asset"`
-	FolderID      string `json:"folder_id,omitempty" jsonschema:"folder for a new asset"`
-	AssetID       string `json:"asset_id,omitempty" jsonschema:"upload as a new version of this asset instead of a new asset"`
-	Comment       string `json:"comment,omitempty" jsonschema:"version comment (new versions only, max 500 chars)"`
+	FolderID      string `json:"folder_id,omitempty"  jsonschema:"folder for a new asset"`
+	AssetID       string `json:"asset_id,omitempty"   jsonschema:"upload as a new version of this asset instead of a new asset"`
+	Comment       string `json:"comment,omitempty"    jsonschema:"version comment (new versions only, max 500 chars)"`
 }
 
 type uploadAssetOut struct {
@@ -99,7 +100,7 @@ func (s *Server) uploadAsset(ctx context.Context, _ *sdk.CallToolRequest, in upl
 		return nil, uploadAssetOut{}, errors.New("filename is required")
 	}
 	if base64.StdEncoding.DecodedLen(len(in.ContentBase64)) > maxUploadBytes+maxUploadBytes/3 {
-		return nil, uploadAssetOut{}, userErr("file exceeds the %d MB MCP upload limit", maxUploadBytes>>20)
+		return nil, uploadAssetOut{}, userErr("file exceeds the %d MB MCP upload limit", maxUploadBytes/bytesPerMB)
 	}
 	data, err := base64.StdEncoding.DecodeString(in.ContentBase64)
 	if err != nil {
@@ -109,7 +110,7 @@ func (s *Server) uploadAsset(ctx context.Context, _ *sdk.CallToolRequest, in upl
 		return nil, uploadAssetOut{}, errors.New("file is empty")
 	}
 	if len(data) > maxUploadBytes {
-		return nil, uploadAssetOut{}, userErr("file exceeds the %d MB MCP upload limit", maxUploadBytes>>20)
+		return nil, uploadAssetOut{}, userErr("file exceeds the %d MB MCP upload limit", maxUploadBytes/bytesPerMB)
 	}
 	if s.d.StorageSvc != nil {
 		if err = s.d.StorageSvc.CheckLimit(ctx, claims.WorkspaceID, int64(len(data))); err != nil {
@@ -182,15 +183,15 @@ func (s *Server) uploadVersion(ctx context.Context, claims *auth.Claims, in uplo
 // ---- create_variant ----
 
 type createVariantIn struct {
-	AssetID    string `json:"asset_id" jsonschema:"asset ID"`
-	Type       string `json:"type,omitempty" jsonschema:"variant type, e.g. image_resize, image_convert, video_transcode, custom_ffmpeg, recipe"`
-	Params     any    `json:"params,omitempty" jsonschema:"type-specific parameters object (see damask://variant-capabilities)"`
+	AssetID    string `json:"asset_id"              jsonschema:"asset ID"`
+	Type       string `json:"type,omitempty"        jsonschema:"variant type, e.g. image_resize, image_convert, video_transcode, custom_ffmpeg, recipe"`
+	Params     any    `json:"params,omitempty"      jsonschema:"type-specific parameters object (see damask://variant-capabilities)"`
 	RecipeName string `json:"recipe_name,omitempty" jsonschema:"name of a saved or built-in recipe (see damask://recipes)"`
-	Recipe     any    `json:"recipe,omitempty" jsonschema:"inline recipe JSON, e.g. from generate_recipe"`
+	Recipe     any    `json:"recipe,omitempty"      jsonschema:"inline recipe JSON, e.g. from generate_recipe"`
 }
 
 type createVariantOut struct {
-	Status   string       `json:"status" jsonschema:"ready, failed or pending"`
+	Status   string       `json:"status"             jsonschema:"ready, failed or pending"`
 	JobID    string       `json:"job_id"`
 	Variant  *variantView `json:"variant,omitempty"`
 	Guidance string       `json:"guidance,omitempty"`
@@ -332,8 +333,8 @@ func (s *Server) waitForVariant(
 // ---- generate_recipe ----
 
 type generateRecipeIn struct {
-	Prompt     string `json:"prompt" jsonschema:"what the recipe should do, in plain language"`
-	SourceKind string `json:"source_kind" jsonschema:"image, video or audio"`
+	Prompt     string `json:"prompt"            jsonschema:"what the recipe should do, in plain language"`
+	SourceKind string `json:"source_kind"       jsonschema:"image, video or audio"`
 	Current    any    `json:"current,omitempty" jsonschema:"existing recipe JSON to modify"`
 }
 
@@ -363,13 +364,13 @@ func (s *Server) generateRecipe(ctx context.Context, _ *sdk.CallToolRequest, in 
 // ---- create_share ----
 
 type createShareIn struct {
-	TargetType    string  `json:"target_type" jsonschema:"asset, project or collection"`
-	TargetID      string  `json:"target_id" jsonschema:"ID of the asset, project or collection"`
-	Label         string  `json:"label,omitempty" jsonschema:"label shown in the share list"`
-	Password      *string `json:"password,omitempty" jsonschema:"protect the link with this password"`
+	TargetType    string  `json:"target_type"               jsonschema:"asset, project or collection"`
+	TargetID      string  `json:"target_id"                 jsonschema:"ID of the asset, project or collection"`
+	Label         string  `json:"label,omitempty"           jsonschema:"label shown in the share list"`
+	Password      *string `json:"password,omitempty"        jsonschema:"protect the link with this password"`
 	ExpiresInDays *int    `json:"expires_in_days,omitempty" jsonschema:"expire the link after this many days"`
-	AllowComments bool    `json:"allow_comments,omitempty" jsonschema:"let visitors comment"`
-	AllowDownload *bool   `json:"allow_download,omitempty" jsonschema:"let visitors download (default true)"`
+	AllowComments bool    `json:"allow_comments,omitempty"  jsonschema:"let visitors comment"`
+	AllowDownload *bool   `json:"allow_download,omitempty"  jsonschema:"let visitors download (default true)"`
 }
 
 type createShareOut struct {
@@ -426,7 +427,7 @@ func (s *Server) createShare(ctx context.Context, _ *sdk.CallToolRequest, in cre
 // ---- find_similar ----
 
 type findSimilarIn struct {
-	AssetID string `json:"asset_id" jsonschema:"image asset ID"`
+	AssetID string `json:"asset_id"        jsonschema:"image asset ID"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"maximum results (default 20)"`
 }
 
