@@ -9,24 +9,21 @@ import (
 	dbpkg "damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 
 	"github.com/google/uuid"
 )
 
-// newExifEnv opens a fresh in-memory SQLite DB (sqlc-backed repos are needed here:
-// AssetFieldRepository has no memory implementation yet) and seeds a workspace.
+// newExifEnv returns a fresh test database with the sqlc-backed repos and a seeded workspace.
 // stor may be nil for tests that never reach the storage.Get call (e.g. no-op paths).
 func newExifEnv(t *testing.T, stor storage.Storage) (*service.ExifService, *dbpkg.DB, string) {
 	t.Helper()
-	database, err := dbpkg.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { _ = database.Close() })
+	database := testdb.New(t)
 
 	wsID := uuid.NewString()
 	if _, wsErr := database.WQ.CreateWorkspace(context.Background(), dbgen.CreateWorkspaceParams{
@@ -127,9 +124,12 @@ func TestExifService_ExtractForAsset_MissingStorageObject_WrapsErrNotFound(t *te
 
 func TestFieldRepository_SystemFieldCrossWorkspaceIsolation(t *testing.T) {
 	ctx := context.Background()
-	repo := memory.NewRealFieldRepo()
+	d, st := stores.New(t)
+	repo := st.Field
 
 	wsA, wsB := "ws-a", "ws-b"
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: wsA})
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: wsB})
 	if err := repo.EnsureSystemField(ctx, repository.EnsureSystemFieldParams{
 		ID: "field-1", WorkspaceID: wsA, Source: "exif", Name: "Camera maker", Key: "_exif_make", FieldType: "text",
 	}); err != nil {

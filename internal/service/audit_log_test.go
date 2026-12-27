@@ -8,13 +8,15 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
 func newAuditSvc(t *testing.T) service.AuditLogService {
 	t.Helper()
-	return service.NewAuditLogService(memory.NewAuditLogRepo())
+	_, st := stores.New(t)
+	return service.NewAuditLogService(st.AuditLog)
 }
 
 // -- ListAssetEvents --
@@ -310,22 +312,27 @@ func TestPaginateAuditEvents(t *testing.T) {
 
 func TestAuditLogRepository_CrossWorkspaceIsolation(t *testing.T) {
 	ctx := context.Background()
-	repo := memory.NewAuditLogRepo()
+	d, st := stores.New(t)
+	repo := st.AuditLog
 
 	wsA, wsB := "ws-a", "ws-b"
-	repo.SeedAssetEvent(wsA, repository.AuditEvent{
-		ID:        "evt-1",
-		EntityID:  "asset-1",
-		EventType: "asset_renamed",
-		CreatedAt: "2024-01-01 00:00:00",
-		ActorType: "user",
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: wsA})
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: wsB})
+	fx.Asset(t, d, fx.AssetOpts{ID: "asset-1", WorkspaceID: wsA})
+	fx.Project(t, d, fx.ProjectOpts{ID: "proj-1", WorkspaceID: wsA})
+	fx.AssetEvent(t, d, fx.EventOpts{
+		ID:          "evt-1",
+		WorkspaceID: wsA,
+		EntityID:    "asset-1",
+		EventType:   "asset_renamed",
+		CreatedAt:   "2024-01-01 00:00:00",
 	})
-	repo.SeedProjectEvent(wsA, repository.AuditEvent{
-		ID:        "evt-2",
-		EntityID:  "proj-1",
-		EventType: "project_renamed",
-		CreatedAt: "2024-01-01 00:00:00",
-		ActorType: "user",
+	fx.ProjectEvent(t, d, fx.EventOpts{
+		ID:          "evt-2",
+		WorkspaceID: wsA,
+		EntityID:    "proj-1",
+		EventType:   "project_renamed",
+		CreatedAt:   "2024-01-01 00:00:00",
 	})
 
 	assetOut, err := repo.ListAssetEvents(
@@ -366,33 +373,41 @@ func TestAuditLogRepository_CrossWorkspaceIsolation(t *testing.T) {
 
 // -- workspace-level events --
 
-func seedMixedActivity(repo *memory.AuditLogMemoryRepo) {
-	user := "usr_1"
-	name := "Alice"
-	repo.SeedAssetEvent("ws_1", repository.AuditEvent{
-		ID: "a1", EntityID: "asset-1", EventType: "asset_renamed",
-		Payload: `{"v":1,"before":"a","after":"b"}`, CreatedAt: "2024-01-01 10:00:00", ActorType: "user",
+// seedMixedActivity returns a real audit log repository holding asset,
+// project and workspace-level events in ws_1 and one workspace-level event in
+// ws_2.
+func seedMixedActivity(t *testing.T) repository.AuditLogRepository {
+	t.Helper()
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1"})
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_2"})
+	user := fx.User(t, d, fx.UserOpts{ID: "usr_1", Name: "Alice"}).ID
+	fx.Asset(t, d, fx.AssetOpts{ID: "asset-1", WorkspaceID: "ws_1"})
+	fx.Project(t, d, fx.ProjectOpts{ID: "proj-1", WorkspaceID: "ws_1"})
+
+	fx.AssetEvent(t, d, fx.EventOpts{
+		ID: "a1", WorkspaceID: "ws_1", EntityID: "asset-1", EventType: "asset_renamed",
+		Payload: `{"v":1,"before":"a","after":"b"}`, CreatedAt: "2024-01-01 10:00:00",
 	})
-	repo.SeedProjectEvent("ws_1", repository.AuditEvent{
-		ID: "p1", EntityID: "proj-1", EventType: "project_created",
-		Payload: `{"v":1,"name":"P"}`, CreatedAt: "2024-01-01 11:00:00", ActorType: "user",
+	fx.ProjectEvent(t, d, fx.EventOpts{
+		ID: "p1", WorkspaceID: "ws_1", EntityID: "proj-1", EventType: "project_created",
+		Payload: `{"v":1,"name":"P"}`, CreatedAt: "2024-01-01 11:00:00",
 	})
-	repo.SeedWorkspaceEvent("ws_1", repository.AuditEvent{
-		ID: "w1", EntityType: "recipe", EntityID: "rcp-1", EventType: "recipe_created",
+	fx.WorkspaceEvent(t, d, fx.EventOpts{
+		ID: "w1", WorkspaceID: "ws_1", EntityType: "recipe", EntityID: "rcp-1", EventType: "recipe_created",
 		Payload:   `{"v":1,"name":"Thumb","source_kind":"image"}`,
-		CreatedAt: "2024-01-01 12:00:00", ActorType: "user", UserID: &user, UserName: &name,
+		CreatedAt: "2024-01-01 12:00:00", UserID: &user,
 	})
-	repo.SeedWorkspaceEvent("ws_2", repository.AuditEvent{
-		ID: "w2", EntityType: "recipe", EntityID: "rcp-2", EventType: "recipe_created",
-		Payload: `{"v":1,"name":"Other ws"}`, CreatedAt: "2024-01-01 13:00:00", ActorType: "user",
+	fx.WorkspaceEvent(t, d, fx.EventOpts{
+		ID: "w2", WorkspaceID: "ws_2", EntityType: "recipe", EntityID: "rcp-2", EventType: "recipe_created",
+		Payload: `{"v":1,"name":"Other ws"}`, CreatedAt: "2024-01-01 13:00:00",
 	})
+	return st.AuditLog
 }
 
 func TestAuditLogService_ListWorkspaceActivity_IncludesWorkspaceLevelEvents(t *testing.T) {
 	t.Parallel()
-	repo := memory.NewAuditLogRepo()
-	seedMixedActivity(repo)
-	svc := service.NewAuditLogService(repo)
+	svc := service.NewAuditLogService(seedMixedActivity(t))
 
 	out, err := svc.ListWorkspaceActivity(
 		context.Background(),
@@ -438,9 +453,7 @@ func TestAuditLogService_ListWorkspaceActivity_IncludesWorkspaceLevelEvents(t *t
 
 func TestAuditLogService_ExportActivity_IncludesWorkspaceLevelEvents(t *testing.T) {
 	t.Parallel()
-	repo := memory.NewAuditLogRepo()
-	seedMixedActivity(repo)
-	svc := service.NewAuditLogService(repo)
+	svc := service.NewAuditLogService(seedMixedActivity(t))
 
 	csv, err := svc.ExportActivity(context.Background(), service.ExportActivityParams{WorkspaceID: "ws_1"})
 	if err != nil {

@@ -120,3 +120,31 @@ func TestWorkflowAndRun_Defaults(t *testing.T) {
 		t.Errorf("Disabled workflow has enabled=%d", enabled)
 	}
 }
+
+func TestMemberAndEvents(t *testing.T) {
+	d := testdb.New(t)
+	ws := fx.Workspace(t, d, fx.WorkspaceOpts{})
+	u := fx.User(t, d, fx.UserOpts{})
+	fx.Member(t, d, fx.MemberOpts{WorkspaceID: ws.ID, UserID: u.ID, Role: "owner"})
+	a := fx.Asset(t, d, fx.AssetOpts{WorkspaceID: ws.ID})
+	p := fx.Project(t, d, fx.ProjectOpts{WorkspaceID: ws.ID})
+	fx.AssetEvent(
+		t,
+		d,
+		fx.EventOpts{WorkspaceID: ws.ID, EntityID: a.ID, UserID: &u.ID, CreatedAt: "2024-01-01 00:00:00"},
+	)
+	fx.ProjectEvent(t, d, fx.EventOpts{WorkspaceID: ws.ID, EntityID: p.ID})
+	fx.WorkspaceEvent(t, d, fx.EventOpts{WorkspaceID: ws.ID, EntityType: "recipe", EntityID: "rcp-1"})
+
+	for table, want := range map[string]int{
+		"workspace_members": 1, "asset_events": 1, "project_events": 1, "workspace_events": 1,
+	} {
+		var n int
+		if err := d.Reader.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		if n != want {
+			t.Errorf("%s rows: got %d, want %d", table, n, want)
+		}
+	}
+}

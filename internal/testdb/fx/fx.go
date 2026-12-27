@@ -11,6 +11,7 @@ package fx
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -429,4 +430,88 @@ func WorkflowRun(t testing.TB, d *db.DB, o WorkflowRunOpts) string {
 		t.Fatalf("fx.WorkflowRun: %v", err)
 	}
 	return rid
+}
+
+// MemberOpts configures [Member].
+type MemberOpts struct {
+	WorkspaceID string // created when empty
+	UserID      string // created when empty
+	Role        string // default "editor"
+	InvitedBy   *string
+}
+
+// Member adds a user to a workspace. A WorkspaceID or UserID that is given
+// must already exist.
+func Member(t testing.TB, d *db.DB, o MemberOpts) {
+	t.Helper()
+	if o.WorkspaceID == "" {
+		o.WorkspaceID = Workspace(t, d, WorkspaceOpts{}).ID
+	}
+	if o.UserID == "" {
+		o.UserID = User(t, d, UserOpts{}).ID
+	}
+	err := d.WQ.CreateMember(t.Context(), dbgen.CreateMemberParams{
+		WorkspaceID: o.WorkspaceID,
+		UserID:      o.UserID,
+		Role:        orDefault(o.Role, "editor"),
+		InvitedBy:   o.InvitedBy,
+	})
+	if err != nil {
+		t.Fatalf("fx.Member: %v", err)
+	}
+}
+
+// EventOpts configures [AssetEvent], [ProjectEvent] and [WorkspaceEvent].
+type EventOpts struct {
+	ID          string
+	WorkspaceID string  // created when empty
+	EntityID    string  // asset, project or free-form entity ID; must exist for assets and projects
+	EntityType  string  // workspace events only, e.g. "recipe"
+	UserID      *string // must exist when set
+	ActorType   string  // default "user"
+	EventType   string  // default "test_event"
+	Payload     string  // default "{}"
+	// CreatedAt is a "2006-01-02 15:04:05" UTC string; the default is now.
+	CreatedAt string
+}
+
+func insertEvent(t testing.TB, d *db.DB, table, entityCol string, o EventOpts, withType bool) {
+	t.Helper()
+	if o.WorkspaceID == "" {
+		o.WorkspaceID = Workspace(t, d, WorkspaceOpts{}).ID
+	}
+	cols := []string{"id", "workspace_id", entityCol, "user_id", "actor_type", "event_type", "payload"}
+	args := []any{id(o.ID, "evt"), o.WorkspaceID, o.EntityID, o.UserID, orDefault(o.ActorType, "user"),
+		orDefault(o.EventType, "test_event"), orDefault(o.Payload, "{}")}
+	if withType {
+		cols = append(cols, "entity_type")
+		args = append(args, o.EntityType)
+	}
+	if o.CreatedAt != "" {
+		cols = append(cols, "created_at")
+		args = append(args, o.CreatedAt)
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", ")
+	q := "INSERT INTO " + table + " (" + strings.Join(cols, ", ") + ") VALUES (" + marks + ")"
+	if _, err := d.Writer.ExecContext(t.Context(), q, args...); err != nil {
+		t.Fatalf("fx.%s: %v", table, err)
+	}
+}
+
+// AssetEvent inserts an asset_events row (EntityID is the asset).
+func AssetEvent(t testing.TB, d *db.DB, o EventOpts) {
+	t.Helper()
+	insertEvent(t, d, "asset_events", "asset_id", o, false)
+}
+
+// ProjectEvent inserts a project_events row (EntityID is the project).
+func ProjectEvent(t testing.TB, d *db.DB, o EventOpts) {
+	t.Helper()
+	insertEvent(t, d, "project_events", "project_id", o, false)
+}
+
+// WorkspaceEvent inserts a workspace_events row.
+func WorkspaceEvent(t testing.TB, d *db.DB, o EventOpts) {
+	t.Helper()
+	insertEvent(t, d, "workspace_events", "entity_id", o, true)
 }

@@ -6,14 +6,20 @@ import (
 	"testing"
 
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
 func newFieldSvc(t *testing.T) service.FieldService {
 	t.Helper()
-	repo := memory.NewRealFieldRepo()
-	return service.NewFieldService(repo)
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_2"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	// field_definitions.created_by references users(id).
+	fx.User(t, d, fx.UserOpts{ID: "user_1"})
+	return service.NewFieldService(st.Field)
 }
 
 func baseFieldParams() service.CreateFieldDefinitionParams {
@@ -197,7 +203,7 @@ func TestFieldService_List_OK(t *testing.T) {
 		context.Background(),
 		"ws_1",
 		service.CreateFieldDefinitionParams{
-			CreatedBy: "u1",
+			CreatedBy: "user_1",
 			Scope:     "asset",
 			Name:      "Rating",
 			Key:       "rating",
@@ -208,7 +214,7 @@ func TestFieldService_List_OK(t *testing.T) {
 		context.Background(),
 		"ws_1",
 		service.CreateFieldDefinitionParams{
-			CreatedBy: "u1",
+			CreatedBy: "user_1",
 			Scope:     "asset",
 			Name:      "Color",
 			Key:       "color",
@@ -219,7 +225,7 @@ func TestFieldService_List_OK(t *testing.T) {
 		context.Background(),
 		"ws_2",
 		service.CreateFieldDefinitionParams{
-			CreatedBy: "u1",
+			CreatedBy: "user_1",
 			Scope:     "asset",
 			Name:      "Size",
 			Key:       "size",
@@ -257,7 +263,7 @@ func TestFieldService_GetStats_OK(t *testing.T) {
 		context.Background(),
 		"ws_1",
 		service.CreateFieldDefinitionParams{
-			CreatedBy: "u1",
+			CreatedBy: "user_1",
 			Scope:     "asset",
 			Name:      "Rating",
 			Key:       "rating",
@@ -292,7 +298,7 @@ func TestFieldService_Reorder_OK(t *testing.T) {
 		context.Background(),
 		"ws_1",
 		service.CreateFieldDefinitionParams{
-			CreatedBy: "u1",
+			CreatedBy: "user_1",
 			Scope:     "asset",
 			Name:      "Alpha",
 			Key:       "alpha",
@@ -303,7 +309,7 @@ func TestFieldService_Reorder_OK(t *testing.T) {
 		context.Background(),
 		"ws_1",
 		service.CreateFieldDefinitionParams{
-			CreatedBy: "u1",
+			CreatedBy: "user_1",
 			Scope:     "asset",
 			Name:      "Beta",
 			Key:       "beta",
@@ -325,7 +331,7 @@ func TestFieldService_Reorder_OK(t *testing.T) {
 func TestFieldService_InheritProjectFields_OK(t *testing.T) {
 	t.Parallel()
 	svc := newFieldSvc(t)
-	err := svc.InheritProjectFields(context.Background(), "ws_1", "ast_1", "proj_1", "u1")
+	err := svc.InheritProjectFields(context.Background(), "ws_1", "ast_1", "proj_1", "user_1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

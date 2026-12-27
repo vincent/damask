@@ -12,7 +12,6 @@ import (
 
 	"damask/server/internal/ai"
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
 	"damask/server/internal/transform"
 )
@@ -37,8 +36,9 @@ func (m *scriptedModel) GenerateJSON(_ context.Context, _, system, prompt string
 	return m.answers[len(m.prompts)-1], nil
 }
 
-func newGenSvc(m service.RecipeTextModel) service.RecipeService {
-	return service.NewRecipeService(memory.NewRecipeRepo(), nil, m)
+func newGenSvc(t *testing.T, m service.RecipeTextModel) service.RecipeService {
+	t.Helper()
+	return service.NewRecipeService(newRecipeRepo(t), nil, m)
 }
 
 func generate(svc service.RecipeService, kind, prompt, current string) (*service.GeneratedRecipeDTO, error) {
@@ -52,7 +52,7 @@ func TestRecipeGenerate_ReturnsCanonicalRecipe(t *testing.T) {
 		`{"recipe":{"version":1,"steps":[{"op":"fit","mode":"cover","width":512,"height":512},` +
 		`{"op":"watermark","watermark_asset_id":"evil"},{"op":"encode","format":"jpeg"}]},` +
 		`"notes":"Rotation is not supported."}` + "\n```"}}
-	out, err := generate(newGenSvc(m), "image", "square 512 thumbnail with watermark, rotated", "")
+	out, err := generate(newGenSvc(t, m), "image", "square 512 thumbnail with watermark, rotated", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestRecipeGenerate_RetriesWithValidationError(t *testing.T) {
 		`{"recipe":{"version":1,"steps":[{"op":"fit","mode":"cover","width":10},{"op":"encode","format":"mp4"}]}}`,
 		`{"recipe":{"version":1,"steps":[{"op":"fit","mode":"cover","width":10,"height":10},{"op":"encode","format":"mp4"}]},"notes":""}`,
 	}}
-	out, err := generate(newGenSvc(m), "video", "tiny square", "")
+	out, err := generate(newGenSvc(t, m), "video", "tiny square", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestRecipeGenerate_GivesUpAfterSecondInvalidAnswer(t *testing.T) {
 		// Valid recipe, but a video output is not reachable from an image.
 		`{"recipe":{"version":1,"steps":[{"op":"encode","format":"mp4"}]}}`,
 	}}
-	_, err := generate(newGenSvc(m), "image", "make a video", "")
+	_, err := generate(newGenSvc(t, m), "image", "make a video", "")
 	if !errors.Is(err, apperr.ErrInvalidInput) || err.Error() != "ai_recipe_invalid" {
 		t.Fatalf("err = %v, want ai_recipe_invalid", err)
 	}
@@ -114,7 +114,7 @@ func TestRecipeGenerate_GivesUpAfterSecondInvalidAnswer(t *testing.T) {
 func TestRecipeGenerate_IncludesOnlyValidCurrentRecipe(t *testing.T) {
 	answer := `{"recipe":{"version":1,"steps":[{"op":"encode","format":"png"}]}}`
 	m := &scriptedModel{answers: []string{answer, answer}}
-	svc := newGenSvc(m)
+	svc := newGenSvc(t, m)
 
 	if _, err := generate(
 		svc,
@@ -167,7 +167,7 @@ func TestRecipeGenerate_Errors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := generate(newGenSvc(tt.model), tt.kind, tt.prompt, "")
+			_, err := generate(newGenSvc(t, tt.model), tt.kind, tt.prompt, "")
 			if !errors.Is(err, tt.wantKind) || err.Error() != tt.wantMsg {
 				t.Fatalf("err = %v, want %q (%v)", err, tt.wantMsg, tt.wantKind)
 			}
