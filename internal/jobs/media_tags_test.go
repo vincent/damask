@@ -9,7 +9,6 @@ import (
 
 	"damask/server/internal/ai"
 	"damask/server/internal/config"
-	dbpkg "damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/events"
 	"damask/server/internal/jobspec"
@@ -17,8 +16,10 @@ import (
 	"damask/server/internal/media/contentmeta"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
-	repomemory "damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
 	"damask/server/internal/transform"
 	"damask/server/internal/workflow"
 )
@@ -47,38 +48,25 @@ func (noopTextTrackSvc) CreateAudioTranscript(_ context.Context, _, _, _, _ stri
 	return "", nil
 }
 
-// memExportSvc wires two memory repos into the exportService interface for tests.
-type memExportSvc struct {
-	configs *repomemory.ExportConfigMemoryRepo
-	runs    *repomemory.ExportRunMemoryRepo
-}
+// noopExportSvc satisfies exportService; these tests never run exports.
+type noopExportSvc struct{}
 
-func newMemExportSvc(c *repomemory.ExportConfigMemoryRepo, r *repomemory.ExportRunMemoryRepo) exportService {
-	return &memExportSvc{configs: c, runs: r}
+func (noopExportSvc) ExecuteRun(context.Context, string, string, string) error { return nil }
+func (noopExportSvc) ListDueConfigs(context.Context) ([]repository.ExportConfig, error) {
+	return nil, nil
 }
-
-func (s *memExportSvc) ExecuteRun(_ context.Context, _, _, _ string) error {
-	panic("memExportSvc.ExecuteRun not implemented")
+func (noopExportSvc) CreateRun(_ context.Context, run repository.ExportRun) (repository.ExportRun, error) {
+	return run, nil
 }
-func (s *memExportSvc) ListDueConfigs(ctx context.Context) ([]repository.ExportConfig, error) {
-	return s.configs.ListDue(ctx)
-}
-func (s *memExportSvc) CreateRun(ctx context.Context, run repository.ExportRun) (repository.ExportRun, error) {
-	return s.runs.Create(ctx, run)
-}
-func (s *memExportSvc) SetConfigLastRun(ctx context.Context, configID string, p repository.ExportRunResult) error {
-	return s.configs.SetLastRun(ctx, configID, p)
+func (noopExportSvc) SetConfigLastRun(context.Context, string, repository.ExportRunResult) error {
+	return nil
 }
 
 func newMediaTagsJobTestEnv(t *testing.T) (*dbgen.Queries, *sql.DB, *JobServer, queue.JobQueue, storage.Storage) {
 	t.Helper()
 
-	database, err := dbpkg.Open(":memory:")
+	database := testdb.New(t)
 	queries, sqlDB := database.WQ, database.Writer
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { _ = database.Close() })
 
 	stor, err := storage.NewAferoMemoryStorage()
 	if err != nil {
@@ -100,18 +88,16 @@ func newMediaTagsJobTestEnv(t *testing.T) (*dbgen.Queries, *sql.DB, *JobServer, 
 		AIAPIKeyResolver: ai.KeyResolver(func(context.Context, string, string) (string, ai.KeySource, error) {
 			return "", "", nil
 		}),
-		WorkspaceRepo: repomemory.NewRealWorkspaceRepo(),
+		WorkspaceRepo: reposqlc.NewWorkspaceRepo(database),
 		WorkflowExec:  workflow.NewExecutor(workflow.Deps{}),
-		ExportSvc:     newMemExportSvc(repomemory.NewExportConfigRepo(), repomemory.NewExportRunRepo()),
+		ExportSvc:     noopExportSvc{},
 		ExifSvc:       noopExifSvc{},
 		TagSvc:        noopTagSvc{},
 		FieldSvc:      noopFieldsSvc{},
 		TextTrackSvc:  noopTextTrackSvc{},
 	})
 
-	if _, err = sqlDB.Exec(`INSERT INTO workspaces (id, name) VALUES ('ws_test', 'Test')`); err != nil {
-		t.Fatalf("seed workspace: %v", err)
-	}
+	fx.Workspace(t, database, fx.WorkspaceOpts{ID: "ws_test", Name: "Test"})
 	return queries, sqlDB, js, q, stor
 }
 

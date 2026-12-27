@@ -12,7 +12,8 @@ import (
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb/fx"
 	"damask/server/internal/webhook"
 	"damask/server/internal/workflow"
 )
@@ -30,7 +31,7 @@ func (q *captureQueue) Enqueue(_ context.Context, ws, jobType, payload string) (
 
 // newHTTPRequestJobEnv runs a manual-trigger → http_request workflow against
 // target and returns the queued delivery job plus the server to process it.
-func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, *memory.WorkflowRunRepo) {
+func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, repository.WorkflowRunRepository) {
 	t.Helper()
 	js, job, runs, _ := newHTTPRequestJobEnvWF(t, target)
 	return js, job, runs
@@ -39,16 +40,16 @@ func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, *
 func newHTTPRequestJobEnvWF(
 	t *testing.T,
 	target string,
-) (*JobServer, dbgen.Job, *memory.WorkflowRunRepo, *memory.WorkflowRepo) {
+) (*JobServer, dbgen.Job, repository.WorkflowRunRepository, repository.WorkflowRepository) {
 	t.Helper()
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
 		`{"id":"http","type":"action.http_request","config":{"url":"` + target + `","secret":"s3cret"}}],` +
 		`"edges":[{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"}]}`
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	workflows.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
-		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{"asset_id":"a1"}`, Context: `{}`,
+	d := newWorkflowJobDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph})
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
+		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{"asset_id":"a1"}`,
 	})
 	q := &captureQueue{}
 	exec := workflow.NewExecutor(workflow.Deps{Workflows: workflows, Runs: runs, Queue: q})
@@ -75,7 +76,7 @@ func statusServer(t *testing.T, status int, hits *atomic.Int32) *httptest.Server
 	return srv
 }
 
-func runStatus(t *testing.T, runs *memory.WorkflowRunRepo) string {
+func runStatus(t *testing.T, runs repository.WorkflowRunRepository) string {
 	t.Helper()
 	run, err := runs.GetByID(context.Background(), "run_1")
 	if err != nil {
@@ -84,7 +85,7 @@ func runStatus(t *testing.T, runs *memory.WorkflowRunRepo) string {
 	return run.Status
 }
 
-func httpStepStatus(t *testing.T, runs *memory.WorkflowRunRepo) string {
+func httpStepStatus(t *testing.T, runs repository.WorkflowRunRepository) string {
 	t.Helper()
 	steps, _ := runs.ListSteps(context.Background(), "run_1")
 	for _, s := range steps {
@@ -174,10 +175,12 @@ func TestJobWorkflowHTTPRequest_NodeRemovedSettlesTheRun(t *testing.T) {
 	}
 
 	// An editor removes the http node (the run survives).
-	workflows.Seed(repository.Workflow{
-		ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.manual",
-		Graph: `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}}],"edges":[]}`,
-	})
+	noHTTP := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}}],"edges":[]}`
+	if _, err := workflows.Update(context.Background(), repository.UpdateWorkflowParams{
+		ID: "wf_1", WorkspaceID: "ws_1", Graph: &noHTTP,
+	}); err != nil {
+		t.Fatalf("remove http node: %v", err)
+	}
 
 	err := js.jobWorkflowHTTPRequest(context.Background(), job)
 	if !queue.IsPermanent(err) {
@@ -222,7 +225,7 @@ func (f failingStepRuns) SettleStep(context.Context, string, string, *string, *s
 }
 
 // breakSettlement makes the job server's executor unable to save outcomes.
-func breakSettlement(js *JobServer, workflows *memory.WorkflowRepo, runs *memory.WorkflowRunRepo) {
+func breakSettlement(js *JobServer, workflows repository.WorkflowRepository, runs repository.WorkflowRunRepository) {
 	js.workflowExec = workflow.NewExecutor(workflow.Deps{
 		Workflows: workflows,
 		Runs:      failingStepRuns{WorkflowRunRepository: runs, err: errors.New("database is locked")},

@@ -5,25 +5,37 @@ import (
 	"errors"
 	"testing"
 
+	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/queue"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
 	"damask/server/internal/workflow"
 )
+
+// newWorkflowJobDB returns a real test database holding workspace ws_1 and
+// user usr_1, which the workflow job tests refer to by ID.
+func newWorkflowJobDB(t *testing.T) *db.DB {
+	t.Helper()
+	d := testdb.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1"})
+	fx.User(t, d, fx.UserOpts{ID: "usr_1"})
+	return d
+}
 
 // TestFailContinuation_OnlyOnFinalAttempt checks that a paused workflow run
 // survives retryable job failures and is failed only once the queue gives up.
 func TestFailContinuation_OnlyOnFinalAttempt(t *testing.T) {
 	ctx := context.Background()
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	workflows.Seed(repository.Workflow{
-		ID: "wf_1", WorkspaceID: "ws_1", Name: "OCR flow", Enabled: true,
+	d := newWorkflowJobDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{
+		ID: "wf_1", WorkspaceID: "ws_1", Name: "OCR flow",
 		TriggerType: "trigger.manual", CreatedBy: "usr_1",
 		Graph: `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
 	})
-	_, _ = runs.Create(ctx, repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1",
 		Status: "running", TriggerData: `{}`, Context: `{}`,
 	})
@@ -56,14 +68,14 @@ func TestFailContinuation_OnlyOnFinalAttempt(t *testing.T) {
 
 func TestFailContinuation_PermanentErrorFailsImmediately(t *testing.T) {
 	ctx := context.Background()
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	workflows.Seed(repository.Workflow{
-		ID: "wf_1", WorkspaceID: "ws_1", Name: "OCR flow", Enabled: true,
+	d := newWorkflowJobDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{
+		ID: "wf_1", WorkspaceID: "ws_1", Name: "OCR flow",
 		TriggerType: "trigger.manual", CreatedBy: "usr_1",
 		Graph: `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
 	})
-	_, _ = runs.Create(ctx, repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1",
 		Status: "running", TriggerData: `{}`, Context: `{}`,
 	})
@@ -80,34 +92,22 @@ func TestFailContinuation_PermanentErrorFailsImmediately(t *testing.T) {
 	}
 }
 
-// ctxAwareRuns fails writes on a done context, like the SQL driver does.
-type ctxAwareRuns struct {
-	*memory.WorkflowRunRepo
-}
-
-func (r ctxAwareRuns) SetFinal(ctx context.Context, p repository.SetWorkflowRunFinalParams) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return r.WorkflowRunRepo.SetFinal(ctx, p)
-}
-
 // A job that failed by hitting its handler timeout must still fail its run:
-// the terminal write cannot reuse the expired job context.
+// the terminal write cannot reuse the expired job context (the SQL driver
+// rejects writes on a done context, so this runs against the real repository).
 func TestFailContinuation_SettlesRunAfterJobContextExpired(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	mem := memory.NewWorkflowRunRepo()
-	workflows.Seed(repository.Workflow{
-		ID: "wf_1", WorkspaceID: "ws_1", Name: "OCR flow", Enabled: true,
+	d := newWorkflowJobDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{
+		ID: "wf_1", WorkspaceID: "ws_1", Name: "OCR flow",
 		TriggerType: "trigger.manual", CreatedBy: "usr_1",
 		Graph: `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
 	})
-	_, _ = mem.Create(context.Background(), repository.CreateWorkflowRunParams{
-		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1",
-		Status: "running", TriggerData: `{}`, Context: `{}`,
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
+		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", Status: "running",
 	})
 	js := &JobServer{workflowExec: workflow.NewExecutor(workflow.Deps{
-		Workflows: workflows, Runs: ctxAwareRuns{WorkflowRunRepo: mem},
+		Workflows: workflows, Runs: runs,
 	})}
 	cont := &workflow.NodeContinuation{
 		RunID: "run_1", NodeID: "next", WorkflowID: "wf_1", WorkspaceID: "ws_1", ContextJSON: `{}`,
@@ -118,7 +118,7 @@ func TestFailContinuation_SettlesRunAfterJobContextExpired(t *testing.T) {
 	js.failContinuation(jobCtx, dbgen.Job{Type: queue.JobTypeOCRTextTrack, Attempts: 1}, cont,
 		queue.Permanent(context.DeadlineExceeded))
 
-	run, _ := mem.GetByID(context.Background(), "run_1")
+	run, _ := runs.GetByID(context.Background(), "run_1")
 	if run.Status != "failed" {
 		t.Fatalf("run must be failed despite the expired job context, got %q", run.Status)
 	}
