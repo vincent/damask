@@ -12,6 +12,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	"damask/server/internal/telemetry"
 
@@ -56,7 +57,7 @@ type stackMergePayload struct {
 type stackService struct {
 	assets   repository.AssetRepository
 	versions repository.VersionRepository
-	variants repository.VariantRepository
+	variants *reposqlc.VariantRepo
 	storage  storage.Storage
 	q        queue.JobQueue
 }
@@ -65,7 +66,7 @@ type stackService struct {
 func NewStackService(
 	assets repository.AssetRepository,
 	versions repository.VersionRepository,
-	variants repository.VariantRepository,
+	variants *reposqlc.VariantRepo,
 	stor storage.Storage,
 	q queue.JobQueue,
 ) StackService {

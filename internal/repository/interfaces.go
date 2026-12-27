@@ -98,23 +98,6 @@ type EnsureSystemFieldParams struct {
 	Position    int64
 }
 
-// VariantRepository handles persistence for asset variant records.
-type VariantRepository interface {
-	GetByID(ctx context.Context, workspaceID, id string) (Variant, error)
-	ListByAsset(ctx context.Context, workspaceID, assetID string) ([]Variant, error)
-	Create(ctx context.Context, v Variant) (Variant, error)
-	Delete(ctx context.Context, workspaceID, id string) error
-	UpdateTitle(ctx context.Context, workspaceID, variantID string, title *string) error
-	UpdateSharedBatch(ctx context.Context, workspaceID string, ids []string, isShared bool) error
-	ListSharedByAssetIDs(ctx context.Context, assetIDs []string) ([]VariantWithAssetID, error)
-	GetSharedByVariantAndAsset(ctx context.Context, variantID, assetID string) (Variant, error)
-	// ListVariantParamHistory returns up to `limit` non-empty transform_params JSON strings
-	// for the given workspace + variant type, most recently created first. Rows are NOT
-	// deduplicated here — raw transform_params may have unsorted JSON keys for some variant
-	// types, so distinctness must be computed by the caller after canonicalizing each entry.
-	ListVariantParamHistory(ctx context.Context, workspaceID, variantType string, limit int) ([]string, error)
-}
-
 // WorkspaceRepository handles persistence for Workspace records.
 type WorkspaceRepository interface {
 	GetByID(ctx context.Context, id string) (Workspace, error)

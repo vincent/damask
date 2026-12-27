@@ -14,6 +14,7 @@ import (
 	"damask/server/internal/auth"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	"damask/server/internal/systemtags"
 	apptelemetry "damask/server/internal/telemetry"
@@ -76,7 +77,7 @@ type SharedVariantDTO struct {
 }
 
 type variantService struct {
-	variants   repository.VariantRepository
+	variants   *reposqlc.VariantRepo
 	assets     repository.AssetRepository
 	workflows  repository.WorkflowRepository
 	tags       TagService
@@ -89,7 +90,7 @@ type variantService struct {
 
 // NewVariantService returns a VariantService.
 func NewVariantService(
-	variants repository.VariantRepository,
+	variants *reposqlc.VariantRepo,
 	assets repository.AssetRepository,
 	tags TagService,
 	aw audit.Writer,
@@ -108,7 +109,7 @@ type VariantServiceDeps struct {
 // NewVariantServiceWithDeps returns a VariantService with the extra dependencies
 // required by advanced variant actions such as promote and rerun.
 func NewVariantServiceWithDeps(
-	variants repository.VariantRepository,
+	variants *reposqlc.VariantRepo,
 	assets repository.AssetRepository,
 	tags TagService,
 	aw audit.Writer,
