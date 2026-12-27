@@ -17,7 +17,7 @@ func TestBulkFieldPreview_ReturnsOverwriteCounts(t *testing.T) {
 	env := testutil.NewTestEnv(t)
 	cookie := env.MintCookie(t, "user_1", "ws_1")
 
-	env.AssetFields.BulkPreviewFn = func(_ context.Context, _ string, _, fieldIDs []string) ([]service.BulkPreviewEntry, error) {
+	env.AssetFields.BulkPreviewFn = func(_ context.Context, _ string, _, _ []string) ([]service.BulkPreviewEntry, error) {
 		return []service.BulkPreviewEntry{
 			{
 				FieldID:         "fld_1",
