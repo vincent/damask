@@ -8,8 +8,10 @@ import (
 	"testing"
 
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/repository"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 	"damask/server/internal/transform"
 )
 
@@ -18,9 +20,24 @@ const (
 	videoPadRecipe    = `{"version":1,"steps":[{"op":"fit","mode":"pad","width":720,"height":720},{"op":"encode","format":"mp4"}]}`
 )
 
+// newRecipeRepo returns the production recipe repository over a fresh
+// database holding the workspaces ws_1 and ws_2 and the users usr_1..usr_3
+// that the recipe tests refer to by ID.
+func newRecipeRepo(t *testing.T) repository.RecipeRepository {
+	t.Helper()
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_2"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	for _, id := range []string{"usr_1", "usr_2", "usr_3"} {
+		fx.User(t, d, fx.UserOpts{ID: id})
+	}
+	return st.Recipe
+}
+
 func newRecipeSvc(t *testing.T) service.RecipeService {
 	t.Helper()
-	return service.NewRecipeService(memory.NewRecipeRepo(), nil, nil)
+	return service.NewRecipeService(newRecipeRepo(t), nil, nil)
 }
 
 func mustCreateRecipe(t *testing.T, svc service.RecipeService, ws, name, kind, recipe string) *service.RecipeDTO {

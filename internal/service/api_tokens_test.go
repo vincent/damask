@@ -9,11 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
 	"damask/server/internal/auth"
+	"damask/server/internal/db"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
 const (
@@ -22,20 +25,24 @@ const (
 	apiTokTestOther  = "user_other"
 )
 
-func newAPITokenSvc(t *testing.T) (service.APITokenService, *memory.APITokenRepo) {
+// newAPITokenEnv returns the production repositories over a fresh database
+// holding workspace apiTokTestWS and the users apiTokTestEditor (an editor
+// member) and apiTokTestOther (an owner member).
+func newAPITokenEnv(t *testing.T) (*db.DB, app.Stores) {
 	t.Helper()
-	ws := memory.NewRealWorkspaceRepo()
-	ctx := context.Background()
-	for _, m := range []repository.Member{
-		{WorkspaceID: apiTokTestWS, UserID: apiTokTestEditor, Role: string(auth.Editor)},
-		{WorkspaceID: apiTokTestWS, UserID: apiTokTestOther, Role: string(auth.Owner)},
-	} {
-		if err := ws.CreateMember(ctx, m); err != nil {
-			t.Fatalf("seed member: %v", err)
-		}
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: apiTokTestWS})
+	for id, role := range map[string]auth.Role{apiTokTestEditor: auth.Editor, apiTokTestOther: auth.Owner} {
+		fx.User(t, d, fx.UserOpts{ID: id})
+		fx.Member(t, d, fx.MemberOpts{WorkspaceID: apiTokTestWS, UserID: id, Role: string(role)})
 	}
-	repo := memory.NewAPITokenRepo()
-	return service.NewAPITokenService(repo, ws), repo
+	return d, st
+}
+
+func newAPITokenSvc(t *testing.T) (service.APITokenService, repository.APITokenRepository) {
+	t.Helper()
+	_, st := newAPITokenEnv(t)
+	return service.NewAPITokenService(st.APIToken, st.Workspace), st.APIToken
 }
 
 func TestAPITokenCreate_Validation(t *testing.T) {
@@ -166,13 +173,12 @@ func TestAPITokenVerify_Rejects(t *testing.T) {
 
 func TestAPITokenVerify_RejectsRemovedMember(t *testing.T) {
 	ctx := context.Background()
-	ws := memory.NewRealWorkspaceRepo()
-	if err := ws.CreateMember(ctx, repository.Member{
-		WorkspaceID: apiTokTestWS, UserID: apiTokTestEditor, Role: string(auth.Editor),
-	}); err != nil {
-		t.Fatalf("seed member: %v", err)
-	}
-	svc := service.NewAPITokenService(memory.NewAPITokenRepo(), ws)
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: apiTokTestWS})
+	fx.User(t, d, fx.UserOpts{ID: apiTokTestEditor})
+	fx.Member(t, d, fx.MemberOpts{WorkspaceID: apiTokTestWS, UserID: apiTokTestEditor, Role: string(auth.Editor)})
+	ws := st.Workspace
+	svc := service.NewAPITokenService(st.APIToken, ws)
 	created, err := svc.Create(ctx, apiTokTestWS, apiTokTestEditor, service.CreateAPITokenParams{
 		Name: "ci", Role: string(auth.Viewer),
 	})

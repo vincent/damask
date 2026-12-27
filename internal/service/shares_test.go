@@ -3,26 +3,51 @@ package service_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/db"
+	dbgen "damask/server/internal/db/gen"
+	"damask/server/internal/repository"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
+
+// newShareRepo returns the production share repository over a fresh database
+// holding the workspaces ws_1, ws_A and ws_B and the user user_1 that the share
+// tests refer to by ID.
+func newShareRepo(t *testing.T) repository.ShareRepository {
+	t.Helper()
+	_, repo := newShareEnv(t)
+	return repo
+}
+
+func newShareEnv(t *testing.T) (*db.DB, repository.ShareRepository) {
+	t.Helper()
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_A", "ws_B"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	// shares.created_by references users(id).
+	fx.User(t, d, fx.UserOpts{ID: "user_1"})
+	return d, st.Share
+}
 
 func newShareSvc(t *testing.T) service.ShareService {
 	t.Helper()
-	repo := memory.NewRealShareRepo()
+	repo := newShareRepo(t)
 	return service.NewShareService(repo, audit.NopWriter{}, service.WithShareBcryptCost(bcrypt.MinCost))
 }
 
 func newShareSvcSpy(t *testing.T) (service.ShareService, *spyWriter) {
 	t.Helper()
 	spy := newSpy()
-	repo := memory.NewRealShareRepo()
+	repo := newShareRepo(t)
 	return service.NewShareService(repo, spy, service.WithShareBcryptCost(bcrypt.MinCost)), spy
 }
 
@@ -238,5 +263,60 @@ func TestShareService_Revoke_EmitsAuditEvent(t *testing.T) {
 	e := spy.lastAsset()
 	if e.EventType != audit.EventAssetShareRevoked {
 		t.Errorf("EventType: got %q, want %q", e.EventType, audit.EventAssetShareRevoked)
+	}
+}
+
+// ListCommentsByShare and ListCommentsByShareAndAsset were stubbed to nil, nil
+// in the in-memory fake.
+func TestShareRepository_ListComments(t *testing.T) {
+	ctx := context.Background()
+	d, repo := newShareEnv(t)
+	for _, id := range []string{"ast_1", "ast_2"} {
+		fx.Asset(t, d, fx.AssetOpts{ID: id, WorkspaceID: "ws_1"})
+	}
+	for _, id := range []string{"shr_1", "shr_2"} {
+		if _, err := d.WQ.CreateShare(ctx, dbgen.CreateShareParams{
+			ID: id, WorkspaceID: "ws_1", CreatedBy: "user_1", Label: id, TargetType: "collection",
+			TargetID: "col_1", AllowComments: 1,
+		}); err != nil {
+			t.Fatalf("create share %s: %v", id, err)
+		}
+	}
+	for _, c := range []dbgen.CreateCommentParams{
+		{ID: "c1", ShareID: "shr_1", AssetID: "ast_1", AuthorName: "Ann", Body: "one"},
+		{ID: "c2", ShareID: "shr_1", AssetID: "ast_2", AuthorName: "Bob", Body: "two"},
+		{ID: "c3", ShareID: "shr_2", AssetID: "ast_1", AuthorName: "Cy", Body: "three"},
+	} {
+		if _, err := d.WQ.CreateComment(ctx, c); err != nil {
+			t.Fatalf("create comment %s: %v", c.ID, err)
+		}
+	}
+
+	// Sorted: the comments are created within the same second, and created_at
+	// has one-second resolution, so the order between them is not defined.
+	ids := func(cs []repository.ShareComment) []string {
+		out := make([]string, len(cs))
+		for i, c := range cs {
+			out[i] = c.ID
+		}
+		slices.Sort(out)
+		return out
+	}
+	byShare, err := repo.ListCommentsByShare(ctx, "shr_1")
+	if err != nil {
+		t.Fatalf("ListCommentsByShare: %v", err)
+	}
+	if got := ids(byShare); len(got) != 2 || got[0] != "c1" || got[1] != "c2" {
+		t.Errorf("ListCommentsByShare(shr_1) = %v, want [c1 c2]", got)
+	}
+	byShareAsset, err := repo.ListCommentsByShareAndAsset(ctx, "shr_1", "ast_1")
+	if err != nil {
+		t.Fatalf("ListCommentsByShareAndAsset: %v", err)
+	}
+	if got := ids(byShareAsset); len(got) != 1 || got[0] != "c1" {
+		t.Errorf("ListCommentsByShareAndAsset(shr_1, ast_1) = %v, want [c1]", got)
+	}
+	if none, noneErr := repo.ListCommentsByShare(ctx, "shr_none"); noneErr != nil || len(none) != 0 {
+		t.Errorf("ListCommentsByShare(unknown) = %v, err=%v, want empty", none, noneErr)
 	}
 }

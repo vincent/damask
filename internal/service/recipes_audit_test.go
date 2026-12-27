@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"damask/server/internal/audit"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
 )
 
 func TestRecipeService_AuditEvents(t *testing.T) {
 	ctx := context.Background()
 	spy := newSpy()
-	svc := service.NewRecipeService(memory.NewRecipeRepo(), spy, nil)
+	svc := service.NewRecipeService(newRecipeRepo(t), spy, nil)
 
 	created, err := svc.Create(ctx, service.CreateRecipeParams{
 		WorkspaceID: "ws_1", UserID: "usr_1", Name: "Thumb", SourceKind: "image",
@@ -121,7 +120,7 @@ func assertRecipeEventDetails(t *testing.T, events []audit.WorkspaceEvent, creat
 
 func TestRecipeService_AuditWithoutUserIsSystem(t *testing.T) {
 	spy := newSpy()
-	svc := service.NewRecipeService(memory.NewRecipeRepo(), spy, nil)
+	svc := service.NewRecipeService(newRecipeRepo(t), spy, nil)
 	if _, err := svc.Create(context.Background(), service.CreateRecipeParams{
 		WorkspaceID: "ws_1", Name: "Auto", SourceKind: "image", Recipe: json.RawMessage(imageResizeRecipe),
 	}); err != nil {
