@@ -152,6 +152,9 @@ type AssetOpts struct {
 	Size             int64
 	Width, Height    *int64
 	Metadata         *string
+	// ThumbnailContentType defaults to "image/jpeg", the column default: a
+	// thumbnail is an image whatever the asset's own MimeType is.
+	ThumbnailContentType string
 }
 
 // Asset inserts an asset row (no version; see [Version]).
@@ -173,7 +176,7 @@ func Asset(t testing.TB, d *db.DB, o AssetOpts) dbgen.Asset {
 		Size:                 o.Size,
 		Width:                o.Width,
 		Height:               o.Height,
-		ThumbnailContentType: "image/jpeg",
+		ThumbnailContentType: orDefault(o.ThumbnailContentType, "image/jpeg"),
 		Metadata:             o.Metadata,
 	})
 	if err != nil {

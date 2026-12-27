@@ -27,7 +27,7 @@ import (
 var (
 	templateOnce sync.Once
 	templateData []byte
-	templateErr  error
+	errTemplate  error
 )
 
 // template returns the bytes of a fully migrated, cleanly closed database.
@@ -35,23 +35,23 @@ func template() ([]byte, error) {
 	templateOnce.Do(func() {
 		dir, err := os.MkdirTemp("", "damask-testdb-")
 		if err != nil {
-			templateErr = err
+			errTemplate = err
 			return
 		}
 		defer os.RemoveAll(dir)
 		path := filepath.Join(dir, "template.db")
 		d, err := db.Open(path)
 		if err != nil {
-			templateErr = err
+			errTemplate = err
 			return
 		}
 		// Close checkpoints the WAL, leaving everything in the main file.
-		if templateErr = d.Close(); templateErr != nil {
+		if errTemplate = d.Close(); errTemplate != nil {
 			return
 		}
-		templateData, templateErr = os.ReadFile(path)
+		templateData, errTemplate = os.ReadFile(path)
 	})
-	return templateData, templateErr
+	return templateData, errTemplate
 }
 
 // New returns a migrated database, private to the test, that is closed and

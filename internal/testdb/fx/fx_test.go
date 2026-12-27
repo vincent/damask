@@ -12,7 +12,10 @@ func TestFixtures_CreateParentsOnDemand(t *testing.T) {
 	d := testdb.New(t)
 
 	v := fx.Variant(t, d, fx.VariantOpts{})
-	ver, err := d.RQ.GetVersionByID(t.Context(), dbgen.GetVersionByIDParams{ID: v.AssetVersionID, WorkspaceID: v.WorkspaceID})
+	ver, err := d.RQ.GetVersionByID(t.Context(), dbgen.GetVersionByIDParams{
+		ID:          v.AssetVersionID,
+		WorkspaceID: v.WorkspaceID,
+	})
 	if err != nil {
 		t.Fatalf("variant's version not inserted: %v", err)
 	}
