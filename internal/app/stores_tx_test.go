@@ -6,10 +6,11 @@ import (
 	"testing"
 
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/testdb/stores"
 )
 
-func seedUserAndWorkspace(ctx context.Context, tx repository.Stores) error {
+func seedUserAndWorkspace(ctx context.Context, tx reposqlc.Stores) error {
 	if _, err := tx.User.Create(ctx, repository.User{
 		ID: "usr_tx", Email: "tx@example.com", PasswordHash: "x", Name: "tx",
 	}); err != nil {
@@ -23,7 +24,7 @@ func TestStores_WithTx_CommitsAcrossRepositories(t *testing.T) {
 	ctx := context.Background()
 	_, st := stores.New(t)
 
-	err := st.WithTx(ctx, func(tx repository.Stores) error {
+	err := st.WithTx(ctx, func(tx reposqlc.Stores) error {
 		if err := seedUserAndWorkspace(ctx, tx); err != nil {
 			return err
 		}
@@ -47,7 +48,7 @@ func TestStores_WithTx_RollsBackAllRepositoriesOnError(t *testing.T) {
 	_, st := stores.New(t)
 	boom := errors.New("boom")
 
-	err := st.WithTx(ctx, func(tx repository.Stores) error {
+	err := st.WithTx(ctx, func(tx reposqlc.Stores) error {
 		if err := seedUserAndWorkspace(ctx, tx); err != nil {
 			return err
 		}
@@ -67,7 +68,7 @@ func TestStores_WithTx_RollsBackAllRepositoriesOnError(t *testing.T) {
 	}
 
 	// The single writer connection must have been released.
-	if err = st.WithTx(ctx, func(tx repository.Stores) error { return seedUserAndWorkspace(ctx, tx) }); err != nil {
+	if err = st.WithTx(ctx, func(tx reposqlc.Stores) error { return seedUserAndWorkspace(ctx, tx) }); err != nil {
 		t.Fatalf("WithTx after rollback: %v", err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	apptelemetry "damask/server/internal/telemetry"
 
 	"github.com/google/uuid"
@@ -330,7 +331,7 @@ type assetFieldService struct {
 	fields      repository.FieldRepository
 	assetFields repository.AssetFieldRepository
 	audit       audit.Writer
-	tx          repository.Transactor
+	tx          Transactor
 }
 
 // NewAssetFieldService returns an AssetFieldService.
@@ -339,7 +340,7 @@ func NewAssetFieldService(
 	fields repository.FieldRepository,
 	assetFields repository.AssetFieldRepository,
 	aw audit.Writer,
-	tx repository.Transactor,
+	tx Transactor,
 ) AssetFieldService {
 	return &assetFieldService{assets: assets, fields: fields, assetFields: assetFields, audit: aw, tx: tx}
 }
@@ -536,7 +537,7 @@ func (s *assetFieldService) BulkSetValues(
 		}
 	}
 
-	err = withTx(ctx, s.tx, func(txs repository.Stores) error {
+	err = withTx(ctx, s.tx, func(txs reposqlc.Stores) error {
 		return applyBulkFieldValues(ctx, txs.AssetField, validIDs, resolved, &result)
 	})
 	if err != nil {

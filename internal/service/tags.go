@@ -12,6 +12,7 @@ import (
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/systemtags"
 	apptelemetry "damask/server/internal/telemetry"
 
@@ -71,7 +72,7 @@ type tagService struct {
 	assets   repository.AssetRepository
 	audit    audit.Writer
 	triggers WorkflowTriggerPublisher
-	tx       repository.Transactor
+	tx       Transactor
 }
 
 type TagServiceDeps struct {
@@ -79,7 +80,7 @@ type TagServiceDeps struct {
 	Triggers WorkflowTriggerPublisher
 	// Tx runs multi-statement tag operations (DeleteMany, Merge) atomically;
 	// required for those.
-	Tx repository.Transactor
+	Tx Transactor
 }
 
 // NewTagService returns a TagService.
@@ -236,7 +237,7 @@ func (s *tagService) BulkDelete(
 		}
 	}()
 
-	err = withTx(ctx, s.tx, func(txs repository.Stores) error {
+	err = withTx(ctx, s.tx, func(txs reposqlc.Stores) error {
 		tx := txs.Tag
 		if guardErr := guardMutableTagsRepo(ctx, tx, workspaceID, names...); guardErr != nil {
 			return guardErr
@@ -294,7 +295,7 @@ func (s *tagService) Merge(
 		}
 	}()
 
-	err = withTx(ctx, s.tx, func(txs repository.Stores) error {
+	err = withTx(ctx, s.tx, func(txs reposqlc.Stores) error {
 		tx := txs.Tag
 		tgt, upsertErr := tx.Upsert(ctx, workspaceID, target)
 		if upsertErr != nil {

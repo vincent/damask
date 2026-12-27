@@ -20,6 +20,7 @@ import (
 	"damask/server/internal/media/ingest"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	"damask/server/internal/telemetry"
 	"damask/server/internal/transform"
@@ -62,7 +63,7 @@ type versionService struct {
 	triggers   WorkflowTriggerPublisher
 	invalidate StorageInvalidator
 	autoTag    AutoTagService
-	tx         repository.Transactor
+	tx         Transactor
 }
 
 type VersionServiceDeps struct {
@@ -76,7 +77,7 @@ type VersionServiceDeps struct {
 	// re-trigger auto-tagging when a new version is uploaded for an asset.
 	AutoTag AutoTagService
 	// Tx makes "create version + promote to current" atomic; required for uploads.
-	Tx repository.Transactor
+	Tx Transactor
 }
 
 // NewVersionService returns a VersionService.
@@ -303,7 +304,7 @@ func (s *versionService) createAndPromoteVersion(
 	newVersionID := uuid.NewString()
 
 	var created repository.AssetVersion
-	txErr := withTx(ctx, s.tx, func(txs repository.Stores) error {
+	txErr := withTx(ctx, s.tx, func(txs reposqlc.Stores) error {
 		tx := txs.Version
 		var createErr error
 		created, createErr = tx.Create(ctx, repository.AssetVersion{

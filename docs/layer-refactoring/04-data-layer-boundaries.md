@@ -55,10 +55,14 @@ Boundary-rule PRs (steps 3 and 4), one rule per PR:
 One transaction idiom (step 2): done.
 
 - [x] `db.InTx` is the only transaction implementation; `RunInTx` and `RunRegistrationTx` are gone (count 0). Nested `InTx` on a tx-scoped `*db.DB` joins the outer transaction. `db.DB.W()`/`R()` return the open tx when tx-scoped, so repositories doing raw SQL must use them instead of `d.Writer`/`d.Reader` (the writer pool has one connection; a raw `d.Writer` call inside a tx deadlocks).
-- [x] Deviation from the plan: the `Stores` data struct and the `Transactor` interface (`WithTx(ctx, fn func(tx Stores) error) error`) live in `internal/repository`, not `internal/app`, because `service` cannot import `app`. `app.Stores` embeds `repository.Stores` and implements `Transactor`. Services take a `repository.Transactor`.
+- [x] Deviation from the plan: the `Stores` data struct and the `Transactor` interface (`WithTx(ctx, fn func(tx Stores) error) error`) live in `internal/repository`, not `internal/app`, because `service` cannot import `app`. `app.Stores` embeds `repository.Stores` and implements `Transactor`. Services take a `repository.Transactor`. (Superseded by the concrete-constructor work below: `Stores` now lives in `reposqlc` and `Transactor` in `service`.)
 - Not converted: `service/variants_actions.go` (three self-contained transactions, never run inside `WithTx`), `jobs/media_tags.go`, `demo/seeder.go`/`wipe.go`. They still use `BeginTx` directly.
 
-Step 1 (concrete constructors, delete `interfaces.go`) is not a boundary rule and is still open.
+Concrete constructors (step 1), one repository per PR:
+
+- [x] Prerequisite: `repository` cannot hold concrete `reposqlc` types (import cycle), so `Stores` and `NewStores(*db.DB)` moved to `internal/repository/sqlc`, and `Transactor` to `internal/service` (`WithTx(ctx, fn func(tx reposqlc.Stores) error) error`). `app.Stores` embeds `reposqlc.Stores` and implements it. Converted repos are `*reposqlc.XRepo` fields; unconverted ones remain interface fields until their PR.
+- [x] `WorkflowWebhookRepo`
+- [ ] Remaining, fewest consumers first: `ExportConfig`, `ExportRun`, `AutoTagSuggestion`, `EmbedToken`, `OAuthConnection`, `ProjectField`, `StorageStats`, then the 3-5 file repos, then `Workflow`, `WorkflowRun`, `Workspace`, `Version`, `Asset`. Delete `interfaces.go` with the last one.
 
 ## Gate / Acceptance
 

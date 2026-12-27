@@ -17,13 +17,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// versionTx is a minimal repository.Transactor for this internal test: the
+// versionTx is a minimal Transactor for this internal test: the
 // real one lives in package app, which imports service.
 type versionTx struct{ d *dbpkg.DB }
 
-func (v versionTx) WithTx(ctx context.Context, fn func(repository.Stores) error) error {
+func (v versionTx) WithTx(ctx context.Context, fn func(reposqlc.Stores) error) error {
 	return v.d.InTx(ctx, func(tx *dbpkg.DB) error {
-		return fn(repository.Stores{Version: reposqlc.NewVersionRepo(tx), Asset: reposqlc.NewAssetRepo(tx)})
+		return fn(reposqlc.Stores{Version: reposqlc.NewVersionRepo(tx), Asset: reposqlc.NewAssetRepo(tx)})
 	})
 }
 
@@ -180,7 +180,7 @@ func TestCreateInitialVersionWithUser(t *testing.T) {
 }
 
 func TestWithTx_NilTransactorFailsFast(t *testing.T) {
-	err := withTx(context.Background(), nil, func(repository.Stores) error { return nil })
+	err := withTx(context.Background(), nil, func(reposqlc.Stores) error { return nil })
 	if !errors.Is(err, errNoTransactor) {
 		t.Fatalf("got %v, want errNoTransactor", err)
 	}
