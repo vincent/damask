@@ -12,17 +12,18 @@ import (
 	"damask/server/internal/repository"
 )
 
-type variantRepo struct {
+// VariantRepo handles persistence for asset variant records.
+type VariantRepo struct {
 	writerDB rawDB
 	readerDB rawDB
 }
 
-// NewVariantRepo returns a repository.VariantRepository backed by sqlc-generated queries.
-func NewVariantRepo(d *db.DB) repository.VariantRepository {
-	return &variantRepo{writerDB: d.W(), readerDB: d.R()}
+// NewVariantRepo returns a VariantRepo backed by sqlc-generated queries.
+func NewVariantRepo(d *db.DB) *VariantRepo {
+	return &VariantRepo{writerDB: d.W(), readerDB: d.R()}
 }
 
-func (r *variantRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Variant, error) {
+func (r *VariantRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Variant, error) {
 	row := r.readerDB.QueryRowContext(ctx, `
 		SELECT id, workspace_id, asset_version_id, type, storage_key, transform_params, size,
 		       status, thumbnail_key, thumbnail_content_type, title, is_shared, content_hash, created_at
@@ -31,7 +32,7 @@ func (r *variantRepo) GetByID(ctx context.Context, workspaceID, id string) (repo
 	return scanVariant(row)
 }
 
-func (r *variantRepo) ListByAsset(ctx context.Context, _ string, assetID string) ([]repository.Variant, error) {
+func (r *VariantRepo) ListByAsset(ctx context.Context, _ string, assetID string) ([]repository.Variant, error) {
 	rows, err := r.readerDB.QueryContext(ctx, `
 		SELECT v.id, v.workspace_id, v.asset_version_id, v.type, v.storage_key, v.transform_params, v.size,
 		       v.status, v.thumbnail_key, v.thumbnail_content_type, v.title, v.is_shared, v.content_hash, v.created_at
@@ -55,7 +56,7 @@ func (r *variantRepo) ListByAsset(ctx context.Context, _ string, assetID string)
 	return out, rows.Err()
 }
 
-func (r *variantRepo) Create(ctx context.Context, v repository.Variant) (repository.Variant, error) {
+func (r *VariantRepo) Create(ctx context.Context, v repository.Variant) (repository.Variant, error) {
 	status := v.Status
 	if status == "" {
 		status = "ready"
@@ -82,12 +83,12 @@ func (r *variantRepo) Create(ctx context.Context, v repository.Variant) (reposit
 	return scanVariant(row)
 }
 
-func (r *variantRepo) Delete(ctx context.Context, workspaceID, id string) error {
+func (r *VariantRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	_, err := r.writerDB.ExecContext(ctx, `DELETE FROM variants WHERE id = ? AND workspace_id = ?`, id, workspaceID)
 	return err
 }
 
-func (r *variantRepo) UpdateTitle(ctx context.Context, workspaceID, variantID string, title *string) error {
+func (r *VariantRepo) UpdateTitle(ctx context.Context, workspaceID, variantID string, title *string) error {
 	res, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE variants SET title = ? WHERE id = ? AND workspace_id = ?`,
@@ -108,7 +109,7 @@ func (r *variantRepo) UpdateTitle(ctx context.Context, workspaceID, variantID st
 	return nil
 }
 
-func (r *variantRepo) UpdateSharedBatch(ctx context.Context, workspaceID string, ids []string, isShared bool) error {
+func (r *VariantRepo) UpdateSharedBatch(ctx context.Context, workspaceID string, ids []string, isShared bool) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -125,7 +126,7 @@ func (r *variantRepo) UpdateSharedBatch(ctx context.Context, workspaceID string,
 	return err
 }
 
-func (r *variantRepo) ListSharedByAssetIDs(
+func (r *VariantRepo) ListSharedByAssetIDs(
 	ctx context.Context,
 	assetIDs []string,
 ) ([]repository.VariantWithAssetID, error) {
@@ -180,7 +181,7 @@ func (r *variantRepo) ListSharedByAssetIDs(
 	return out, rows.Err()
 }
 
-func (r *variantRepo) GetSharedByVariantAndAsset(
+func (r *VariantRepo) GetSharedByVariantAndAsset(
 	ctx context.Context,
 	variantID, assetID string,
 ) (repository.Variant, error) {
@@ -198,8 +199,8 @@ func (r *variantRepo) GetSharedByVariantAndAsset(
 
 // ListVariantParamHistory returns the most recent non-empty transform_params rows for the
 // given workspace + variant type, capped at `limit`. Distinctness across rows with the same
-// canonical content is computed by the caller, not here — see VariantRepository docs.
-func (r *variantRepo) ListVariantParamHistory(
+// canonical content is computed by the caller, not here — see VariantRepo docs.
+func (r *VariantRepo) ListVariantParamHistory(
 	ctx context.Context,
 	workspaceID, variantType string,
 	limit int,

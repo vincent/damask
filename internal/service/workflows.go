@@ -35,14 +35,14 @@ type workflowService struct {
 	runs      repository.WorkflowRunRepository
 	webhooks  *reposqlc.WorkflowWebhookRepo
 	assets    repository.AssetRepository
-	variants  repository.VariantRepository
+	variants  *reposqlc.VariantRepo
 	versions  repository.VersionRepository
 	queue     queue.JobQueue
 }
 
 type WorkflowServiceDeps struct {
 	Assets   repository.AssetRepository
-	Variants repository.VariantRepository
+	Variants *reposqlc.VariantRepo
 	Versions repository.VersionRepository
 }
 

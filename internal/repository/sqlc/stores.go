@@ -15,7 +15,7 @@ type Stores struct {
 	Field           *FieldRepo
 	User            *UserRepo
 	Version         repository.VersionRepository
-	Variant         repository.VariantRepository
+	Variant         *VariantRepo
 	AssetField      *AssetFieldRepo
 	Workflow        repository.WorkflowRepository
 	WorkflowRun     repository.WorkflowRunRepository
