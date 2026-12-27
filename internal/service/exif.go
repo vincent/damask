@@ -53,7 +53,7 @@ var exifFields = []exifFieldDef{
 type ExifService struct {
 	workspaces repository.WorkspaceRepository
 	assets     repository.AssetRepository
-	fields     repository.FieldRepository
+	fields     *reposqlc.FieldRepo
 	assetField *reposqlc.AssetFieldRepo
 	storage    storage.Storage
 }
@@ -61,7 +61,7 @@ type ExifService struct {
 func NewExifService(
 	workspaces repository.WorkspaceRepository,
 	assets repository.AssetRepository,
-	fields repository.FieldRepository,
+	fields *reposqlc.FieldRepo,
 	assetField *reposqlc.AssetFieldRepo,
 	stor storage.Storage,
 ) *ExifService {

@@ -103,11 +103,11 @@ type UpdateFieldDefinitionParams struct {
 }
 
 type fieldService struct {
-	fields repository.FieldRepository
+	fields *reposqlc.FieldRepo
 }
 
 // NewFieldService returns a FieldService.
-func NewFieldService(fields repository.FieldRepository) FieldService {
+func NewFieldService(fields *reposqlc.FieldRepo) FieldService {
 	return &fieldService{fields: fields}
 }
 
@@ -328,7 +328,7 @@ func toFieldDTO(f repository.FieldDefinition) *FieldDefinitionDTO {
 
 type assetFieldService struct {
 	assets      repository.AssetRepository
-	fields      repository.FieldRepository
+	fields      *reposqlc.FieldRepo
 	assetFields *reposqlc.AssetFieldRepo
 	audit       audit.Writer
 	tx          Transactor
@@ -337,7 +337,7 @@ type assetFieldService struct {
 // NewAssetFieldService returns an AssetFieldService.
 func NewAssetFieldService(
 	assets repository.AssetRepository,
-	fields repository.FieldRepository,
+	fields *reposqlc.FieldRepo,
 	assetFields *reposqlc.AssetFieldRepo,
 	aw audit.Writer,
 	tx Transactor,
@@ -666,7 +666,7 @@ func applyBulkFieldValues(
 
 func resolveFieldDefs(
 	ctx context.Context,
-	fields repository.FieldRepository,
+	fields *reposqlc.FieldRepo,
 	workspaceID string,
 	fieldIDs []string,
 ) ([]repository.FieldDefinition, error) {
@@ -715,7 +715,7 @@ func fieldValueString(row repository.FieldValue) string {
 
 type projectFieldService struct {
 	projects      repository.ProjectRepository
-	fields        repository.FieldRepository
+	fields        *reposqlc.FieldRepo
 	projectFields *reposqlc.ProjectFieldRepo
 	audit         audit.Writer
 }
@@ -723,7 +723,7 @@ type projectFieldService struct {
 // NewProjectFieldService returns a ProjectFieldService.
 func NewProjectFieldService(
 	projects repository.ProjectRepository,
-	fields repository.FieldRepository,
+	fields *reposqlc.FieldRepo,
 	projectFields *reposqlc.ProjectFieldRepo,
 	aw audit.Writer,
 ) ProjectFieldService {

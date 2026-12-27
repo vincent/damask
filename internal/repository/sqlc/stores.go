@@ -12,7 +12,7 @@ type Stores struct {
 	Workspace       repository.WorkspaceRepository
 	Asset           repository.AssetRepository
 	Tag             repository.TagRepository
-	Field           repository.FieldRepository
+	Field           *FieldRepo
 	User            repository.UserRepository
 	Version         repository.VersionRepository
 	Variant         repository.VariantRepository

@@ -168,37 +168,6 @@ type VersionRepository interface {
 	) ([]DuplicateVersionMatch, error)
 }
 
-// FieldRepository handles persistence for FieldDefinition records.
-type FieldRepository interface {
-	GetByID(ctx context.Context, workspaceID, id string) (FieldDefinition, error)
-	List(ctx context.Context, workspaceID, scope string) ([]FieldDefinition, error)
-	Create(ctx context.Context, f FieldDefinition) (FieldDefinition, error)
-	Update(ctx context.Context, f FieldDefinition) (FieldDefinition, error)
-	SoftDelete(ctx context.Context, workspaceID, id string) error
-	CountByWorkspaceAndScope(ctx context.Context, workspaceID, scope string) (int64, error)
-	CountAssetValues(ctx context.Context, fieldID string) (int64, error)
-	CountProjectValues(ctx context.Context, fieldID string) (int64, error)
-	UpdatePosition(ctx context.Context, workspaceID, id string, position int64) error
-	// InheritProjectFields copies inheritable project field values to a newly created asset.
-	// It is a no-op when there are no inheritable definitions or the project has no values set.
-	InheritProjectFields(ctx context.Context, workspaceID, assetID, projectID, userID string) error
-	// GetByKey returns the field definition with the given key in the workspace, or ErrNotFound.
-	GetByKey(ctx context.Context, workspaceID, key string) (FieldDefinition, error)
-	// ListImageAssetIDs returns IDs of all image assets in the workspace.
-	ListImageAssetIDs(ctx context.Context, workspaceID string) ([]string, error)
-	// ListMissingExifField returns asset IDs that are image assets but lack a value for fieldID.
-	ListMissingExifField(ctx context.Context, workspaceID, fieldID string, limit int64) ([]string, error)
-	// EnsureSystemField idempotently creates a system-sourced (non-user-editable) asset
-	// field definition. A no-op if a definition with the same key already exists.
-	EnsureSystemField(ctx context.Context, params EnsureSystemFieldParams) error
-	// ListBySource returns non-deleted field definitions for a given system source
-	// (e.g. "exif"), ordered by position.
-	ListBySource(ctx context.Context, workspaceID, source string) ([]FieldDefinition, error)
-	// PurgeExpired hard-deletes field definitions soft-deleted for more than 30 days,
-	// including their asset and project field values. Returns the number of definitions deleted.
-	PurgeExpired(ctx context.Context) (int, error)
-}
-
 // EnsureSystemFieldParams is the input for FieldRepository.EnsureSystemField.
 type EnsureSystemFieldParams struct {
 	ID          string
