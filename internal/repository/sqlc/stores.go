@@ -11,7 +11,7 @@ import (
 type Stores struct {
 	Workspace       repository.WorkspaceRepository
 	Asset           repository.AssetRepository
-	Tag             repository.TagRepository
+	Tag             *TagRepo
 	Field           *FieldRepo
 	User            repository.UserRepository
 	Version         repository.VersionRepository

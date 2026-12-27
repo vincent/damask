@@ -68,7 +68,7 @@ func (p *PatchTagParams) Validate() error {
 }
 
 type tagService struct {
-	tags     repository.TagRepository
+	tags     *reposqlc.TagRepo
 	assets   repository.AssetRepository
 	audit    audit.Writer
 	triggers WorkflowTriggerPublisher
@@ -84,7 +84,7 @@ type TagServiceDeps struct {
 }
 
 // NewTagService returns a TagService.
-func NewTagService(tags repository.TagRepository, aw audit.Writer, deps ...TagServiceDeps) TagService {
+func NewTagService(tags *reposqlc.TagRepo, aw audit.Writer, deps ...TagServiceDeps) TagService {
 	cfg := TagServiceDeps{}
 	if len(deps) > 0 {
 		cfg = deps[0]
@@ -511,7 +511,7 @@ func (s *tagService) guardMutableTags(ctx context.Context, workspaceID string, n
 
 func guardMutableTagsRepo(
 	ctx context.Context,
-	repo repository.TagRepository,
+	repo *reposqlc.TagRepo,
 	workspaceID string,
 	names ...string,
 ) error {

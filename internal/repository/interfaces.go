@@ -65,31 +65,6 @@ type ProjectRepository interface {
 	NullifyAssets(ctx context.Context, workspaceID, projectID string) error
 }
 
-// TagRepository handles persistence for Tag records.
-type TagRepository interface {
-	GetByName(ctx context.Context, workspaceID, name string) (Tag, error)
-	List(ctx context.Context, workspaceID string, includeSystem bool) ([]Tag, error)
-	Upsert(ctx context.Context, workspaceID, name string) (Tag, error)
-	EnsureSystemTag(ctx context.Context, workspaceID, name string) error
-	UpdateMetadata(ctx context.Context, workspaceID, name string, color, groupName *string) error
-	Rename(ctx context.Context, workspaceID, oldName, newName string) error
-	Delete(ctx context.Context, workspaceID string, names []string) error
-	ListForAsset(ctx context.Context, assetID string) ([]Tag, error)
-	AddToAsset(ctx context.Context, assetID, tagID string) error
-	RemoveFromAsset(ctx context.Context, workspaceID, assetID, tagName string) error
-	// BatchTagsForAssets returns tag names keyed by asset ID for the given set of asset IDs.
-	BatchTagsForAssets(ctx context.Context, assetIDs []string) (map[string][]string, error)
-	// CountAssets returns the number of asset_tags rows for a given tag ID.
-	CountAssets(ctx context.Context, tagID string) (int64, error)
-	// ReassignAssets moves all asset_tags rows from fromTagID to toTagID (idempotent).
-	ReassignAssets(ctx context.Context, fromTagID, toTagID string) error
-	// TouchLastUsed updates last_used_at to now for the given tag (fire-and-forget).
-	TouchLastUsed(ctx context.Context, workspaceID, name string) error
-	FindAssetBySystemTagInFolder(ctx context.Context, workspaceID, tagName, folderID string) (Asset, error)
-	FindAssetBySystemTagInProject(ctx context.Context, workspaceID, tagName, projectID string) (Asset, error)
-	FindAssetBySystemTagInWorkspace(ctx context.Context, workspaceID, tagName string) (Asset, error)
-}
-
 // ShareRepository handles persistence for Share records.
 type ShareRepository interface {
 	GetByID(ctx context.Context, workspaceID, id string) (Share, error)
