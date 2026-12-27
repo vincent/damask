@@ -31,7 +31,7 @@ type Stores struct {
 	Recipe          repository.RecipeRepository
 	Ingress         repository.IngressRepository
 	TextTrack       repository.TextTrackRepository
-	AuditLog        repository.AuditLogRepository
+	AuditLog        *AuditLogRepo
 	AutoTagSug      *AutoTagSuggestionRepo
 	StorageStats    *StorageStatsRepo
 }

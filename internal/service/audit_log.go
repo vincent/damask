@@ -13,6 +13,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	apptelemetry "damask/server/internal/telemetry"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -99,11 +100,11 @@ type ExportActivityParams struct {
 }
 
 type auditLogService struct {
-	repo repository.AuditLogRepository
+	repo *reposqlc.AuditLogRepo
 }
 
 // NewAuditLogService returns an AuditLogService.
-func NewAuditLogService(repo repository.AuditLogRepository) AuditLogService {
+func NewAuditLogService(repo *reposqlc.AuditLogRepo) AuditLogService {
 	return &auditLogService{repo: repo}
 }
 

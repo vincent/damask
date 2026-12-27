@@ -8,6 +8,7 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/testdb/fx"
 	"damask/server/internal/testdb/stores"
@@ -376,7 +377,7 @@ func TestAuditLogRepository_CrossWorkspaceIsolation(t *testing.T) {
 // seedMixedActivity returns a real audit log repository holding asset,
 // project and workspace-level events in ws_1 and one workspace-level event in
 // ws_2.
-func seedMixedActivity(t *testing.T) repository.AuditLogRepository {
+func seedMixedActivity(t *testing.T) *reposqlc.AuditLogRepo {
 	t.Helper()
 	d, st := stores.New(t)
 	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1"})
