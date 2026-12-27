@@ -41,6 +41,9 @@ type WorkspaceOpts struct {
 	// DuplicateDetectionMode is "off", "warn" or "block"; default is the
 	// column default, "warn".
 	DuplicateDetectionMode string
+	// VersionRetentionCount is the version_retention_count column; zero keeps
+	// the column default (0, keep all).
+	VersionRetentionCount int64
 }
 
 // Workspace inserts a workspace.
@@ -62,6 +65,14 @@ func Workspace(t testing.TB, d *db.DB, o WorkspaceOpts) dbgen.Workspace {
 			t.Fatalf("fx.Workspace: set duplicate detection mode: %v", err)
 		}
 		row.DuplicateDetectionMode = o.DuplicateDetectionMode
+	}
+	if o.VersionRetentionCount != 0 {
+		_, err = d.Writer.ExecContext(t.Context(),
+			`UPDATE workspaces SET version_retention_count = ? WHERE id = ?`, o.VersionRetentionCount, row.ID)
+		if err != nil {
+			t.Fatalf("fx.Workspace: set version retention count: %v", err)
+		}
+		row.VersionRetentionCount = o.VersionRetentionCount
 	}
 	return row
 }
