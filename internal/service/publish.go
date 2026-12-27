@@ -18,6 +18,7 @@ import (
 	"damask/server/internal/publish"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	"damask/server/internal/variantkey"
 
@@ -208,7 +209,7 @@ type publishService struct {
 	repo        repository.PublishRepository
 	projects    repository.ProjectRepository
 	folders     repository.FolderRepository
-	collections repository.CollectionRepository
+	collections *reposqlc.CollectionRepo
 	storage     storage.Storage
 	queue       queue.JobQueue
 	registry    publish.Registry
@@ -220,7 +221,7 @@ type PublishServiceDeps struct {
 	Repo        repository.PublishRepository
 	Projects    repository.ProjectRepository
 	Folders     repository.FolderRepository
-	Collections repository.CollectionRepository
+	Collections *reposqlc.CollectionRepo
 	Storage     storage.Storage
 	Queue       queue.JobQueue
 	Registry    publish.Registry

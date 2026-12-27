@@ -8,6 +8,7 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 
 	"github.com/google/uuid"
 )
@@ -57,13 +58,13 @@ func (p *UpdateCollectionParams) Validate() error {
 }
 
 type collectionService struct {
-	collections repository.CollectionRepository
+	collections *reposqlc.CollectionRepo
 	assets      repository.AssetRepository
 }
 
 // NewCollectionService returns a CollectionService.
 func NewCollectionService(
-	collections repository.CollectionRepository,
+	collections *reposqlc.CollectionRepo,
 	assets repository.AssetRepository,
 ) CollectionService {
 	return &collectionService{collections: collections, assets: assets}

@@ -22,7 +22,7 @@ type Stores struct {
 	WorkflowWebhook *WorkflowWebhookRepo
 	Project         repository.ProjectRepository
 	Folder          repository.FolderRepository
-	Collection      repository.CollectionRepository
+	Collection      *CollectionRepo
 	Share           repository.ShareRepository
 	ProjectField    *ProjectFieldRepo
 	EmbedToken      *EmbedTokenRepo
