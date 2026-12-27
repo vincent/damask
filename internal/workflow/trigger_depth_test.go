@@ -5,10 +5,11 @@ import (
 	"sync"
 	"testing"
 
+	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/queue"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb/fx"
 )
 
 // countingQueue is a JobQueue that records enqueued jobs per workspace.
@@ -38,17 +39,16 @@ func (q *countingQueue) count(workspaceID string) int {
 	return q.enqueued[workspaceID]
 }
 
-func seedTagAddedWorkflow(t *testing.T, workflows *memory.WorkflowRepo, id, workspaceID string) {
+func seedTagAddedWorkflow(t *testing.T, d *db.DB, id, workspaceID string) {
 	t.Helper()
 	// The trigger config pins workspace_id so this workflow only matches
 	// dispatches carrying its own workspace in the trigger data.
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.tag_added",` +
 		`"config":{"workspace_id":"` + workspaceID + `"}}],"edges":[]}`
-	workflows.Seed(repository.Workflow{
+	fx.Workflow(t, d, fx.WorkflowOpts{
 		ID:          id,
 		WorkspaceID: workspaceID,
 		Name:        "On tag added",
-		Enabled:     true,
 		TriggerType: "trigger.tag_added",
 		Graph:       graph,
 		CreatedBy:   "usr_1",
@@ -56,10 +56,10 @@ func seedTagAddedWorkflow(t *testing.T, workflows *memory.WorkflowRepo, id, work
 }
 
 func TestDispatch_DepthZero_Fires(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
+	database := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(database), reposqlc.NewWorkflowRunRepo(database)
 	q := newCountingQueue()
-	seedTagAddedWorkflow(t, workflows, "wf_1", "ws_1")
+	seedTagAddedWorkflow(t, database, "wf_1", "ws_1")
 
 	d := NewTriggerDispatcher(workflows, runs, q)
 	err := d.Dispatch(context.Background(), "trigger.tag_added", map[string]any{"workspace_id": "ws_1", "tag": "photo"})
@@ -72,10 +72,10 @@ func TestDispatch_DepthZero_Fires(t *testing.T) {
 }
 
 func TestDispatch_WorkflowDepth_Suppressed(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
+	database := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(database), reposqlc.NewWorkflowRunRepo(database)
 	q := newCountingQueue()
-	seedTagAddedWorkflow(t, workflows, "wf_1", "ws_1")
+	seedTagAddedWorkflow(t, database, "wf_1", "ws_1")
 
 	d := NewTriggerDispatcher(workflows, runs, q)
 	ctx := WithTriggerDepth(context.Background(), 1)
@@ -112,8 +112,8 @@ func (m redispatchingTagManager) AddToAsset(ctx context.Context, workspaceID, as
 // workflow whose "set tag" action applies a tag through a trigger-publishing
 // TagService must not re-publish trigger.tag_added and enqueue a new run.
 func TestExecutor_SetTagAction_DoesNotRetrigger(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
+	database := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(database), reposqlc.NewWorkflowRunRepo(database)
 	q := newCountingQueue()
 	dispatcher := NewTriggerDispatcher(workflows, runs, q)
 
@@ -121,26 +121,20 @@ func TestExecutor_SetTagAction_DoesNotRetrigger(t *testing.T) {
 		`{"id":"trigger","type":"trigger.tag_added","config":{}},` +
 		`{"id":"tag","type":"action.tag","config":{"name":"processed"}}],` +
 		`"edges":[{"from_node":"trigger","from_port":"out","to_node":"tag","to_port":"in"}]}`
-	workflows.Seed(repository.Workflow{
+	fx.Workflow(t, database, fx.WorkflowOpts{
 		ID:          "wf_1",
 		WorkspaceID: "ws_1",
 		Name:        "Tag cascade",
-		Enabled:     true,
 		TriggerType: "trigger.tag_added",
 		Graph:       graph,
 		CreatedBy:   "usr_1",
 	})
-	_, err := runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, database, fx.WorkflowRunOpts{
 		ID:          "run_1",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_1",
-		Status:      WorkflowRunStatusPending,
 		TriggerData: `{"asset_id":"asset_1","tag":"photo"}`,
-		Context:     `{}`,
 	})
-	if err != nil {
-		t.Fatalf("seed run: %v", err)
-	}
 
 	exec := NewExecutor(Deps{
 		Workflows: workflows,
@@ -172,11 +166,11 @@ func TestExecutor_SetTagAction_DoesNotRetrigger(t *testing.T) {
 // mutation in workspace A running concurrently with a user-initiated one in
 // workspace B suppresses only A.
 func TestTriggerDepth_ConcurrentWorkspaces(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
+	database := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(database), reposqlc.NewWorkflowRunRepo(database)
 	q := newCountingQueue()
-	seedTagAddedWorkflow(t, workflows, "wf_a", "ws_a")
-	seedTagAddedWorkflow(t, workflows, "wf_b", "ws_b")
+	seedTagAddedWorkflow(t, database, "wf_a", "ws_a")
+	seedTagAddedWorkflow(t, database, "wf_b", "ws_b")
 
 	d := NewTriggerDispatcher(workflows, runs, q)
 

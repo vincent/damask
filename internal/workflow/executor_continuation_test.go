@@ -7,8 +7,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"damask/server/internal/db"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb/fx"
 	"damask/server/internal/webhook"
 )
 
@@ -62,7 +64,7 @@ func registerContinuationNodes() {
 
 type continuationFixture struct {
 	exec   *Executor
-	runs   *memory.WorkflowRunRepo
+	runs   repository.WorkflowRunRepository
 	hub    *testHub
 	audit  *testAuditWriter
 	mailer *testMailer
@@ -74,22 +76,21 @@ func newContinuationFixture(t *testing.T, graph string) continuationFixture {
 	t.Helper()
 	registerContinuationNodes()
 
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
+	d := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
 	hub := &testHub{}
 	auditWriter := &testAuditWriter{}
 	mailer := &testMailer{}
-	workflows.Seed(repository.Workflow{
+	fx.Workflow(t, d, fx.WorkflowOpts{
 		ID:                   "wf_1",
 		WorkspaceID:          "ws_1",
 		Name:                 "Async Workflow",
-		Enabled:              true,
 		TriggerType:          "trigger.manual",
 		Graph:                graph,
 		NotifyOnFailureEmail: "ops@example.com",
 		CreatedBy:            "usr_1",
 	})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID:          "run_1",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_1",
@@ -326,7 +327,9 @@ func TestExecutorFailAt_SkippedWriteIsNotReported(t *testing.T) {
 }
 
 // trigger → http → <downstream>.
-func newHTTPDownstreamFlow(t *testing.T, downstreamType string, runs repository.WorkflowRunRepository) (
+func newHTTPDownstreamFlow(
+	t *testing.T, d *db.DB, downstreamType string, runs repository.WorkflowRunRepository,
+) (
 	*Executor, *recordingQueue,
 ) {
 	t.Helper()
@@ -339,12 +342,12 @@ func newHTTPDownstreamFlow(t *testing.T, downstreamType string, runs repository.
 		`"edges":[` +
 		`{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"},` +
 		`{"from_node":"http","from_port":"out","to_node":"next","to_port":"in"}]}`
-	workflows := memory.NewWorkflowRepo()
-	workflows.Seed(repository.Workflow{
-		ID: "wf_1", WorkspaceID: "ws_1", Name: "Hook flow", Enabled: true,
+	workflows := reposqlc.NewWorkflowRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{
+		ID: "wf_1", WorkspaceID: "ws_1", Name: "Hook flow",
 		TriggerType: "trigger.manual", Graph: graph, CreatedBy: "usr_1",
 	})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", Status: WorkflowRunStatusPending,
 		TriggerData: `{"asset_id":"asset_1"}`, Context: `{}`,
 	})
@@ -370,8 +373,9 @@ func runStatusOf(t *testing.T, runs repository.WorkflowRunRepository) string {
 // hand the run over to that node's job instead of completing it.
 func TestSettleHTTPRequest_DownstreamAsyncNodeKeepsRunRunning(t *testing.T) {
 	ctx := context.Background()
-	runs := memory.NewWorkflowRunRepo()
-	exec, q := newHTTPDownstreamFlow(t, "action.pause_test", runs)
+	d := newWorkflowDB(t)
+	runs := reposqlc.NewWorkflowRunRepo(d)
+	exec, q := newHTTPDownstreamFlow(t, d, "action.pause_test", runs)
 	if got := runStatusOf(t, runs); got != workflowRunStatusRunning {
 		t.Fatalf("run paused on http_request must be running, got %q", got)
 	}
@@ -401,9 +405,11 @@ func TestSettleHTTPRequest_DownstreamAsyncNodeKeepsRunRunning(t *testing.T) {
 	}
 }
 
-// flakyFinalRuns fails the next n SetFinal calls.
+// flakyFinalRuns fails the next n SetFinal calls, a failure ("database is
+// locked") the real database cannot be made to produce on demand. It wraps the
+// real repository.
 type flakyFinalRuns struct {
-	*memory.WorkflowRunRepo
+	repository.WorkflowRunRepository
 
 	failures *atomic.Int32
 }
@@ -412,7 +418,7 @@ func (f flakyFinalRuns) SetFinal(ctx context.Context, p repository.SetWorkflowRu
 	if f.failures.Add(-1) >= 0 {
 		return errors.New("database is locked")
 	}
-	return f.WorkflowRunRepo.SetFinal(ctx, p)
+	return f.WorkflowRunRepository.SetFinal(ctx, p)
 }
 
 // If the run result could not be saved after the step was claimed, the
@@ -420,8 +426,9 @@ func (f flakyFinalRuns) SetFinal(ctx context.Context, p repository.SetWorkflowRu
 func TestSettleHTTPRequest_RedeliveryRepairsUnsavedRunResult(t *testing.T) {
 	ctx := context.Background()
 	failures := &atomic.Int32{}
-	runs := flakyFinalRuns{WorkflowRunRepo: memory.NewWorkflowRunRepo(), failures: failures}
-	exec, q := newHTTPDownstreamFlow(t, "action.count_test", runs)
+	d := newWorkflowDB(t)
+	runs := flakyFinalRuns{WorkflowRunRepository: reposqlc.NewWorkflowRunRepo(d), failures: failures}
+	exec, q := newHTTPDownstreamFlow(t, d, "action.count_test", runs)
 	p := httpFlowEnv{queue: q}.payload(t)
 
 	failures.Store(1)
