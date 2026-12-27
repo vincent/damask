@@ -24,7 +24,7 @@ import (
 
 type assetService struct {
 	assets     repository.AssetRepository
-	versions   repository.VersionRepository
+	versions   *reposqlc.VersionRepo
 	tags       *reposqlc.TagRepo
 	fields     *reposqlc.FieldRepo
 	stor       storage.Storage
@@ -36,7 +36,7 @@ type assetService struct {
 // NewAssetService returns an AssetService backed by the given repository.
 func NewAssetService(
 	assets repository.AssetRepository,
-	versions repository.VersionRepository,
+	versions *reposqlc.VersionRepo,
 	tags *reposqlc.TagRepo,
 	fields *reposqlc.FieldRepo,
 	stor storage.Storage,

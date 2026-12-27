@@ -54,7 +54,7 @@ type VersionDTO struct {
 }
 
 type versionService struct {
-	versions   repository.VersionRepository
+	versions   *reposqlc.VersionRepo
 	assets     repository.AssetRepository
 	storage    storage.Storage
 	queue      queue.JobQueue
@@ -82,7 +82,7 @@ type VersionServiceDeps struct {
 
 // NewVersionService returns a VersionService.
 func NewVersionService(
-	versions repository.VersionRepository,
+	versions *reposqlc.VersionRepo,
 	aw audit.Writer,
 	deps ...VersionServiceDeps,
 ) VersionService {

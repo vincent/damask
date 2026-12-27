@@ -36,14 +36,14 @@ type workflowService struct {
 	webhooks  *reposqlc.WorkflowWebhookRepo
 	assets    repository.AssetRepository
 	variants  *reposqlc.VariantRepo
-	versions  repository.VersionRepository
+	versions  *reposqlc.VersionRepo
 	queue     queue.JobQueue
 }
 
 type WorkflowServiceDeps struct {
 	Assets   repository.AssetRepository
 	Variants *reposqlc.VariantRepo
-	Versions repository.VersionRepository
+	Versions *reposqlc.VersionRepo
 }
 
 func NewWorkflowService(

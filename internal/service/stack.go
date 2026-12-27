@@ -56,7 +56,7 @@ type stackMergePayload struct {
 
 type stackService struct {
 	assets   repository.AssetRepository
-	versions repository.VersionRepository
+	versions *reposqlc.VersionRepo
 	variants *reposqlc.VariantRepo
 	storage  storage.Storage
 	q        queue.JobQueue
@@ -65,7 +65,7 @@ type stackService struct {
 // NewStackService returns a StackService.
 func NewStackService(
 	assets repository.AssetRepository,
-	versions repository.VersionRepository,
+	versions *reposqlc.VersionRepo,
 	variants *reposqlc.VariantRepo,
 	stor storage.Storage,
 	q queue.JobQueue,
