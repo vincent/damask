@@ -12,16 +12,19 @@ import (
 	"damask/server/internal/repository"
 )
 
-type embedTokenRepo struct {
+// EmbedTokenRepo handles persistence for public asset embed tokens.
+type EmbedTokenRepo struct {
 	d *db.DB
 }
 
-// NewEmbedTokenRepo returns a repository.EmbedTokenRepository backed by sqlc-generated queries.
-func NewEmbedTokenRepo(d *db.DB) repository.EmbedTokenRepository {
-	return &embedTokenRepo{d: d}
+// NewEmbedTokenRepo returns an EmbedTokenRepo backed by sqlc-generated queries.
+func NewEmbedTokenRepo(d *db.DB) *EmbedTokenRepo {
+	return &EmbedTokenRepo{d: d}
 }
 
-func (r *embedTokenRepo) Create(
+// Create inserts a new token row. Returns apperr.ErrConflict if an active
+// token already exists for this asset (unique index violation).
+func (r *EmbedTokenRepo) Create(
 	ctx context.Context,
 	params repository.CreateEmbedTokenParams,
 ) (repository.EmbedToken, error) {
@@ -41,7 +44,9 @@ func (r *embedTokenRepo) Create(
 	return toEmbedToken(row), nil
 }
 
-func (r *embedTokenRepo) GetByID(ctx context.Context, id string) (repository.EmbedToken, error) {
+// GetByID loads a token by its 16-char id regardless of revocation status.
+// Returns apperr.ErrNotFound if id does not exist.
+func (r *EmbedTokenRepo) GetByID(ctx context.Context, id string) (repository.EmbedToken, error) {
 	row, err := r.d.RQ.GetEmbedTokenByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -52,7 +57,9 @@ func (r *embedTokenRepo) GetByID(ctx context.Context, id string) (repository.Emb
 	return toEmbedToken(row), nil
 }
 
-func (r *embedTokenRepo) GetActiveByAssetID(
+// GetActiveByAssetID returns the single non-revoked token for an asset.
+// Returns apperr.ErrNotFound if none exists.
+func (r *EmbedTokenRepo) GetActiveByAssetID(
 	ctx context.Context,
 	workspaceID, assetID string,
 ) (repository.EmbedToken, error) {
@@ -69,7 +76,9 @@ func (r *embedTokenRepo) GetActiveByAssetID(
 	return toEmbedToken(row), nil
 }
 
-func (r *embedTokenRepo) Revoke(ctx context.Context, workspaceID, id string) error {
+// Revoke sets revoked_at = now() on the given token id, scoped to workspace.
+// Returns apperr.ErrNotFound if the token does not exist or is already revoked.
+func (r *EmbedTokenRepo) Revoke(ctx context.Context, workspaceID, id string) error {
 	rows, err := r.d.WQ.RevokeEmbedToken(ctx, dbgen.RevokeEmbedTokenParams{
 		ID:          id,
 		WorkspaceID: workspaceID,

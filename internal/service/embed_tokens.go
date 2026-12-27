@@ -13,6 +13,7 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/slug"
 	"damask/server/internal/token"
 	"damask/server/internal/variantkey"
@@ -78,7 +79,7 @@ type ResolvedEmbed struct {
 }
 
 type embedTokenService struct {
-	tokens   repository.EmbedTokenRepository
+	tokens   *reposqlc.EmbedTokenRepo
 	assets   repository.AssetRepository
 	versions repository.VersionRepository
 	variants repository.VariantRepository
@@ -87,7 +88,7 @@ type embedTokenService struct {
 
 // NewEmbedTokenService returns an EmbedTokenService.
 func NewEmbedTokenService(
-	tokens repository.EmbedTokenRepository,
+	tokens *reposqlc.EmbedTokenRepo,
 	assets repository.AssetRepository,
 	versions repository.VersionRepository,
 	variants repository.VariantRepository,
