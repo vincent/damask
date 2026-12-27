@@ -8,6 +8,7 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/slug"
 
 	"github.com/google/uuid"
@@ -72,11 +73,11 @@ func (p *UpdateFolderParams) Validate() error {
 }
 
 type folderService struct {
-	folders repository.FolderRepository
+	folders *reposqlc.FolderRepo
 }
 
 // NewFolderService returns a FolderService.
-func NewFolderService(folders repository.FolderRepository) FolderService {
+func NewFolderService(folders *reposqlc.FolderRepo) FolderService {
 	return &folderService{folders: folders}
 }
 

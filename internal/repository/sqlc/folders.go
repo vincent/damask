@@ -12,16 +12,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type folderRepo struct {
+// FolderRepo handles persistence for Folder records.
+type FolderRepo struct {
 	d *db.DB
 }
 
-// NewFolderRepo returns a repository.FolderRepository backed by sqlc-generated queries.
-func NewFolderRepo(d *db.DB) repository.FolderRepository {
-	return &folderRepo{d: d}
+// NewFolderRepo returns a FolderRepo backed by sqlc-generated queries.
+func NewFolderRepo(d *db.DB) *FolderRepo {
+	return &FolderRepo{d: d}
 }
 
-func (r *folderRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Folder, error) {
+func (r *FolderRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Folder, error) {
 	row, err := r.d.RQ.GetFolderByID(ctx, dbgen.GetFolderByIDParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -35,7 +36,7 @@ func (r *folderRepo) GetByID(ctx context.Context, workspaceID, id string) (repos
 	return toFolder(row), nil
 }
 
-func (r *folderRepo) ListByProject(ctx context.Context, workspaceID, projectID string) ([]repository.Folder, error) {
+func (r *FolderRepo) ListByProject(ctx context.Context, workspaceID, projectID string) ([]repository.Folder, error) {
 	sqlRows, err := r.d.R().QueryContext(ctx,
 		`SELECT id, workspace_id, project_id, parent_id, name, slug, position, created_at
 		 FROM folders WHERE workspace_id = ? AND project_id = ? ORDER BY position, name`,
@@ -66,7 +67,7 @@ func (r *folderRepo) ListByProject(ctx context.Context, workspaceID, projectID s
 	return out, sqlRows.Err()
 }
 
-func (r *folderRepo) Create(ctx context.Context, f repository.Folder) (repository.Folder, error) {
+func (r *FolderRepo) Create(ctx context.Context, f repository.Folder) (repository.Folder, error) {
 	row, err := r.d.WQ.CreateFolder(ctx, dbgen.CreateFolderParams{
 		ID:          f.ID,
 		WorkspaceID: f.WorkspaceID,
@@ -81,7 +82,7 @@ func (r *folderRepo) Create(ctx context.Context, f repository.Folder) (repositor
 	return toFolder(row), nil
 }
 
-func (r *folderRepo) Update(ctx context.Context, f repository.Folder) (repository.Folder, error) {
+func (r *FolderRepo) Update(ctx context.Context, f repository.Folder) (repository.Folder, error) {
 	row, err := r.d.WQ.UpdateFolder(ctx, dbgen.UpdateFolderParams{
 		ID:          f.ID,
 		WorkspaceID: f.WorkspaceID,
@@ -98,14 +99,15 @@ func (r *folderRepo) Update(ctx context.Context, f repository.Folder) (repositor
 	return toFolder(row), nil
 }
 
-func (r *folderRepo) Delete(ctx context.Context, workspaceID, id string) error {
+func (r *FolderRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteFolder(ctx, dbgen.DeleteFolderParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
 	})
 }
 
-func (r *folderRepo) GetChildren(ctx context.Context, workspaceID, parentID string) ([]repository.Folder, error) {
+// GetChildren returns direct children of the given folder.
+func (r *FolderRepo) GetChildren(ctx context.Context, workspaceID, parentID string) ([]repository.Folder, error) {
 	rows, err := r.d.RQ.GetFolderChildren(ctx, dbgen.GetFolderChildrenParams{
 		ParentID:    &parentID,
 		WorkspaceID: workspaceID,
@@ -120,14 +122,16 @@ func (r *folderRepo) GetChildren(ctx context.Context, workspaceID, parentID stri
 	return out, nil
 }
 
-func (r *folderRepo) NullifyAssets(ctx context.Context, workspaceID, folderID string) error {
+// NullifyAssets sets folder_id = NULL on all assets in the folder.
+func (r *FolderRepo) NullifyAssets(ctx context.Context, workspaceID, folderID string) error {
 	return r.d.WQ.NullifyFolderAssets(ctx, dbgen.NullifyFolderAssetsParams{
 		FolderID:    &folderID,
 		WorkspaceID: workspaceID,
 	})
 }
 
-func (r *folderRepo) ListTree(ctx context.Context, workspaceID, projectID string) ([]repository.FolderTree, error) {
+// ListTree returns a recursive tree of folders for a project, each with asset count. Depth ≤ 2.
+func (r *FolderRepo) ListTree(ctx context.Context, workspaceID, projectID string) ([]repository.FolderTree, error) {
 	rows, err := r.d.R().QueryContext(ctx, `
 		WITH RECURSIVE tree AS (
 			SELECT *, 0 AS depth FROM folders

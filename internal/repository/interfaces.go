@@ -65,21 +65,6 @@ type ProjectRepository interface {
 	NullifyAssets(ctx context.Context, workspaceID, projectID string) error
 }
 
-// FolderRepository handles persistence for Folder records.
-type FolderRepository interface {
-	GetByID(ctx context.Context, workspaceID, id string) (Folder, error)
-	ListByProject(ctx context.Context, workspaceID, projectID string) ([]Folder, error)
-	Create(ctx context.Context, f Folder) (Folder, error)
-	Update(ctx context.Context, f Folder) (Folder, error)
-	Delete(ctx context.Context, workspaceID, id string) error
-	// GetChildren returns direct children of the given folder.
-	GetChildren(ctx context.Context, workspaceID, parentID string) ([]Folder, error)
-	// NullifyAssets sets folder_id = NULL on all assets in the folder.
-	NullifyAssets(ctx context.Context, workspaceID, folderID string) error
-	// ListTree returns a recursive tree of folders for a project, each with asset count. Depth ≤ 2.
-	ListTree(ctx context.Context, workspaceID, projectID string) ([]FolderTree, error)
-}
-
 // TagRepository handles persistence for Tag records.
 type TagRepository interface {
 	GetByName(ctx context.Context, workspaceID, name string) (Tag, error)
