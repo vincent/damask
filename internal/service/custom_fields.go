@@ -716,7 +716,7 @@ func fieldValueString(row repository.FieldValue) string {
 type projectFieldService struct {
 	projects      repository.ProjectRepository
 	fields        repository.FieldRepository
-	projectFields repository.ProjectFieldRepository
+	projectFields *reposqlc.ProjectFieldRepo
 	audit         audit.Writer
 }
 
@@ -724,7 +724,7 @@ type projectFieldService struct {
 func NewProjectFieldService(
 	projects repository.ProjectRepository,
 	fields repository.FieldRepository,
-	projectFields repository.ProjectFieldRepository,
+	projectFields *reposqlc.ProjectFieldRepo,
 	aw audit.Writer,
 ) ProjectFieldService {
 	return &projectFieldService{projects: projects, fields: fields, projectFields: projectFields, audit: aw}

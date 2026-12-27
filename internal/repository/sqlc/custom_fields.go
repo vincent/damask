@@ -309,18 +309,19 @@ func stringValue(s *string) string {
 	return *s
 }
 
-// -- ProjectFieldRepository ---------------------------------------------------
+// -- ProjectFieldRepo ---------------------------------------------------
 
-type projectFieldRepo struct {
+// ProjectFieldRepo handles persistence for project field values.
+type ProjectFieldRepo struct {
 	d *db.DB
 }
 
-// NewProjectFieldRepo returns a repository.ProjectFieldRepository backed by sqlc-generated queries.
-func NewProjectFieldRepo(d *db.DB) repository.ProjectFieldRepository {
-	return &projectFieldRepo{d: d}
+// NewProjectFieldRepo returns a ProjectFieldRepo backed by sqlc-generated queries.
+func NewProjectFieldRepo(d *db.DB) *ProjectFieldRepo {
+	return &ProjectFieldRepo{d: d}
 }
 
-func (r *projectFieldRepo) GetValues(ctx context.Context, projectID string) ([]repository.FieldValue, error) {
+func (r *ProjectFieldRepo) GetValues(ctx context.Context, projectID string) ([]repository.FieldValue, error) {
 	rows, err := r.d.RQ.GetProjectFieldValues(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -333,14 +334,14 @@ func (r *projectFieldRepo) GetValues(ctx context.Context, projectID string) ([]r
 	return out, nil
 }
 
-func (r *projectFieldRepo) DeleteValue(ctx context.Context, projectID, fieldID string) error {
+func (r *ProjectFieldRepo) DeleteValue(ctx context.Context, projectID, fieldID string) error {
 	return r.d.WQ.DeleteProjectFieldValue(
 		ctx,
 		dbgen.DeleteProjectFieldValueParams{ProjectID: projectID, FieldID: fieldID},
 	)
 }
 
-func (r *projectFieldRepo) UpsertValue(ctx context.Context, projectID string, p repository.SetFieldValueParams) error {
+func (r *ProjectFieldRepo) UpsertValue(ctx context.Context, projectID string, p repository.SetFieldValueParams) error {
 	_, err := r.d.WQ.UpsertProjectFieldValue(ctx, dbgen.UpsertProjectFieldValueParams{
 		ID:           uuid.NewString(),
 		ProjectID:    projectID,

@@ -24,7 +24,7 @@ type Stores struct {
 	Folder          repository.FolderRepository
 	Collection      repository.CollectionRepository
 	Share           repository.ShareRepository
-	ProjectField    repository.ProjectFieldRepository
+	ProjectField    *ProjectFieldRepo
 	EmbedToken      *EmbedTokenRepo
 	APIToken        repository.APITokenRepository
 	Publish         repository.PublishRepository
