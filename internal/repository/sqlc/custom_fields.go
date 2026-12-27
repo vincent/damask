@@ -14,16 +14,17 @@ import (
 	"github.com/google/uuid"
 )
 
-type fieldRepo struct {
+// FieldRepo handles persistence for FieldDefinition records.
+type FieldRepo struct {
 	d *db.DB
 }
 
-// NewFieldRepo returns a repository.FieldRepository backed by sqlc-generated queries.
-func NewFieldRepo(d *db.DB) repository.FieldRepository {
-	return &fieldRepo{d: d}
+// NewFieldRepo returns a FieldRepo backed by sqlc-generated queries.
+func NewFieldRepo(d *db.DB) *FieldRepo {
+	return &FieldRepo{d: d}
 }
 
-func (r *fieldRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.FieldDefinition, error) {
+func (r *FieldRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.FieldDefinition, error) {
 	row, err := r.d.RQ.GetFieldDefinitionByID(ctx, dbgen.GetFieldDefinitionByIDParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -37,7 +38,7 @@ func (r *fieldRepo) GetByID(ctx context.Context, workspaceID, id string) (reposi
 	return toField(row), nil
 }
 
-func (r *fieldRepo) List(ctx context.Context, workspaceID, scope string) ([]repository.FieldDefinition, error) {
+func (r *FieldRepo) List(ctx context.Context, workspaceID, scope string) ([]repository.FieldDefinition, error) {
 	rows, err := r.d.RQ.ListFieldDefinitions(ctx, dbgen.ListFieldDefinitionsParams{
 		WorkspaceID: workspaceID,
 		Scope:       scope,
@@ -52,7 +53,7 @@ func (r *fieldRepo) List(ctx context.Context, workspaceID, scope string) ([]repo
 	return out, nil
 }
 
-func (r *fieldRepo) Create(ctx context.Context, f repository.FieldDefinition) (repository.FieldDefinition, error) {
+func (r *FieldRepo) Create(ctx context.Context, f repository.FieldDefinition) (repository.FieldDefinition, error) {
 	createdBy := ptrIfNonEmpty(f.CreatedBy)
 	row, err := r.d.WQ.CreateFieldDefinition(ctx, dbgen.CreateFieldDefinitionParams{
 		ID:                 f.ID,
@@ -73,7 +74,7 @@ func (r *fieldRepo) Create(ctx context.Context, f repository.FieldDefinition) (r
 	return toField(row), nil
 }
 
-func (r *fieldRepo) Update(ctx context.Context, f repository.FieldDefinition) (repository.FieldDefinition, error) {
+func (r *FieldRepo) Update(ctx context.Context, f repository.FieldDefinition) (repository.FieldDefinition, error) {
 	req := boolToInt64(f.Required)
 	ifp := boolToInt64(f.InheritFromProject)
 	row, err := r.d.WQ.UpdateFieldDefinition(ctx, dbgen.UpdateFieldDefinitionParams{
@@ -94,14 +95,14 @@ func (r *fieldRepo) Update(ctx context.Context, f repository.FieldDefinition) (r
 	return toField(row), nil
 }
 
-func (r *fieldRepo) SoftDelete(ctx context.Context, workspaceID, id string) error {
+func (r *FieldRepo) SoftDelete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.SoftDeleteFieldDefinition(ctx, dbgen.SoftDeleteFieldDefinitionParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
 	})
 }
 
-func (r *fieldRepo) CountByWorkspaceAndScope(ctx context.Context, workspaceID, scope string) (int64, error) {
+func (r *FieldRepo) CountByWorkspaceAndScope(ctx context.Context, workspaceID, scope string) (int64, error) {
 	return r.d.RQ.CountFieldDefinitions(ctx, dbgen.CountFieldDefinitionsParams{
 		WorkspaceID: workspaceID,
 		Scope:       scope,
@@ -135,15 +136,15 @@ func boolToInt64(b bool) int64 {
 	return 0
 }
 
-func (r *fieldRepo) CountAssetValues(ctx context.Context, fieldID string) (int64, error) {
+func (r *FieldRepo) CountAssetValues(ctx context.Context, fieldID string) (int64, error) {
 	return r.d.RQ.CountFieldDefinitionAssetValues(ctx, fieldID)
 }
 
-func (r *fieldRepo) CountProjectValues(ctx context.Context, fieldID string) (int64, error) {
+func (r *FieldRepo) CountProjectValues(ctx context.Context, fieldID string) (int64, error) {
 	return r.d.RQ.CountFieldDefinitionProjectValues(ctx, fieldID)
 }
 
-func (r *fieldRepo) UpdatePosition(ctx context.Context, workspaceID, id string, position int64) error {
+func (r *FieldRepo) UpdatePosition(ctx context.Context, workspaceID, id string, position int64) error {
 	return r.d.WQ.UpdateFieldDefinitionPosition(ctx, dbgen.UpdateFieldDefinitionPositionParams{
 		Position:    position,
 		ID:          id,
@@ -151,7 +152,8 @@ func (r *fieldRepo) UpdatePosition(ctx context.Context, workspaceID, id string, 
 	})
 }
 
-func (r *fieldRepo) GetByKey(ctx context.Context, workspaceID, key string) (repository.FieldDefinition, error) {
+// GetByKey returns the field definition with the given key in the workspace, or ErrNotFound.
+func (r *FieldRepo) GetByKey(ctx context.Context, workspaceID, key string) (repository.FieldDefinition, error) {
 	row, err := r.d.RQ.GetFieldDefinitionByKey(ctx, dbgen.GetFieldDefinitionByKeyParams{
 		WorkspaceID: workspaceID,
 		Key:         key,
@@ -165,11 +167,13 @@ func (r *fieldRepo) GetByKey(ctx context.Context, workspaceID, key string) (repo
 	return toField(row), nil
 }
 
-func (r *fieldRepo) ListImageAssetIDs(ctx context.Context, workspaceID string) ([]string, error) {
+// ListImageAssetIDs returns IDs of all image assets in the workspace.
+func (r *FieldRepo) ListImageAssetIDs(ctx context.Context, workspaceID string) ([]string, error) {
 	return r.d.RQ.ListImageAssetIDs(ctx, workspaceID)
 }
 
-func (r *fieldRepo) ListMissingExifField(
+// ListMissingExifField returns asset IDs that are image assets but lack a value for fieldID.
+func (r *FieldRepo) ListMissingExifField(
 	ctx context.Context,
 	workspaceID, fieldID string,
 	limit int64,
@@ -181,7 +185,9 @@ func (r *fieldRepo) ListMissingExifField(
 	})
 }
 
-func (r *fieldRepo) EnsureSystemField(ctx context.Context, params repository.EnsureSystemFieldParams) error {
+// EnsureSystemField idempotently creates a system-sourced (non-user-editable) asset
+// field definition. A no-op if a definition with the same key already exists.
+func (r *FieldRepo) EnsureSystemField(ctx context.Context, params repository.EnsureSystemFieldParams) error {
 	return r.d.WQ.InsertSystemFieldDefinition(ctx, dbgen.InsertSystemFieldDefinitionParams{
 		ID:          params.ID,
 		WorkspaceID: params.WorkspaceID,
@@ -193,7 +199,9 @@ func (r *fieldRepo) EnsureSystemField(ctx context.Context, params repository.Ens
 	})
 }
 
-func (r *fieldRepo) ListBySource(
+// ListBySource returns non-deleted field definitions for a given system source
+// (e.g. "exif"), ordered by position.
+func (r *FieldRepo) ListBySource(
 	ctx context.Context,
 	workspaceID, source string,
 ) ([]repository.FieldDefinition, error) {
@@ -211,7 +219,9 @@ func (r *fieldRepo) ListBySource(
 	return out, nil
 }
 
-func (r *fieldRepo) InheritProjectFields(ctx context.Context, workspaceID, assetID, projectID, userID string) error {
+// InheritProjectFields copies inheritable project field values to a newly created asset.
+// It is a no-op when there are no inheritable definitions or the project has no values set.
+func (r *FieldRepo) InheritProjectFields(ctx context.Context, workspaceID, assetID, projectID, userID string) error {
 	defs, err := r.d.RQ.ListInheritableAssetFieldDefinitions(ctx, workspaceID)
 	if err != nil {
 		return err
@@ -356,7 +366,9 @@ func (r *ProjectFieldRepo) UpsertValue(ctx context.Context, projectID string, p 
 	return err
 }
 
-func (r *fieldRepo) PurgeExpired(ctx context.Context) (int, error) {
+// PurgeExpired hard-deletes field definitions soft-deleted for more than 30 days,
+// including their asset and project field values. Returns the number of definitions deleted.
+func (r *FieldRepo) PurgeExpired(ctx context.Context) (int, error) {
 	ids, err := r.d.WQ.HardDeleteExpiredFieldDefinitions(ctx)
 	if err != nil {
 		return 0, err

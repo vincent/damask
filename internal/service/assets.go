@@ -15,6 +15,7 @@ import (
 	"damask/server/internal/jobspec"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	apptelemetry "damask/server/internal/telemetry"
 
@@ -25,7 +26,7 @@ type assetService struct {
 	assets     repository.AssetRepository
 	versions   repository.VersionRepository
 	tags       repository.TagRepository
-	fields     repository.FieldRepository
+	fields     *reposqlc.FieldRepo
 	stor       storage.Storage
 	audit      audit.Writer
 	q          queue.JobQueue
@@ -37,7 +38,7 @@ func NewAssetService(
 	assets repository.AssetRepository,
 	versions repository.VersionRepository,
 	tags repository.TagRepository,
-	fields repository.FieldRepository,
+	fields *reposqlc.FieldRepo,
 	stor storage.Storage,
 	aw audit.Writer,
 	q queue.JobQueue,
