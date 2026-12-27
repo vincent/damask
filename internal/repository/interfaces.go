@@ -694,23 +694,6 @@ type InsertTextFTSParams struct {
 	Content     string
 }
 
-// AuditLogRepository handles read access to asset_events/project_events/workspace_events for the
-// audit trail and workspace activity feed. Writes go through audit.Writer, which
-// stays a separate fire-and-forget path per docs/backend-architecture.md.
-type AuditLogRepository interface {
-	// ListAssetEvents returns events for a single asset, newest first.
-	ListAssetEvents(ctx context.Context, params ListAuditEventsParams) ([]AuditEvent, error)
-	// ListProjectEvents returns events for a single project, newest first.
-	ListProjectEvents(ctx context.Context, params ListAuditEventsParams) ([]AuditEvent, error)
-	// ListWorkspaceAssetEvents returns asset events across the workspace, newest first.
-	ListWorkspaceAssetEvents(ctx context.Context, params ListAuditEventsParams) ([]AuditEvent, error)
-	// ListWorkspaceProjectEvents returns project events across the workspace, newest first.
-	ListWorkspaceProjectEvents(ctx context.Context, params ListAuditEventsParams) ([]AuditEvent, error)
-	// ListWorkspaceLevelEvents returns workspace-level events (e.g. recipe
-	// changes) across the workspace, newest first. EntityType is set on each row.
-	ListWorkspaceLevelEvents(ctx context.Context, params ListAuditEventsParams) ([]AuditEvent, error)
-}
-
 // AuditEvent is the domain representation of a single asset_events/project_events/workspace_events row.
 type AuditEvent struct {
 	ID         string
