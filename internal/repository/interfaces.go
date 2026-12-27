@@ -270,6 +270,7 @@ type WorkspaceRepository interface {
 	Update(ctx context.Context, w Workspace) (Workspace, error)
 	UpdateLockedTaxonomy(ctx context.Context, workspaceID string, locked bool) (Workspace, error)
 	UpdateAutoTagSettings(ctx context.Context, workspaceID string, enabled bool, mode string) (Workspace, error)
+	UpdateMCPEnabled(ctx context.Context, workspaceID string, enabled bool) (Workspace, error)
 	UpdateDuplicateDetectionMode(ctx context.Context, workspaceID string, mode string) (Workspace, error)
 	GetAIProviderKey(ctx context.Context, workspaceID, providerName string) (string, error)
 	SetAIProviderKey(ctx context.Context, workspaceID, providerName, encKey string) error

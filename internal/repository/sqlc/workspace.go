@@ -258,6 +258,7 @@ func toWorkspace(w dbgen.Workspace) repository.Workspace {
 		ExifKeepGps:              w.ExifKeepGps != 0,
 		LockedTaxonomy:           w.LockedTaxonomy != 0,
 		AutoTagEnabled:           w.AutoTagEnabled != 0,
+		MCPEnabled:               w.McpEnabled != 0,
 		AutoTagMode:              w.AutoTagMode,
 		DuplicateDetectionMode:   w.DuplicateDetectionMode,
 		CreatedAt:                w.CreatedAt,
@@ -297,6 +298,24 @@ func (r *workspaceRepo) UpdateAutoTagSettings(
 		ID:             workspaceID,
 		AutoTagEnabled: val,
 		AutoTagMode:    mode,
+	}); err != nil {
+		return repository.Workspace{}, err
+	}
+	return r.GetByID(ctx, workspaceID)
+}
+
+func (r *workspaceRepo) UpdateMCPEnabled(
+	ctx context.Context,
+	workspaceID string,
+	enabled bool,
+) (repository.Workspace, error) {
+	val := int64(0)
+	if enabled {
+		val = 1
+	}
+	if err := r.d.WQ.UpdateWorkspaceMCPEnabled(ctx, dbgen.UpdateWorkspaceMCPEnabledParams{
+		ID:         workspaceID,
+		McpEnabled: val,
 	}); err != nil {
 		return repository.Workspace{}, err
 	}

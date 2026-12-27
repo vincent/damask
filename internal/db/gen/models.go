@@ -546,6 +546,7 @@ type Workspace struct {
 	LockedTaxonomy           int64     `json:"locked_taxonomy"`
 	StorageLimitBytes        *int64    `json:"storage_limit_bytes"`
 	AutoTagEnabled           int64     `json:"auto_tag_enabled"`
+	McpEnabled               int64     `json:"mcp_enabled"`
 	AutoTagMode              string    `json:"auto_tag_mode"`
 	DuplicateDetectionMode   string    `json:"duplicate_detection_mode"`
 	CreatedAt                time.Time `json:"created_at"`

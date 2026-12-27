@@ -1384,5 +1384,10 @@
   "filter_to": "Hasta",
   "workspace_name_required": "Introduce un nombre para el espacio de trabajo",
   "workspace_create_failed": "No se pudo crear el espacio de trabajo",
-  "workspace_refresh_failed": "Espacio de trabajo creado, pero no se pudo actualizar la lista."
+  "workspace_refresh_failed": "Espacio de trabajo creado, pero no se pudo actualizar la lista.",
+  "mcp_settings_title": "Acceso MCP para agentes de IA",
+  "mcp_settings_description": "Permite que agentes de IA como Claude se conecten a este espacio de trabajo mediante el Model Context Protocol en /mcp, usando un token de API. Los agentes actúan con el rol del token; usa un token de lector para acceso de solo lectura.",
+  "mcp_settings_enabled_label": "Activar MCP",
+  "mcp_settings_owner_only": "Solo los propietarios del espacio de trabajo pueden cambiar este ajuste.",
+  "mcp_settings_save_failed": "No se pudo actualizar el ajuste de MCP."
 }

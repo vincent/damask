@@ -157,3 +157,20 @@ func (q *Queries) UpdateWorkspaceAutoTagSettings(ctx context.Context, arg Update
 	_, err := q.db.ExecContext(ctx, updateWorkspaceAutoTagSettings, arg.AutoTagEnabled, arg.AutoTagMode, arg.ID)
 	return err
 }
+
+const updateWorkspaceMCPEnabled = `-- name: UpdateWorkspaceMCPEnabled :exec
+UPDATE workspaces
+SET mcp_enabled = ?,
+    updated_at  = datetime('now')
+WHERE id = ?
+`
+
+type UpdateWorkspaceMCPEnabledParams struct {
+	McpEnabled int64  `json:"mcp_enabled"`
+	ID         string `json:"id"`
+}
+
+func (q *Queries) UpdateWorkspaceMCPEnabled(ctx context.Context, arg UpdateWorkspaceMCPEnabledParams) error {
+	_, err := q.db.ExecContext(ctx, updateWorkspaceMCPEnabled, arg.McpEnabled, arg.ID)
+	return err
+}

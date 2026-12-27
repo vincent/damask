@@ -2,7 +2,6 @@
 package api
 
 import (
-	"encoding/base64"
 	"errors"
 	"log/slog"
 	"mime"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"damask/server/internal/assetio"
+	"damask/server/internal/assetquery"
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
 	dbgen "damask/server/internal/db/gen"
@@ -306,10 +306,10 @@ func (s *Server) handleListAssets(c fiber.Ctx) error {
 	claims := auth.GetClaims(c)
 
 	_, span := telemetry.StartSpan(c.Context(), "parse.args")
-	limit := maxPageSize
+	limit := assetquery.DefaultLimit
 	if l := c.Query("limit"); l != "" {
-		if n, err := strconv.ParseInt(l, 10, 64); err == nil && n > 0 && n <= 100 {
-			limit = n
+		if n, err := strconv.ParseInt(l, 10, 64); err == nil {
+			limit = assetquery.ClampLimit(n)
 		}
 	}
 
@@ -367,7 +367,7 @@ func (s *Server) handleListAssets(c fiber.Ctx) error {
 	response := buildAssetListResponseFromDTOs(assets, limit, lp.SortField, versionCounts, variantCounts, tagsByAsset)
 	if sim.Meta != nil {
 		total := resultCount
-		response.NextCursor = nextCursorFor(similarAssets, limit, lp.SortField)
+		response.NextCursor = assetquery.NextCursor(similarAssets, limit, lp.SortField)
 		response.Total = &total
 		response.Similarity = sim.Meta
 		response.SimilarToNotIndexed = sim.NotIndexed
@@ -377,67 +377,19 @@ func (s *Server) handleListAssets(c fiber.Ctx) error {
 }
 
 func (s *Server) parseListAssetsParams(c fiber.Ctx, workspaceID string, limit int64) (service.ListAssetsParams, error) {
-	lp := service.ListAssetsParams{
-		WorkspaceID: workspaceID,
-		Limit:       limit,
-	}
-
-	if q := c.Query("q"); q != "" {
-		lp.SearchQuery = q
-	}
-
-	if tagsParam := c.Query("tags"); tagsParam != "" {
-		for t := range strings.SplitSeq(tagsParam, ",") {
-			lp.TagNames = append(lp.TagNames, strings.TrimSpace(strings.ToLower(t)))
-		}
-	}
-
-	folderID, projectID, isRoot, err := parseFolderFilter(c.Query("folder_id"), c.Query("project_id"))
+	lp, err := assetquery.Build(workspaceID, assetquery.Input{
+		Q:            c.Query("q"),
+		Tags:         c.Query("tags"),
+		FolderID:     c.Query("folder_id"),
+		ProjectID:    c.Query("project_id"),
+		CollectionID: c.Query("collection_id"),
+		Mime:         c.Query("mime"),
+		Sort:         c.Query("sort"),
+		Cursor:       c.Query("cursor"),
+	}, limit)
 	if err != nil {
 		return lp, errRes(c, fiber.StatusBadRequest, err.Error())
 	}
-	lp.FolderID = folderID
-	lp.ProjectID = projectID
-	lp.FolderIsRoot = isRoot
-
-	if cid := c.Query("collection_id"); cid != "" {
-		lp.CollectionID = &cid
-	}
-
-	if mime := c.Query("mime"); mime != "" {
-		lp.MimePrefix = &mime
-	}
-
-	switch c.Query("sort") {
-	case "size_asc":
-		lp.SortField = sortFieldSize
-	case "size_desc":
-		lp.SortField = sortFieldSize
-		lp.SortDesc = true
-	case "id_asc":
-		lp.SortField = "id"
-	case "id_desc":
-		lp.SortField = "id"
-		lp.SortDesc = true
-	case "created_at_asc":
-		lp.SortField = "created_at_asc"
-	case sortFieldTakenAt:
-		lp.SortField = sortFieldTakenAt
-	case "taken_at_desc":
-		lp.SortField = sortFieldTakenAt
-		lp.SortDesc = true
-	default:
-		lp.SortDesc = true
-	}
-
-	if cursor := c.Query("cursor"); cursor != "" {
-		if cv, cvErr := decodeCursor(cursor); cvErr == nil {
-			lp.CursorField = cv.Field
-			lp.CursorValue = cv.Value
-			lp.CursorID = cv.ID
-		}
-	}
-
 	return lp, nil
 }
 
@@ -546,66 +498,7 @@ func buildAssetListResponseFromDTOs(
 			VariantCount:         nVariants,
 		}
 	}
-	return AssetListResponse{Assets: items, NextCursor: nextCursorFor(assets, limit, sortField)}
-}
-
-func parseFolderFilter(folderParam, projectParam string) (folderID *string, projectID *string, isRoot bool, err error) {
-	switch folderParam {
-	case "":
-		if projectParam != "" {
-			return nil, &projectParam, false, nil
-		}
-		return nil, nil, false, nil
-	case apiFolderRoot:
-		if projectParam == "" {
-			return nil, nil, false, errors.New("project_id is required when using folder_id=root")
-		}
-		return nil, &projectParam, true, nil
-	default:
-		return &folderParam, nil, false, nil
-	}
-}
-
-func nextCursorFor(assets []*service.AssetDTO, limit int64, sortField string) *string {
-	if int64(len(assets)) != limit || len(assets) == 0 {
-		return nil
-	}
-	last := assets[len(assets)-1]
-	var cv cursorVal
-	cv.ID = last.ID
-	switch sortField {
-	case sortFieldSize:
-		cv.Field = sortFieldSize
-		cv.Value = strconv.FormatInt(last.Size, 10)
-	case "id":
-		cv.Field = "id"
-		cv.Value = last.ID
-	default:
-		cv.Field = "created_at"
-		cv.Value = last.CreatedAt.UTC().Format("2006-01-02 15:04:05")
-	}
-	encoded := encodeCursor(cv)
-	return &encoded
-}
-
-type cursorVal struct {
-	Field string // apiCreatedAtField, "size", or "id"
-	Value string // stringified sort-field value
-	ID    string // asset UUID tiebreaker
-}
-
-func encodeCursor(v cursorVal) string {
-	raw := v.Field + "|" + v.Value + "|" + v.ID
-	return base64.StdEncoding.EncodeToString([]byte(raw))
-}
-
-func decodeCursor(cursor string) (cursorVal, error) {
-	b, err := base64.StdEncoding.DecodeString(cursor)
-	if err != nil {
-		return cursorVal{}, err
-	}
-	parts := strings.SplitN(string(b), "|", 3)
-	return cursorVal{Field: parts[0], Value: parts[1], ID: parts[2]}, nil
+	return AssetListResponse{Assets: items, NextCursor: assetquery.NextCursor(assets, limit, sortField)}
 }
 
 // handleGetComments returns all share comments on an asset.

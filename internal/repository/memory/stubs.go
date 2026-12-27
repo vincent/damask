@@ -141,6 +141,9 @@ func (r *WorkspaceRepo) UpdateAutoTagSettings(
 ) (repository.Workspace, error) {
 	panic("memory: WorkspaceRepo.UpdateAutoTagSettings not implemented")
 }
+func (r *WorkspaceRepo) UpdateMCPEnabled(_ context.Context, _ string, _ bool) (repository.Workspace, error) {
+	panic("memory: WorkspaceRepo.UpdateMCPEnabled not implemented")
+}
 func (r *WorkspaceRepo) UpdateDuplicateDetectionMode(
 	_ context.Context,
 	_ string,

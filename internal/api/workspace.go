@@ -29,6 +29,7 @@ type WorkspaceResponse struct {
 	ExifKeepGps              bool      `json:"exif_keep_gps"`
 	LockedTaxonomy           bool      `json:"locked_taxonomy"`
 	AutoTagEnabled           bool      `json:"auto_tag_enabled"`
+	MCPEnabled               bool      `json:"mcp_enabled"`
 	AutoTagMode              string    `json:"auto_tag_mode"`
 	DuplicateDetectionMode   string    `json:"duplicate_detection_mode"`
 	CreatedAt                time.Time `json:"created_at"`
@@ -48,6 +49,7 @@ func workspaceDTOToResponse(w *service.WorkspaceDTO) WorkspaceResponse {
 		ExifKeepGps:              w.ExifKeepGps,
 		LockedTaxonomy:           w.LockedTaxonomy,
 		AutoTagEnabled:           w.AutoTagEnabled,
+		MCPEnabled:               w.MCPEnabled,
 		AutoTagMode:              w.AutoTagMode,
 		DuplicateDetectionMode:   w.DuplicateDetectionMode,
 		CreatedAt:                w.CreatedAt,
@@ -248,6 +250,7 @@ func (s *Server) handleUpdateWorkspaceSettings(c fiber.Ctx) error {
 		ExifKeepGps:            &body.ExifKeepGPS,
 		LockedTaxonomy:         body.LockedTaxonomy,
 		AutoTagEnabled:         body.AutoTagEnabled,
+		MCPEnabled:             body.MCPEnabled,
 		AutoTagMode:            body.AutoTagMode,
 		DuplicateDetectionMode: body.DuplicateDetectionMode,
 	})

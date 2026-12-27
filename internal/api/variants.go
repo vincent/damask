@@ -11,18 +11,17 @@ import (
 	"strings"
 	"time"
 
-	"damask/server/internal/ai"
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
 	"damask/server/internal/events"
 	"damask/server/internal/jobs"
-	"damask/server/internal/jobspec"
 	"damask/server/internal/queue"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
 	"damask/server/internal/systemtags"
 	apptelemetry "damask/server/internal/telemetry"
 	"damask/server/internal/transform"
+	"damask/server/internal/variantjob"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -495,23 +494,6 @@ func (s *Server) handleCreateVariant(c fiber.Ctx) error {
 	claims := auth.GetClaims(c)
 	assetID := c.Params("id")
 
-	asset, err := s.assets.Get(c.Context(), claims.WorkspaceID, assetID)
-	if err != nil {
-		return ErrorStatusResponse(c, err)
-	}
-
-	if asset.CurrentVersionID == nil {
-		return errRes(c, fiber.StatusUnprocessableEntity, "asset has no current version")
-	}
-
-	if s.isRebuildingVariants(c, *asset.CurrentVersionID) {
-		return errRes(
-			c,
-			fiber.StatusConflict,
-			"variants are rebuilding — please wait for the rebuild to complete before creating new variants",
-		)
-	}
-
 	body, ok := decodeAndValidate(c, &CreateVariantRequest{})
 	if !ok {
 		return nil
@@ -521,62 +503,26 @@ func (s *Server) handleCreateVariant(c fiber.Ctx) error {
 		return c.Status(fiber.StatusForbidden).JSON(demoRestrictedResponse)
 	}
 
-	currentVer, err := s.versions.GetCurrentByAsset(c.Context(), assetID)
+	res, err := s.variantCreator().Create(c.Context(), claims.WorkspaceID, assetID, body.Type, body.Params)
 	if err != nil {
-		return errRes(c, fiber.StatusInternalServerError, "could not load current version")
-	}
-
-	irStatus, err := s.workspace.GetAIProviderKeyStatus(c.Context(), claims.WorkspaceID, string(ai.ProviderImageRouter))
-	if err != nil {
-		return ErrorStatusResponse(c, err)
-	}
-
-	prepared, err := s.variants.PrepareCreate(c.Context(), service.PrepareCreateVariantParams{
-		WorkspaceID:           claims.WorkspaceID,
-		AssetID:               assetID,
-		Type:                  body.Type,
-		Params:                body.Params,
-		AssetMimeType:         asset.MimeType,
-		ImageRouterConfigured: irStatus.KeySet,
-		DefaultImageModel:     s.cfg.ImageRouter.DefaultModel,
-		DefaultBgRemoveModel:  s.cfg.ImageRouter.DefaultBgRemoveModel,
-	})
-	if err != nil {
-		if errors.Is(err, service.ErrInvalidVariantType) {
+		var ve *variantjob.Error
+		switch {
+		case errors.As(err, &ve):
+			return ErrorStatusResponse(c, err)
+		case errors.Is(err, service.ErrInvalidVariantType):
 			return errRes(c, fiber.StatusBadRequest, "invalid variant type")
-		}
-		if errors.Is(err, service.ErrInvalidVariantReq) {
+		case errors.Is(err, service.ErrInvalidVariantReq):
 			return errRes(c, fiber.StatusBadRequest, err.Error())
+		case isKnownServiceError(err):
+			return ErrorStatusResponse(c, err)
+		default:
+			slog.ErrorContext(c.Context(), "could not create variant", apiErrorKey, err)
+			return errRes(c, fiber.StatusInternalServerError, "could not enqueue job")
 		}
-		return ErrorStatusResponse(c, err)
 	}
-
-	payload, _ := json.Marshal(jobspec.VariantJobPayload{
-		AssetID:     asset.ID,
-		WorkspaceID: asset.WorkspaceID,
-		VersionID:   currentVer.ID,
-		VersionNum:  currentVer.VersionNum,
-		StorageKey:  currentVer.StorageKey,
-		MimeType:    currentVer.MimeType,
-		Type:        prepared.Type,
-		Params:      prepared.Params,
-	})
-
-	_, enqueueSpan := apptelemetry.StartSpan(c.Context(), "api.variants.enqueue_create",
-		attribute.String("damask.workspace_id", claims.WorkspaceID),
-		attribute.String("damask.asset_id", assetID),
-		attribute.String("damask.job.type", prepared.Type),
-	)
-	job, err := s.queue.Enqueue(c.Context(), claims.WorkspaceID, prepared.Type, string(payload))
-	apptelemetry.EndSpan(enqueueSpan, err)
-	if err != nil {
-		return errRes(c, fiber.StatusInternalServerError, "could not enqueue job")
-	}
-
-	s.variants.WriteVariantQueued(c.Context(), claims.WorkspaceID, assetID, prepared.Type)
 
 	return c.Status(fiber.StatusAccepted).JSON(CreateVariantResponse{
-		JobID:   job.ID,
+		JobID:   res.JobID,
 		Status:  apiStatusPending,
 		Message: "variant creation queued",
 	})
@@ -1097,4 +1043,17 @@ func (s *Server) handlePreviewTransform(c fiber.Ctx) error {
 	s.previewCache.Set(cacheKey, data, ct)
 	c.Set("Content-Type", ct)
 	return c.Send(data)
+}
+
+// variantCreator builds the shared variant-enqueue helper from the server deps.
+func (s *Server) variantCreator() *variantjob.Creator {
+	return &variantjob.Creator{
+		Assets:               s.assets,
+		Versions:             s.versions,
+		Variants:             s.variants,
+		Workspace:            s.workspace,
+		Queue:                s.queue,
+		DefaultImageModel:    s.cfg.ImageRouter.DefaultModel,
+		DefaultBgRemoveModel: s.cfg.ImageRouter.DefaultBgRemoveModel,
+	}
 }

@@ -5513,6 +5513,7 @@ export interface definitions {
     readonly exif_keep: boolean;
     readonly exif_keep_gps: boolean;
     readonly locked_taxonomy: boolean;
+    readonly mcp_enabled: boolean;
     readonly version_retention_count: number;
   };
   readonly "api.UserResponse": {
@@ -5688,6 +5689,7 @@ export interface definitions {
     readonly icon_version_id?: string;
     readonly id: string;
     readonly locked_taxonomy: boolean;
+    readonly mcp_enabled: boolean;
     readonly name: string;
     readonly updated_at: string;
     readonly version_retention_count: number;

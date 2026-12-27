@@ -215,6 +215,8 @@ func NewRouter(
 	app.Post("/api/v1/workflows/:id/webhook", s.handleInboundWorkflowWebhook)
 
 	// Protected API routes
+	s.mountMCP(app, tokenMaker)
+
 	api := app.Group("/api/v1", auth.RequireAuth(tokenMaker), auth.ViewerTokensReadOnly())
 
 	// Workspace

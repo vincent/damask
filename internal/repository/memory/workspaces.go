@@ -111,6 +111,22 @@ func (r *RealWorkspaceRepo) UpdateAutoTagSettings(
 	return ws, nil
 }
 
+func (r *RealWorkspaceRepo) UpdateMCPEnabled(
+	_ context.Context,
+	workspaceID string,
+	enabled bool,
+) (repository.Workspace, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ws, ok := r.workspaces[workspaceID]
+	if !ok {
+		return repository.Workspace{}, fmt.Errorf("workspace %q: %w", workspaceID, apperr.ErrNotFound)
+	}
+	ws.MCPEnabled = enabled
+	r.workspaces[workspaceID] = ws
+	return ws, nil
+}
+
 func (r *RealWorkspaceRepo) UpdateDuplicateDetectionMode(
 	_ context.Context,
 	workspaceID string,

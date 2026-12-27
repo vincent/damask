@@ -1385,5 +1385,10 @@
   "filter_to": "To",
   "workspace_name_required": "Enter a workspace name",
   "workspace_create_failed": "Could not create workspace",
-  "workspace_refresh_failed": "Workspace created, but the list could not be refreshed."
+  "workspace_refresh_failed": "Workspace created, but the list could not be refreshed.",
+  "mcp_settings_title": "MCP access for AI agents",
+  "mcp_settings_description": "Let AI agents such as Claude connect to this workspace over the Model Context Protocol at /mcp, using an API token. Agents act with the token's role; use a viewer token for read-only access.",
+  "mcp_settings_enabled_label": "Enable MCP",
+  "mcp_settings_owner_only": "Only workspace owners can change this setting.",
+  "mcp_settings_save_failed": "Failed to update the MCP setting."
 }

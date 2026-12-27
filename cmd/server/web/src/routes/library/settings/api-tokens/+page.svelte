@@ -18,6 +18,7 @@
   import Hint from '$lib/components/ui/Hint.svelte'
   import Modal from '$lib/components/ui/Modal.svelte'
   import ConfirmModal from '$lib/components/ui/ConfirmModal.svelte'
+  import McpSetting from '$lib/components/settings/McpSetting.svelte'
 
   const inputClass =
     'text-md w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 shadow-sm focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100'
@@ -151,6 +152,9 @@
   </PageHeader>
 
   <div class="flex-1 overflow-y-auto px-6 py-6">
+    <div class="mb-6">
+      <McpSetting />
+    </div>
     {#if error}
       <Feedback {error} class="mx-0 mt-0 mb-4 max-w-2xl" />
     {/if}

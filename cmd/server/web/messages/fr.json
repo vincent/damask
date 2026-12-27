@@ -1384,5 +1384,10 @@
   "filter_to": "Au",
   "workspace_name_required": "Saisissez un nom d'espace de travail",
   "workspace_create_failed": "Impossible de créer l'espace de travail",
-  "workspace_refresh_failed": "Espace de travail créé, mais la liste n'a pas pu être actualisée."
+  "workspace_refresh_failed": "Espace de travail créé, mais la liste n'a pas pu être actualisée.",
+  "mcp_settings_title": "Accès MCP pour les agents IA",
+  "mcp_settings_description": "Permet à des agents IA comme Claude de se connecter à cet espace de travail via le Model Context Protocol sur /mcp, avec un jeton d'API. Les agents agissent avec le rôle du jeton ; utilisez un jeton lecteur pour un accès en lecture seule.",
+  "mcp_settings_enabled_label": "Activer MCP",
+  "mcp_settings_owner_only": "Seuls les propriétaires de l'espace de travail peuvent modifier ce paramètre.",
+  "mcp_settings_save_failed": "Échec de la mise à jour du paramètre MCP."
 }

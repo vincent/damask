@@ -174,11 +174,20 @@ func (s *JobServer) runVariantJob(ctx context.Context, job dbgen.Job, p jobspec.
 	}
 
 	ver := assetVersionFromPayload(p)
-	if e := s.finalizeRebuildVariant(ctx, ver, job.Type, paramsJSON, paramsHash, data, contentType); e != nil {
+	variantID := resolveVariantID(p)
+	if e := s.finalizeRebuildVariant(
+		ctx,
+		ver,
+		variantID,
+		job.Type,
+		paramsJSON,
+		paramsHash,
+		data,
+		contentType,
+	); e != nil {
 		return e
 	}
 	if entry.postJobHook != nil {
-		variantID := resolveVariantID(p)
 		storageKey := storage.VersionedVariantKey(
 			p.WorkspaceID,
 			p.AssetID,
@@ -215,7 +224,7 @@ func (s *JobServer) rebuildVariant(
 	if err != nil {
 		return err
 	}
-	return s.finalizeRebuildVariant(ctx, ver, variantType, paramsJSON, paramsHash, data, contentType)
+	return s.finalizeRebuildVariant(ctx, ver, "", variantType, paramsJSON, paramsHash, data, contentType)
 }
 
 // resolveVariantID returns p.VariantID if set, otherwise generates a new UUID.
@@ -288,7 +297,7 @@ func (s *JobServer) finalizeVariant(
 func (s *JobServer) finalizeRebuildVariant(
 	ctx context.Context,
 	ver dbgen.AssetVersion,
-	variantType, paramsJSON, paramsHash string,
+	variantID, variantType, paramsJSON, paramsHash string,
 	data []byte,
 	contentType string,
 ) error {
@@ -308,7 +317,10 @@ func (s *JobServer) finalizeRebuildVariant(
 
 	sum := sha256.Sum256(data)
 	sz := int64(len(data))
-	vid := uuid.NewString()
+	vid := variantID
+	if vid == "" {
+		vid = uuid.NewString()
+	}
 	_, err := s.queries.CreateVariant(ctx, dbgen.CreateVariantParams{
 		ID:              vid,
 		WorkspaceID:     ver.WorkspaceID,
