@@ -199,14 +199,21 @@
 
     <!-- Info -->
     {#if gridMode !== 'spaced'}
-      <div class="flex flex-col gap-1.5 px-3 py-2.5 {zoom < 6 ? 'hidden' : ''}">
+      <div
+        class="flex flex-col gap-1.5 px-2 py-2 sm:px-3 sm:py-2.5 {zoom < 6
+          ? 'hidden'
+          : ''}"
+      >
         <p
           class="truncate text-sm font-medium text-gray-900 dark:text-gray-100"
           title={asset.original_filename}
         >
           {original_basename}
         </p>
-        <div class="flex items-center justify-between">
+        <!-- Wraps (size above date) when the card is too narrow for both, e.g. 3 columns on a 320px phone -->
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5"
+        >
           <span class="text-xs text-[var(--text-muted)] tabular-nums"
             >{formatBytes(asset.size)}</span
           >

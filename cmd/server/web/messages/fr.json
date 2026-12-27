@@ -1378,5 +1378,11 @@
   "recipe_ai_prompt_too_long": "La description doit comporter 1000 caractères au maximum.",
   "recipe_ai_placeholder_image": "ex. Miniature carrée 1080 px en WebP avec notre filigrane",
   "recipe_ai_placeholder_video": "ex. Clip vertical pour TikTok, 30 premières secondes, sans son",
-  "recipe_ai_placeholder_audio": "ex. MP3 mono prêt pour podcast à -16 LUFS"
+  "recipe_ai_placeholder_audio": "ex. MP3 mono prêt pour podcast à -16 LUFS",
+  "filters": "Filtres",
+  "filter_from": "Du",
+  "filter_to": "Au",
+  "workspace_name_required": "Saisissez un nom d'espace de travail",
+  "workspace_create_failed": "Impossible de créer l'espace de travail",
+  "workspace_refresh_failed": "Espace de travail créé, mais la liste n'a pas pu être actualisée."
 }

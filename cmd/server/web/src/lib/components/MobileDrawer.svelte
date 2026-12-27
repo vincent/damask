@@ -95,6 +95,8 @@
   .drawer-panel {
     position: fixed;
     inset: 0 auto 0 0;
+    height: 100vh;
+    height: 100dvh;
     z-index: 60;
     width: 75vw;
     max-width: 75vw;

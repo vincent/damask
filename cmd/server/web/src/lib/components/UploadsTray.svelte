@@ -3,6 +3,7 @@
   import { uploadsStore } from '$lib/stores/uploads.svelte'
   import { assetApi } from '$lib/api'
   import { toastStore } from '$lib/stores/toast.svelte'
+  import { viewportStore } from '$lib/stores/viewport.svelte'
   import DuplicateWarningBanner from './duplicates/DuplicateWarningBanner.svelte'
   import { SvelteSet } from 'svelte/reactivity'
 
@@ -30,14 +31,20 @@
 {#if uploadsStore.items.length > 0}
   <div
     role="region"
-    class="fixed right-1 bottom-4 z-50 transform"
+    style:--tray-bottom={viewportStore.isMobile
+      ? 'calc(var(--mobile-nav-height, 64px) + env(safe-area-inset-bottom, 0px) + 0.75rem)'
+      : '1rem'}
+    style:bottom="var(--tray-bottom)"
+    class="fixed right-1 z-50 max-w-[calc(100vw-0.5rem)] transform"
     onmouseenter={() => uploadsStore.setHovered(true)}
     onmouseleave={() => uploadsStore.setHovered(false)}
   >
-    <div class="w-[300px] rounded-lg bg-white p-4 shadow-lg dark:bg-gray-800">
+    <div
+      class="w-[300px] max-w-full rounded-lg bg-white p-4 shadow-lg dark:bg-gray-800"
+    >
       <h3 class="text-md mb-2 font-semibold text-gray-400">{m.uploads()}</h3>
       <ul
-        class="max-h-[min(24rem,70vh)] divide-y divide-gray-200 overflow-y-auto dark:divide-gray-700"
+        class="max-h-[min(24rem,calc(100dvh-var(--tray-bottom)-7rem))] divide-y divide-gray-200 overflow-y-auto dark:divide-gray-700"
       >
         {#each uploadsStore.items as item (item.id)}
           <li class="py-2">
