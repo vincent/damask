@@ -424,7 +424,7 @@ func (s *ingesterImpl) createInitialVersion(
 		createdByPtr = &userID
 	}
 
-	if err = s.tx.WithTx(ctx, func(txs repository.Stores) error {
+	if err = withTx(ctx, s.tx, func(txs repository.Stores) error {
 		tx := txs.Version
 		if _, createErr := tx.Create(ctx, repository.AssetVersion{
 			ID:          versionID,

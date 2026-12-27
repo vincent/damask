@@ -303,7 +303,7 @@ func (s *versionService) createAndPromoteVersion(
 	newVersionID := uuid.NewString()
 
 	var created repository.AssetVersion
-	txErr := s.tx.WithTx(ctx, func(txs repository.Stores) error {
+	txErr := withTx(ctx, s.tx, func(txs repository.Stores) error {
 		tx := txs.Version
 		var createErr error
 		created, createErr = tx.Create(ctx, repository.AssetVersion{

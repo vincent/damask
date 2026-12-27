@@ -236,7 +236,7 @@ func (s *tagService) BulkDelete(
 		}
 	}()
 
-	err = s.tx.WithTx(ctx, func(txs repository.Stores) error {
+	err = withTx(ctx, s.tx, func(txs repository.Stores) error {
 		tx := txs.Tag
 		if guardErr := guardMutableTagsRepo(ctx, tx, workspaceID, names...); guardErr != nil {
 			return guardErr
@@ -294,7 +294,7 @@ func (s *tagService) Merge(
 		}
 	}()
 
-	err = s.tx.WithTx(ctx, func(txs repository.Stores) error {
+	err = withTx(ctx, s.tx, func(txs repository.Stores) error {
 		tx := txs.Tag
 		tgt, upsertErr := tx.Upsert(ctx, workspaceID, target)
 		if upsertErr != nil {

@@ -536,7 +536,7 @@ func (s *assetFieldService) BulkSetValues(
 		}
 	}
 
-	err = s.tx.WithTx(ctx, func(txs repository.Stores) error {
+	err = withTx(ctx, s.tx, func(txs repository.Stores) error {
 		return applyBulkFieldValues(ctx, txs.AssetField, validIDs, resolved, &result)
 	})
 	if err != nil {

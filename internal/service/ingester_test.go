@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -175,5 +176,12 @@ func TestCreateInitialVersionWithUser(t *testing.T) {
 		t.Error("expected created_by to not be NULL")
 	} else if *createdBy != userID {
 		t.Errorf("expected created_by to be %q, got %q", userID, *createdBy)
+	}
+}
+
+func TestWithTx_NilTransactorFailsFast(t *testing.T) {
+	err := withTx(context.Background(), nil, func(repository.Stores) error { return nil })
+	if !errors.Is(err, errNoTransactor) {
+		t.Fatalf("got %v, want errNoTransactor", err)
 	}
 }
