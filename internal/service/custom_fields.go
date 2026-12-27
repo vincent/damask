@@ -329,7 +329,7 @@ func toFieldDTO(f repository.FieldDefinition) *FieldDefinitionDTO {
 type assetFieldService struct {
 	assets      repository.AssetRepository
 	fields      repository.FieldRepository
-	assetFields repository.AssetFieldRepository
+	assetFields *reposqlc.AssetFieldRepo
 	audit       audit.Writer
 	tx          Transactor
 }
@@ -338,7 +338,7 @@ type assetFieldService struct {
 func NewAssetFieldService(
 	assets repository.AssetRepository,
 	fields repository.FieldRepository,
-	assetFields repository.AssetFieldRepository,
+	assetFields *reposqlc.AssetFieldRepo,
 	aw audit.Writer,
 	tx Transactor,
 ) AssetFieldService {
@@ -635,7 +635,7 @@ type bulkFieldInput struct {
 
 func applyBulkFieldValues(
 	ctx context.Context,
-	tx repository.AssetFieldRepository,
+	tx *reposqlc.AssetFieldRepo,
 	validIDs []string,
 	resolved []bulkFieldInput,
 	result *BulkSetValuesResult,

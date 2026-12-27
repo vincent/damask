@@ -242,18 +242,19 @@ func (r *fieldRepo) InheritProjectFields(ctx context.Context, workspaceID, asset
 	return nil
 }
 
-// -- AssetFieldRepository -----------------------------------------------------
+// -- AssetFieldRepo -----------------------------------------------------
 
-type assetFieldRepo struct {
+// AssetFieldRepo handles persistence for asset field values.
+type AssetFieldRepo struct {
 	d *db.DB
 }
 
-// NewAssetFieldRepo returns a repository.AssetFieldRepository backed by sqlc-generated queries.
-func NewAssetFieldRepo(d *db.DB) repository.AssetFieldRepository {
-	return &assetFieldRepo{d: d}
+// NewAssetFieldRepo returns an AssetFieldRepo backed by sqlc-generated queries.
+func NewAssetFieldRepo(d *db.DB) *AssetFieldRepo {
+	return &AssetFieldRepo{d: d}
 }
 
-func (r *assetFieldRepo) GetValues(ctx context.Context, assetID string) ([]repository.FieldValue, error) {
+func (r *AssetFieldRepo) GetValues(ctx context.Context, assetID string) ([]repository.FieldValue, error) {
 	rows, err := r.d.RQ.GetAssetFieldValues(ctx, assetID)
 	if err != nil {
 		return nil, err
@@ -277,11 +278,11 @@ func (r *assetFieldRepo) GetValues(ctx context.Context, assetID string) ([]repos
 	return out, nil
 }
 
-func (r *assetFieldRepo) DeleteValue(ctx context.Context, assetID, fieldID string) error {
+func (r *AssetFieldRepo) DeleteValue(ctx context.Context, assetID, fieldID string) error {
 	return r.d.WQ.DeleteAssetFieldValue(ctx, dbgen.DeleteAssetFieldValueParams{AssetID: assetID, FieldID: fieldID})
 }
 
-func (r *assetFieldRepo) UpsertValue(ctx context.Context, assetID string, p repository.SetFieldValueParams) error {
+func (r *AssetFieldRepo) UpsertValue(ctx context.Context, assetID string, p repository.SetFieldValueParams) error {
 	_, err := r.d.WQ.UpsertAssetFieldValue(ctx, dbgen.UpsertAssetFieldValueParams{
 		ID:           uuid.NewString(),
 		AssetID:      assetID,
