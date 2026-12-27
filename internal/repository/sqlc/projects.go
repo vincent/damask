@@ -11,16 +11,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type projectRepo struct {
+// ProjectRepo handles persistence for Project records.
+type ProjectRepo struct {
 	d *db.DB
 }
 
-// NewProjectRepo returns a repository.ProjectRepository backed by sqlc-generated queries.
-func NewProjectRepo(d *db.DB) repository.ProjectRepository {
-	return &projectRepo{d: d}
+// NewProjectRepo returns a ProjectRepo backed by sqlc-generated queries.
+func NewProjectRepo(d *db.DB) *ProjectRepo {
+	return &ProjectRepo{d: d}
 }
 
-func (r *projectRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Project, error) {
+func (r *ProjectRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Project, error) {
 	row, err := r.d.RQ.GetProjectByID(ctx, dbgen.GetProjectByIDParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -34,7 +35,8 @@ func (r *projectRepo) GetByID(ctx context.Context, workspaceID, id string) (repo
 	return toProject(row), nil
 }
 
-func (r *projectRepo) List(ctx context.Context, workspaceID string) ([]repository.ProjectWithCount, error) {
+// List returns all projects with their asset counts.
+func (r *ProjectRepo) List(ctx context.Context, workspaceID string) ([]repository.ProjectWithCount, error) {
 	rows, err := r.d.RQ.ListProjectsWithCount(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -60,7 +62,7 @@ func (r *projectRepo) List(ctx context.Context, workspaceID string) ([]repositor
 	return out, nil
 }
 
-func (r *projectRepo) Create(ctx context.Context, p repository.Project) (repository.Project, error) {
+func (r *ProjectRepo) Create(ctx context.Context, p repository.Project) (repository.Project, error) {
 	row, err := r.d.WQ.CreateProject(ctx, dbgen.CreateProjectParams{
 		ID:           p.ID,
 		WorkspaceID:  p.WorkspaceID,
@@ -75,7 +77,7 @@ func (r *projectRepo) Create(ctx context.Context, p repository.Project) (reposit
 	return toProject(row), nil
 }
 
-func (r *projectRepo) Update(ctx context.Context, p repository.Project) (repository.Project, error) {
+func (r *ProjectRepo) Update(ctx context.Context, p repository.Project) (repository.Project, error) {
 	row, err := r.d.WQ.UpdateProject(ctx, dbgen.UpdateProjectParams{
 		ID:           p.ID,
 		WorkspaceID:  p.WorkspaceID,
@@ -94,14 +96,18 @@ func (r *projectRepo) Update(ctx context.Context, p repository.Project) (reposit
 	return toProject(row), nil
 }
 
-func (r *projectRepo) Delete(ctx context.Context, workspaceID, id string) error {
+// Delete removes the project row. The caller is responsible for calling
+// NullifyAssets inside the same transaction before calling Delete.
+func (r *ProjectRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteProject(ctx, dbgen.DeleteProjectParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
 	})
 }
 
-func (r *projectRepo) NullifyAssets(ctx context.Context, workspaceID, projectID string) error {
+// NullifyAssets sets project_id = NULL on all assets in the project.
+// Must be called inside a transaction before Delete.
+func (r *ProjectRepo) NullifyAssets(ctx context.Context, workspaceID, projectID string) error {
 	return r.d.WQ.NullifyProjectAssets(ctx, dbgen.NullifyProjectAssetsParams{
 		ProjectID:   &projectID,
 		WorkspaceID: workspaceID,

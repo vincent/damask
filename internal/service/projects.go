@@ -11,6 +11,7 @@ import (
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 
 	"github.com/google/uuid"
 )
@@ -80,12 +81,12 @@ func (p *UpdateProjectParams) Validate() error {
 }
 
 type projectService struct {
-	projects repository.ProjectRepository
+	projects *reposqlc.ProjectRepo
 	audit    audit.Writer
 }
 
 // NewProjectService returns a ProjectService.
-func NewProjectService(projects repository.ProjectRepository, aw audit.Writer) ProjectService {
+func NewProjectService(projects *reposqlc.ProjectRepo, aw audit.Writer) ProjectService {
 	return &projectService{projects: projects, audit: aw}
 }
 

@@ -50,21 +50,6 @@ type AssetRepository interface {
 	FindWatermarkInWorkspace(ctx context.Context, workspaceID string) (Asset, error)
 }
 
-// ProjectRepository handles persistence for Project records.
-type ProjectRepository interface {
-	GetByID(ctx context.Context, workspaceID, id string) (Project, error)
-	// List returns all projects with their asset counts.
-	List(ctx context.Context, workspaceID string) ([]ProjectWithCount, error)
-	Create(ctx context.Context, p Project) (Project, error)
-	Update(ctx context.Context, p Project) (Project, error)
-	// Delete removes the project row. The caller is responsible for calling
-	// NullifyAssets inside the same transaction before calling Delete.
-	Delete(ctx context.Context, workspaceID, id string) error
-	// NullifyAssets sets project_id = NULL on all assets in the project.
-	// Must be called inside a transaction before Delete.
-	NullifyAssets(ctx context.Context, workspaceID, projectID string) error
-}
-
 // ShareRepository handles persistence for Share records.
 type ShareRepository interface {
 	GetByID(ctx context.Context, workspaceID, id string) (Share, error)

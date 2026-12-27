@@ -278,7 +278,7 @@ func (p *PublishTargetParams) validateSchedule() error {
 
 type publishService struct {
 	repo        PublishRepository
-	projects    repository.ProjectRepository
+	projects    *reposqlc.ProjectRepo
 	folders     *reposqlc.FolderRepo
 	collections *reposqlc.CollectionRepo
 	storage     storage.Storage
@@ -290,7 +290,7 @@ type publishService struct {
 // PublishServiceDeps groups the dependencies of NewPublishService.
 type PublishServiceDeps struct {
 	Repo        PublishRepository
-	Projects    repository.ProjectRepository
+	Projects    *reposqlc.ProjectRepo
 	Folders     *reposqlc.FolderRepo
 	Collections *reposqlc.CollectionRepo
 	Storage     storage.Storage
