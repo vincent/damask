@@ -50,6 +50,77 @@ const (
 
 var variantKeyPattern = regexp.MustCompile(`^[a-z0-9_]+-[0-9a-f]{8}$`)
 
+// PublishRepository is the persistence surface PublishService uses. It stays an
+// interface because tests wrap it to inject races and failures; the production
+// implementation is *reposqlc.PublishRepo. It covers publish targets, their
+// runs, the asset → remote item mapping, and candidate selection.
+type PublishRepository interface {
+	CreateTarget(ctx context.Context, t repository.PublishTarget) (repository.PublishTarget, error)
+	// GetTarget returns apperr.ErrNotFound unless the target exists in workspaceID.
+	GetTarget(ctx context.Context, workspaceID, id string) (repository.PublishTarget, error)
+	ListTargets(ctx context.Context, workspaceID string) ([]repository.PublishTarget, error)
+	// UpdateTarget saves t only if the stored (encrypted) target config is
+	// still readConfig, the value the caller read; otherwise it returns
+	// apperr.ErrConflict, so a stale edit cannot restore an old destination.
+	UpdateTarget(ctx context.Context, t repository.PublishTarget, readConfig string) (repository.PublishTarget, error)
+	// UpdateTargetMovingSite is UpdateTarget for a change of destination: it
+	// also applies only while the target has no mapping, active run or
+	// pending delete, checked atomically, and returns apperr.ErrConflict
+	// otherwise.
+	UpdateTargetMovingSite(
+		ctx context.Context,
+		t repository.PublishTarget,
+		readConfig string,
+	) (repository.PublishTarget, error)
+	DeleteTarget(ctx context.Context, workspaceID, id string) error
+	// SetTargetLastRun records the outcome of a run, stamping last_run_at with
+	// the database clock.
+	SetTargetLastRun(ctx context.Context, id, status string, lastError *string) error
+	// ListDueTargets returns enabled after_quiet targets whose last run is at
+	// least quiet_minutes old and whose project had no asset updates in that
+	// window, with no active run.
+	ListDueTargets(ctx context.Context) ([]repository.PublishTarget, error)
+	// CountActiveRuns counts pending or running runs of a target.
+	CountActiveRuns(ctx context.Context, targetID string) (int64, error)
+
+	// CreateRun returns apperr.ErrConflict when the target already has a
+	// pending or running run (enforced by a unique index).
+	CreateRun(ctx context.Context, r repository.PublishRun) (repository.PublishRun, error)
+	GetRun(ctx context.Context, workspaceID, id string) (repository.PublishRun, error)
+	ListRuns(ctx context.Context, targetID string, limit, offset int) ([]repository.PublishRun, error)
+	// StartRun moves a pending run to running. It reports false, without
+	// error, when the run was not pending (already started or finished).
+	StartRun(ctx context.Context, id string) (bool, error)
+	// FailStaleRuns marks as failed the runs that have been running longer
+	// than runningFor, or pending longer than pendingFor, and returns how many.
+	// Each reaped run's failure is also recorded on its target, unless the
+	// target has a newer run.
+	FailStaleRuns(ctx context.Context, runningFor, pendingFor time.Duration, msg string) (int64, error)
+	UpdateRunProgress(ctx context.Context, id string, c repository.PublishCounts) error
+	FinishRun(ctx context.Context, id, status string, c repository.PublishCounts, errMsg *string) error
+
+	ListItems(ctx context.Context, targetID string) ([]repository.PublishItem, error)
+	UpsertItem(ctx context.Context, it repository.PublishItem) error
+	DeleteItem(ctx context.Context, targetID, assetID string) error
+
+	// ReplaceItem moves an asset's mapping to a new remote item and queues
+	// the previous remote item for deletion, atomically: either both change
+	// or neither does.
+	ReplaceItem(ctx context.Context, it repository.PublishItem, previousRemoteID string) error
+	ListPendingDeletes(ctx context.Context, targetID string) ([]string, error)
+	RemovePendingDelete(ctx context.Context, targetID, remoteID string) error
+
+	// ListCandidates returns the assets of projectID matching sel, each with
+	// its current version, ready variants and asset-scope field values.
+	ListCandidates(
+		ctx context.Context,
+		workspaceID, projectID string,
+		sel repository.PublishSelection,
+	) ([]repository.PublishCandidate, error)
+}
+
+var _ PublishRepository = (*reposqlc.PublishRepo)(nil)
+
 // PublishTargetDTO describes a publish target. Target holds only the
 // non-secret parts of the connector config (e.g. site URL, username).
 type PublishTargetDTO struct {
@@ -206,7 +277,7 @@ func (p *PublishTargetParams) validateSchedule() error {
 }
 
 type publishService struct {
-	repo        repository.PublishRepository
+	repo        PublishRepository
 	projects    repository.ProjectRepository
 	folders     repository.FolderRepository
 	collections *reposqlc.CollectionRepo
@@ -218,7 +289,7 @@ type publishService struct {
 
 // PublishServiceDeps groups the dependencies of NewPublishService.
 type PublishServiceDeps struct {
-	Repo        repository.PublishRepository
+	Repo        PublishRepository
 	Projects    repository.ProjectRepository
 	Folders     repository.FolderRepository
 	Collections *reposqlc.CollectionRepo

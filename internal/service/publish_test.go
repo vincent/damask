@@ -598,7 +598,7 @@ func TestPublish_UpdateDestinationChange(t *testing.T) {
 // destination pre-check and the guarded update, as a concurrent Trigger or
 // the scheduler could.
 type racingPublishRepo struct {
-	repository.PublishRepository
+	service.PublishRepository
 
 	runID string
 }
@@ -671,7 +671,7 @@ func TestPublish_DestinationChangeRacesRunAdmission(t *testing.T) {
 // interleavingPublishRepo runs before() just ahead of the plain target
 // save, simulating another request that commits in between.
 type interleavingPublishRepo struct {
-	repository.PublishRepository
+	service.PublishRepository
 
 	before func()
 }
