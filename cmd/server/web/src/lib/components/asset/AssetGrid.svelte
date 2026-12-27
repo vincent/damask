@@ -39,6 +39,12 @@
     { label: '< 1 MB', min: 0 },
   ]
 
+  // Sticky table cells need an opaque background so scrolled columns don't show
+  // through; it must mirror the row's own background (stripe/hover/selected).
+  const STICKY_BG_BASE = 'bg-[var(--bg-asset-grid,var(--bg-app))]'
+  const STICKY_BG_DEFAULT = `${STICKY_BG_BASE} group-even:bg-[var(--bg-stripe)] group-hover:bg-[var(--bg-hover)]`
+  const STICKY_BG_SELECTED = `${STICKY_BG_BASE} bg-[image:linear-gradient(var(--accent-soft),var(--accent-soft))]`
+
   type Props = {
     seenSplashScreen: boolean
     sort: 'mimetype' | 'created_at' | 'size' | 'taken_at'
@@ -248,10 +254,10 @@
           class="text-xs font-medium tracking-widest text-[var(--text-muted)] uppercase"
         >
           <th
-            class="sticky left-0 z-10 w-8 bg-[var(--bg-asset-grid)] py-2 pr-4 pl-1"
+            class="sticky left-0 z-10 w-8 bg-[var(--bg-asset-grid,var(--bg-app))] py-2 pr-4 pl-1"
           ></th>
           <th
-            class="sticky left-[52px] z-10 bg-[var(--bg-asset-grid)] py-2 pr-4"
+            class="sticky left-[52px] z-10 bg-[var(--bg-asset-grid,var(--bg-app))] py-2 pr-4"
             >Name</th
           >
           <th class="py-2 pr-4">Type</th>
@@ -265,6 +271,9 @@
           {@const globalIndex = assetsStore.assets.indexOf(asset)}
           {@const category = mimeCategory(asset.mime_type)}
           {@const isSelected = selectionStore.selectedIds.has(asset.id)}
+          {@const stickyBg = isSelected
+            ? STICKY_BG_SELECTED
+            : STICKY_BG_DEFAULT}
           <tr
             data-asset-id={asset.id}
             class="group cursor-pointer border-t border-[var(--border-subtle)] transition-colors {isSelected
@@ -273,9 +282,7 @@
             onclick={(e) =>
               onCardClick(asset, globalIndex, e as unknown as MouseEvent)}
           >
-            <td
-              class="sticky z-10 bg-[var(--bg-asset-grid)] group-even:bg-[var(--bg-stripe)] group-hover:bg-[var(--bg-hover)] group-[.selected-row]:bg-[image:linear-gradient(var(--accent-soft),var(--accent-soft))] left-0 w-8 py-2 pr-4 pl-1"
-            >
+            <td class="sticky z-10 {stickyBg} left-0 w-8 py-2 pr-4 pl-1">
               <div
                 class="relative flex h-8 w-8 items-center justify-center overflow-hidden rounded {CATEGORY_ICON_BG[
                   category
@@ -306,7 +313,7 @@
               </div>
             </td>
             <td
-              class="sticky z-10 bg-[var(--bg-asset-grid)] group-even:bg-[var(--bg-stripe)] group-hover:bg-[var(--bg-hover)] group-[.selected-row]:bg-[image:linear-gradient(var(--accent-soft),var(--accent-soft))] left-[52px] max-w-xs py-2 pr-4 max-md:max-w-32"
+              class="sticky z-10 {stickyBg} left-[52px] max-w-xs py-2 pr-4 max-md:max-w-32"
             >
               <span
                 class="block truncate font-medium text-[var(--text-primary)]"

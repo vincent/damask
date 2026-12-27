@@ -31,9 +31,10 @@
 {#if uploadsStore.items.length > 0}
   <div
     role="region"
-    style:bottom={viewportStore.isMobile
+    style:--tray-bottom={viewportStore.isMobile
       ? 'calc(var(--mobile-nav-height, 64px) + env(safe-area-inset-bottom, 0px) + 0.75rem)'
       : '1rem'}
+    style:bottom="var(--tray-bottom)"
     class="fixed right-1 z-50 max-w-[calc(100vw-0.5rem)] transform"
     onmouseenter={() => uploadsStore.setHovered(true)}
     onmouseleave={() => uploadsStore.setHovered(false)}
@@ -43,7 +44,7 @@
     >
       <h3 class="text-md mb-2 font-semibold text-gray-400">{m.uploads()}</h3>
       <ul
-        class="max-h-[min(24rem,70vh)] divide-y divide-gray-200 overflow-y-auto dark:divide-gray-700"
+        class="max-h-[min(24rem,calc(100dvh-var(--tray-bottom)-7rem))] divide-y divide-gray-200 overflow-y-auto dark:divide-gray-700"
       >
         {#each uploadsStore.items as item (item.id)}
           <li class="py-2">

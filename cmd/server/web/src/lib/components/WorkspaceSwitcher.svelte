@@ -353,6 +353,7 @@
               type="button"
               variant="secondary"
               size="sm"
+              disabled={createBusy}
               onclick={cancelCreate}
             >
               {m.cancel()}

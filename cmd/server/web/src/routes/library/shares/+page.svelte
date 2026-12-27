@@ -245,7 +245,7 @@
                 class="border-t border-gray-50 bg-gray-50/60 px-5 py-2.5 dark:border-gray-800 dark:bg-gray-800/40"
               >
                 <span
-                  class="block truncate font-mono text-sm text-gray-400 dark:text-gray-500"
+                  class="block font-mono text-sm break-all text-gray-400 dark:text-gray-500"
                   title={share.public_url}>{share.public_url}</span
                 >
               </div>

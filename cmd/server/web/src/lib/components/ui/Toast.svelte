@@ -13,7 +13,9 @@
       ? 'bg-red-600 text-white'
       : 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'}"
   >
-    <span>{toastStore.current.msg}</span>
+    <span class="min-w-0 [overflow-wrap:anywhere]"
+      >{toastStore.current.msg}</span
+    >
     {#if toastStore.current.action}
       <button
         onclick={() => {
