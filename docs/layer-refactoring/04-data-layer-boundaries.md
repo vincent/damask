@@ -45,6 +45,15 @@ One data access path, explicit and CI-enforced. `internal/repository/interfaces.
 5. **Accepted for now:** `jobs` and `ingress` use `internal/db/gen` directly (the workspace comes from the job row, so workspace scoping is already in the query input). Convert opportunistically when touching a file; no dedicated PR.
 6. **No mocks at this layer.** Phase 3 tests run on the real database; do not generate mocks for repositories.
 
+## Progress
+
+Boundary-rule PRs (steps 3 and 4), one rule per PR:
+
+- [x] `db-gen-boundary`: depguard rule on `internal/db/gen`. Leaks fixed: `api` (job status via `reposqlc.JobRepo`, asset lookup and response builders via `service.AssetDTO`). Named exceptions (reason in `.golangci.yaml`): `mailserver`, `oauth`, `visualsimilarity`, `service/export.go`, `cmd/server`, `api/router_test_server.go`, `testdb`.
+- [ ] `database-sql-boundary`: depguard rule on `database/sql`.
+
+Steps 1 and 2 (concrete constructors, `InTx`) are not boundary rules and are still open.
+
 ## Gate / Acceptance
 
 - `internal/repository/interfaces.go` does not exist; `grep -rn 'repository\.[A-Z][A-Za-z]*Repository' internal` returns only consumer-side interface definitions or nothing.

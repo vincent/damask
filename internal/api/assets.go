@@ -13,7 +13,6 @@ import (
 	"damask/server/internal/assetquery"
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
-	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/service"
 	"damask/server/internal/telemetry"
 
@@ -115,12 +114,12 @@ type AssetSimilarityMeta struct {
 	ResultCount    int    `json:"result_count"`
 }
 
-func assetToResponse(a dbgen.Asset) AssetResponse {
+func assetToResponse(a *service.AssetDTO) AssetResponse {
 	return assetToResponseWithCount(a, nil, 0, 0, false)
 }
 
 func assetToResponseWithCount(
-	a dbgen.Asset,
+	a *service.AssetDTO,
 	tags []string,
 	versionCount int64,
 	variantCount int64,
@@ -157,29 +156,6 @@ func assetToDetailResponse(
 	authors []AssetContributor,
 ) AssetDetailResponse {
 	return AssetDetailResponse{AssetResponse: base, CreatedBy: createdBy, Authors: authors}
-}
-
-// dtoToDBAsset converts a service.AssetDTO back to a dbgen.Asset for use
-// with response builders that have not yet been migrated to the service layer.
-func dtoToDBAsset(d *service.AssetDTO) dbgen.Asset {
-	return dbgen.Asset{
-		ID:                 d.ID,
-		WorkspaceID:        d.WorkspaceID,
-		ProjectID:          d.ProjectID,
-		FolderID:           d.FolderID,
-		DerivedFromAssetID: d.DerivedFromAssetID,
-		OriginalFilename:   d.OriginalFilename,
-		StorageKey:         d.StorageKey,
-		MimeType:           d.MimeType,
-		Size:               d.Size,
-		Width:              d.Width,
-		Height:             d.Height,
-		ThumbnailKey:       d.ThumbnailKey,
-		Metadata:           d.Metadata,
-		CurrentVersionID:   d.CurrentVersionID,
-		CreatedAt:          d.CreatedAt,
-		UpdatedAt:          d.UpdatedAt,
-	}
 }
 
 // handleUploadAsset uploads a file and creates a new asset.
@@ -279,7 +255,7 @@ func (s *Server) handleUploadAsset(c fiber.Ctx) (err error) {
 		return ErrorStatusResponse(c, err)
 	}
 
-	resp := assetToResponse(dtoToDBAsset(asset))
+	resp := assetToResponse(asset)
 	resp.DuplicateOf = duplicateOfToResponse(asset.DuplicateOf)
 	return c.Status(fiber.StatusCreated).JSON(resp)
 }
@@ -573,9 +549,7 @@ func (s *Server) handleGetAsset(c fiber.Ctx) error {
 
 	variantCount, _ := s.assets.CountVariantsByCurrentVersion(c.Context(), id)
 
-	// Reconstruct a dbgen.Asset from the DTO to reuse the existing response builder.
-	asset := dtoToDBAsset(dto)
-	base := assetToResponseWithCount(asset, tagNames, versionCount, variantCount, variantsRebuilding)
+	base := assetToResponseWithCount(dto, tagNames, versionCount, variantCount, variantsRebuilding)
 
 	createdBy := s.resolveAssetCreator(c, id)
 	authors := s.resolveAssetAuthors(c, id)
@@ -824,7 +798,7 @@ func (s *Server) handleUpdateAssetFolder(c fiber.Ctx) error {
 		return ErrorStatusResponse(c, err)
 	}
 
-	return c.JSON(assetToResponse(dtoToDBAsset(updated)))
+	return c.JSON(assetToResponse(updated))
 }
 
 // handleRenameAsset updates the display name of an asset.
@@ -856,7 +830,7 @@ func (s *Server) handleRenameAsset(c fiber.Ctx) error {
 		return ErrorStatusResponse(c, err)
 	}
 
-	return c.JSON(assetToResponse(dtoToDBAsset(updated)))
+	return c.JSON(assetToResponse(updated))
 }
 
 // handleBulkDelete permanently deletes multiple assets.

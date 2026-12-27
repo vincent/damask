@@ -37,17 +37,13 @@ func (s *Server) mountMCP(app *fiber.App, tokenMaker *auth.Maker) {
 		StorageSvc:       s.storageSvc,
 		VisualSimilarity: s.visualSimilaritySvc,
 	}
-	if s.readQueries != nil {
+	if s.jobs != nil {
 		deps.JobStatus = func(ctx context.Context, workspaceID, jobID string) (string, string, error) {
-			job, err := s.readQueries.GetJobByID(ctx, jobID)
-			if err != nil || job.WorkspaceID != workspaceID {
+			status, msg, err := s.jobs.Status(ctx, workspaceID, jobID)
+			if err != nil {
 				return "", "", errors.New("job not found")
 			}
-			msg := ""
-			if job.Error != nil {
-				msg = *job.Error
-			}
-			return job.Status, msg, nil
+			return status, msg, nil
 		}
 	}
 	srv := mcp.New(deps)

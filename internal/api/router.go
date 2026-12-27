@@ -8,11 +8,11 @@ import (
 	appcomp "damask/server/internal/app"
 	"damask/server/internal/auth"
 	"damask/server/internal/config"
-	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/events"
 	"damask/server/internal/mail"
 	"damask/server/internal/media/ingest"
 	"damask/server/internal/queue"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
 	"damask/server/internal/telemetry"
@@ -32,7 +32,7 @@ const defaultBodyLimitBytes = 100 * 1024 * 1024 // 100 MB
 
 // Server holds shared dependencies injected at startup.
 type Server struct {
-	readQueries         *dbgen.Queries
+	jobs                *reposqlc.JobRepo
 	auth                *auth.Maker
 	storage             storage.Storage
 	queue               queue.JobQueue
@@ -87,7 +87,7 @@ func NewHTTPServer(
 	bcryptCost int,
 ) *Server {
 	return &Server{
-		readQueries:         deps.DB.RQ,
+		jobs:                reposqlc.NewJobRepo(deps.DB),
 		auth:                tokenMaker,
 		storage:             deps.Storage,
 		queue:               deps.Queue,
