@@ -29,9 +29,27 @@ import (
 
 var tracer = telemetry.Tracer("damask/internal/workflow")
 
+// RunStore is the part of the workflow-run repository the executor uses. It
+// stays an interface (the production implementation is
+// *reposqlc.WorkflowRunRepo) because executor tests wrap it to inject
+// persistence failures the real database cannot produce on demand.
+type RunStore interface {
+	GetByID(ctx context.Context, id string) (repository.WorkflowRun, error)
+	SetStatus(ctx context.Context, id, status string) error
+	SetFinal(ctx context.Context, p repository.SetWorkflowRunFinalParams) error
+	ListSteps(ctx context.Context, runID string) ([]repository.WorkflowRunStep, error)
+	CreateStep(ctx context.Context, p repository.CreateWorkflowRunStepParams) (repository.WorkflowRunStep, error)
+	SetStepFailed(ctx context.Context, id, errMsg string) error
+	SetStepCompleted(ctx context.Context, id, outputCtx string) error
+	SettleStep(ctx context.Context, id, status string, outputCtx, errMsg *string) (bool, error)
+	IncrementStepAttempt(ctx context.Context, id string) error
+}
+
+var _ RunStore = (*reposqlc.WorkflowRunRepo)(nil)
+
 type Deps struct {
 	Workflows   *reposqlc.WorkflowRepo
-	Runs        repository.WorkflowRunRepository
+	Runs        RunStore
 	Queue       queue.JobQueue
 	Storage     storage.Storage
 	Mailer      mail.Mailer

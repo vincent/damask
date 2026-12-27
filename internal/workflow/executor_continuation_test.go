@@ -64,7 +64,7 @@ func registerContinuationNodes() {
 
 type continuationFixture struct {
 	exec   *Executor
-	runs   repository.WorkflowRunRepository
+	runs   *reposqlc.WorkflowRunRepo
 	hub    *testHub
 	audit  *testAuditWriter
 	mailer *testMailer
@@ -152,7 +152,7 @@ func (f continuationFixture) cont(t *testing.T, pausedNode, target string) NodeC
 	}
 }
 
-func stepIDOf(t *testing.T, runs repository.WorkflowRunRepository, nodeID string) string {
+func stepIDOf(t *testing.T, runs RunStore, nodeID string) string {
 	t.Helper()
 	steps, err := runs.ListSteps(context.Background(), "run_1")
 	if err != nil {
@@ -328,7 +328,7 @@ func TestExecutorFailAt_SkippedWriteIsNotReported(t *testing.T) {
 
 // trigger → http → <downstream>.
 func newHTTPDownstreamFlow(
-	t *testing.T, d *db.DB, downstreamType string, runs repository.WorkflowRunRepository,
+	t *testing.T, d *db.DB, downstreamType string, runs RunStore,
 ) (
 	*Executor, *recordingQueue,
 ) {
@@ -359,7 +359,7 @@ func newHTTPDownstreamFlow(
 	return exec, q
 }
 
-func runStatusOf(t *testing.T, runs repository.WorkflowRunRepository) string {
+func runStatusOf(t *testing.T, runs RunStore) string {
 	t.Helper()
 	run, err := runs.GetByID(context.Background(), "run_1")
 	if err != nil {
@@ -409,7 +409,7 @@ func TestSettleHTTPRequest_DownstreamAsyncNodeKeepsRunRunning(t *testing.T) {
 // locked") the real database cannot be made to produce on demand. It wraps the
 // real repository.
 type flakyFinalRuns struct {
-	repository.WorkflowRunRepository
+	*reposqlc.WorkflowRunRepo
 
 	failures *atomic.Int32
 }
@@ -418,7 +418,7 @@ func (f flakyFinalRuns) SetFinal(ctx context.Context, p repository.SetWorkflowRu
 	if f.failures.Add(-1) >= 0 {
 		return errors.New("database is locked")
 	}
-	return f.WorkflowRunRepository.SetFinal(ctx, p)
+	return f.WorkflowRunRepo.SetFinal(ctx, p)
 }
 
 // If the run result could not be saved after the step was claimed, the
@@ -427,7 +427,7 @@ func TestSettleHTTPRequest_RedeliveryRepairsUnsavedRunResult(t *testing.T) {
 	ctx := context.Background()
 	failures := &atomic.Int32{}
 	d := newWorkflowDB(t)
-	runs := flakyFinalRuns{WorkflowRunRepository: reposqlc.NewWorkflowRunRepo(d), failures: failures}
+	runs := flakyFinalRuns{WorkflowRunRepo: reposqlc.NewWorkflowRunRepo(d), failures: failures}
 	exec, q := newHTTPDownstreamFlow(t, d, "action.count_test", runs)
 	p := httpFlowEnv{queue: q}.payload(t)
 

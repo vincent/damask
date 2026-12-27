@@ -222,16 +222,17 @@ func (r *WorkflowRepo) TouchLastRunAt(ctx context.Context, id string) error {
 	return requireRowsAffected(res)
 }
 
-type workflowRunRepo struct {
+// WorkflowRunRepo handles persistence for workflow runs and steps.
+type WorkflowRunRepo struct {
 	writerDB rawDB
 	readerDB rawDB
 }
 
-func NewWorkflowRunRepo(d *db.DB) repository.WorkflowRunRepository {
-	return &workflowRunRepo{writerDB: d.W(), readerDB: d.R()}
+func NewWorkflowRunRepo(d *db.DB) *WorkflowRunRepo {
+	return &WorkflowRunRepo{writerDB: d.W(), readerDB: d.R()}
 }
 
-func (r *workflowRunRepo) GetByID(ctx context.Context, id string) (repository.WorkflowRun, error) {
+func (r *WorkflowRunRepo) GetByID(ctx context.Context, id string) (repository.WorkflowRun, error) {
 	row := r.readerDB.QueryRowContext(
 		ctx,
 		`SELECT id, workflow_id, workspace_id, status, trigger_data, context, error, started_at, completed_at, created_at FROM workflow_runs WHERE id = ?`,
@@ -240,7 +241,7 @@ func (r *workflowRunRepo) GetByID(ctx context.Context, id string) (repository.Wo
 	return scanWorkflowRun(row)
 }
 
-func (r *workflowRunRepo) List(
+func (r *WorkflowRunRepo) List(
 	ctx context.Context,
 	workspaceID, workflowID string,
 	limit int,
@@ -266,7 +267,7 @@ func (r *workflowRunRepo) List(
 	return scanWorkflowRunRows(rows)
 }
 
-func (r *workflowRunRepo) Create(
+func (r *WorkflowRunRepo) Create(
 	ctx context.Context,
 	p repository.CreateWorkflowRunParams,
 ) (repository.WorkflowRun, error) {
@@ -289,7 +290,7 @@ func (r *workflowRunRepo) Create(
 	return r.GetByID(ctx, p.ID)
 }
 
-func (r *workflowRunRepo) SetStatus(ctx context.Context, id, status string) error {
+func (r *WorkflowRunRepo) SetStatus(ctx context.Context, id, status string) error {
 	var startedAt any
 	if status == "running" {
 		startedAt = time.Now().UTC()
@@ -307,7 +308,7 @@ func (r *workflowRunRepo) SetStatus(ctx context.Context, id, status string) erro
 	return requireRowsAffected(res)
 }
 
-func (r *workflowRunRepo) SetFinal(ctx context.Context, p repository.SetWorkflowRunFinalParams) error {
+func (r *WorkflowRunRepo) SetFinal(ctx context.Context, p repository.SetWorkflowRunFinalParams) error {
 	completedAt := p.CompletedAt
 	if completedAt == nil {
 		completedAt = func() *time.Time { now := time.Now().UTC(); return &now }()
@@ -335,7 +336,7 @@ func (r *workflowRunRepo) SetFinal(ctx context.Context, p repository.SetWorkflow
 	return requireRowsAffected(res)
 }
 
-func (r *workflowRunRepo) ListSteps(ctx context.Context, runID string) ([]repository.WorkflowRunStep, error) {
+func (r *WorkflowRunRepo) ListSteps(ctx context.Context, runID string) ([]repository.WorkflowRunStep, error) {
 	rows, err := r.readerDB.QueryContext(
 		ctx,
 		`SELECT id, run_id, node_id, node_type, status, attempt, input_ctx, output_ctx, error, started_at, completed_at FROM workflow_run_steps WHERE run_id = ? ORDER BY started_at ASC, id ASC`,
@@ -348,7 +349,7 @@ func (r *workflowRunRepo) ListSteps(ctx context.Context, runID string) ([]reposi
 	return scanWorkflowStepRows(rows)
 }
 
-func (r *workflowRunRepo) CreateStep(
+func (r *WorkflowRunRepo) CreateStep(
 	ctx context.Context,
 	p repository.CreateWorkflowRunStepParams,
 ) (repository.WorkflowRunStep, error) {
@@ -382,7 +383,7 @@ func (r *workflowRunRepo) CreateStep(
 	return repository.WorkflowRunStep{}, apperr.ErrNotFound
 }
 
-func (r *workflowRunRepo) SetStepStatus(ctx context.Context, id, status string) error {
+func (r *WorkflowRunRepo) SetStepStatus(ctx context.Context, id, status string) error {
 	res, err := r.writerDB.ExecContext(ctx, `UPDATE workflow_run_steps SET status = ? WHERE id = ?`, status, id)
 	if err != nil {
 		return err
@@ -390,7 +391,7 @@ func (r *workflowRunRepo) SetStepStatus(ctx context.Context, id, status string) 
 	return requireRowsAffected(res)
 }
 
-func (r *workflowRunRepo) SetStepFailed(ctx context.Context, id, errMsg string) error {
+func (r *WorkflowRunRepo) SetStepFailed(ctx context.Context, id, errMsg string) error {
 	res, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE workflow_run_steps SET status = 'failed', error = ?, completed_at = ? WHERE id = ?`,
@@ -404,7 +405,7 @@ func (r *workflowRunRepo) SetStepFailed(ctx context.Context, id, errMsg string) 
 	return requireRowsAffected(res)
 }
 
-func (r *workflowRunRepo) SetStepCompleted(ctx context.Context, id, outputCtx string) error {
+func (r *WorkflowRunRepo) SetStepCompleted(ctx context.Context, id, outputCtx string) error {
 	res, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE workflow_run_steps SET status = 'completed', output_ctx = ?, completed_at = ? WHERE id = ?`,
@@ -418,7 +419,12 @@ func (r *workflowRunRepo) SetStepCompleted(ctx context.Context, id, outputCtx st
 	return requireRowsAffected(res)
 }
 
-func (r *workflowRunRepo) SettleStep(
+// SettleStep moves a step that is still "running" to a terminal status
+// (completed or failed) in one conditional update and reports whether it
+// did. false means the step was already settled by an earlier call, so
+// the caller must not continue the run again. Returns ErrNotFound if the
+// step does not exist.
+func (r *WorkflowRunRepo) SettleStep(
 	ctx context.Context,
 	id, status string,
 	outputCtx, errMsg *string,
@@ -453,7 +459,7 @@ func (r *workflowRunRepo) SettleStep(
 	return false, nil
 }
 
-func (r *workflowRunRepo) IncrementStepAttempt(ctx context.Context, id string) error {
+func (r *WorkflowRunRepo) IncrementStepAttempt(ctx context.Context, id string) error {
 	res, err := r.writerDB.ExecContext(ctx, `UPDATE workflow_run_steps SET attempt = attempt + 1 WHERE id = ?`, id)
 	if err != nil {
 		return err

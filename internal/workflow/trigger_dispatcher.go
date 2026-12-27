@@ -21,13 +21,13 @@ const WorkflowRunStatusCompleted = "completed"
 
 type TriggerDispatcher struct {
 	workflows *reposqlc.WorkflowRepo
-	runs      repository.WorkflowRunRepository
+	runs      *reposqlc.WorkflowRunRepo
 	queue     queue.JobQueue
 }
 
 func NewTriggerDispatcher(
 	workflows *reposqlc.WorkflowRepo,
-	runs repository.WorkflowRunRepository,
+	runs *reposqlc.WorkflowRunRepo,
 	queue queue.JobQueue,
 ) *TriggerDispatcher {
 	return &TriggerDispatcher{workflows: workflows, runs: runs, queue: queue}

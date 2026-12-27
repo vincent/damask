@@ -31,7 +31,7 @@ func (q *captureQueue) Enqueue(_ context.Context, ws, jobType, payload string) (
 
 // newHTTPRequestJobEnv runs a manual-trigger → http_request workflow against
 // target and returns the queued delivery job plus the server to process it.
-func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, repository.WorkflowRunRepository) {
+func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, *reposqlc.WorkflowRunRepo) {
 	t.Helper()
 	js, job, runs, _ := newHTTPRequestJobEnvWF(t, target)
 	return js, job, runs
@@ -40,7 +40,7 @@ func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, r
 func newHTTPRequestJobEnvWF(
 	t *testing.T,
 	target string,
-) (*JobServer, dbgen.Job, repository.WorkflowRunRepository, *reposqlc.WorkflowRepo) {
+) (*JobServer, dbgen.Job, *reposqlc.WorkflowRunRepo, *reposqlc.WorkflowRepo) {
 	t.Helper()
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
 		`{"id":"http","type":"action.http_request","config":{"url":"` + target + `","secret":"s3cret"}}],` +
@@ -76,7 +76,7 @@ func statusServer(t *testing.T, status int, hits *atomic.Int32) *httptest.Server
 	return srv
 }
 
-func runStatus(t *testing.T, runs repository.WorkflowRunRepository) string {
+func runStatus(t *testing.T, runs *reposqlc.WorkflowRunRepo) string {
 	t.Helper()
 	run, err := runs.GetByID(context.Background(), "run_1")
 	if err != nil {
@@ -85,7 +85,7 @@ func runStatus(t *testing.T, runs repository.WorkflowRunRepository) string {
 	return run.Status
 }
 
-func httpStepStatus(t *testing.T, runs repository.WorkflowRunRepository) string {
+func httpStepStatus(t *testing.T, runs *reposqlc.WorkflowRunRepo) string {
 	t.Helper()
 	steps, _ := runs.ListSteps(context.Background(), "run_1")
 	for _, s := range steps {
@@ -215,7 +215,7 @@ func TestJobWorkflowHTTPRequest_WorkflowDeletedIsPermanentNoop(t *testing.T) {
 
 // failingStepRuns fails the step write that records a settled outcome.
 type failingStepRuns struct {
-	repository.WorkflowRunRepository
+	*reposqlc.WorkflowRunRepo
 
 	err error
 }
@@ -225,10 +225,10 @@ func (f failingStepRuns) SettleStep(context.Context, string, string, *string, *s
 }
 
 // breakSettlement makes the job server's executor unable to save outcomes.
-func breakSettlement(js *JobServer, workflows *reposqlc.WorkflowRepo, runs repository.WorkflowRunRepository) {
+func breakSettlement(js *JobServer, workflows *reposqlc.WorkflowRepo, runs *reposqlc.WorkflowRunRepo) {
 	js.workflowExec = workflow.NewExecutor(workflow.Deps{
 		Workflows: workflows,
-		Runs:      failingStepRuns{WorkflowRunRepository: runs, err: errors.New("database is locked")},
+		Runs:      failingStepRuns{WorkflowRunRepo: runs, err: errors.New("database is locked")},
 		Queue:     &captureQueue{},
 	})
 }
