@@ -5,6 +5,8 @@
   import Chip from '$lib/components/ui/Chip.svelte'
   import FieldFilterInput from '$lib/components/FieldFilterInput.svelte'
   import { m } from '$lib/paraglide/messages'
+  import { viewportStore } from '$lib/stores/viewport.svelte'
+  import { ChevronDown, SlidersHorizontal } from '@lucide/svelte'
 
   interface Props {
     activeFilters: FieldFilter[]
@@ -15,6 +17,9 @@
 
   let definitions = $state<FieldDefinition[]>([])
   let showExif = $state(false)
+  // On mobile the controls are collapsed behind a "Filters" toggle.
+  let showFilters = $state(false)
+  const collapsed = $derived(viewportStore.isMobile && !showFilters)
 
   onMount(async () => {
     try {
@@ -155,10 +160,33 @@
   <div
     class="border-t border-gray-100 bg-white dark:border-gray-800 dark:bg-gray-900"
   >
+    {#if viewportStore.isMobile}
+      <button
+        type="button"
+        class="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-sm font-medium text-gray-600 dark:text-gray-300"
+        aria-expanded={showFilters}
+        onclick={() => (showFilters = !showFilters)}
+      >
+        <SlidersHorizontal class="h-4 w-4" />
+        {m.filters()}
+        {#if activeFilters.length > 0}
+          <span
+            class="rounded-full bg-indigo-100 px-2 text-xs font-semibold text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200"
+            >{activeFilters.length}</span
+          >
+        {/if}
+        <ChevronDown
+          class="ml-auto h-4 w-4 transition-transform {showFilters
+            ? 'rotate-180'
+            : ''}"
+        />
+      </button>
+    {/if}
+
     <!-- Active filter chips -->
     {#if hasFilters}
       <div
-        class="flex flex-wrap items-center gap-1.5 border-b border-gray-100 px-6 py-2 dark:border-gray-800"
+        class="flex flex-wrap items-center gap-1.5 border-b border-gray-100 px-3 py-2 sm:px-6 dark:border-gray-800"
       >
         {#each activeFilters as f}
           <Chip
@@ -179,8 +207,8 @@
     {/if}
 
     <!-- Filter controls per field -->
-    {#if activeDefinitions.length > 0}
-      <div class="flex flex-wrap items-end gap-x-6 gap-y-3 px-6 py-3">
+    {#if activeDefinitions.length > 0 && !collapsed}
+      <div class="flex flex-wrap items-end gap-x-6 gap-y-3 px-3 py-3 sm:px-6">
         {#each activeDefinitions as def}
           <FieldFilterInput
             {def}

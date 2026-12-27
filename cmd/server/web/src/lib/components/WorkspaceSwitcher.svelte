@@ -15,6 +15,8 @@
   import { fly } from 'svelte/transition'
   import { cubicOut } from 'svelte/easing'
   import DiamondIcon from '$lib/components/ui/DiamondIcon.svelte'
+  import Input from '$lib/components/ui/Input.svelte'
+  import Button from '$lib/components/ui/Button.svelte'
 
   // Deterministic color pair from workspace name
   const PALETTES: [string, string][] = [
@@ -65,11 +67,14 @@
 
   onMount(loadWorkspaces)
 
-  async function loadWorkspaces() {
+  /** Returns false when the list could not be fetched. */
+  async function loadWorkspaces(): Promise<boolean> {
     try {
       workspaces = await workspaceApi.list()
+      return true
     } catch {
-      // keep empty — dropdown still shows current workspace
+      // keep current list — dropdown still shows current workspace
+      return false
     }
   }
 
@@ -118,15 +123,71 @@
     }
   }
 
-  async function createNew() {
-    const name = prompt(m.workspace_prompt_name())
-    if (!name?.trim()) return
-    try {
-      await workspaceApi.createWorkspace(name.trim())
-      loadWorkspaces()
-    } catch {
-      // silently ignore
+  let creating = $state(false)
+  let newName = $state('')
+  let createError = $state('')
+  let createBusy = $state(false)
+  // True once the workspace exists server-side but the list refresh failed;
+  // from then on the form only retries the list request, never the creation.
+  let createdPendingRefresh = $state(false)
+
+  function startCreate() {
+    newName = ''
+    createError = ''
+    createdPendingRefresh = false
+    creating = true
+  }
+
+  function cancelCreate() {
+    creating = false
+    createError = ''
+    createdPendingRefresh = false
+  }
+
+  // Escape closes just the form; stop it reaching MobileDrawer's window-level
+  // handler, which would close the whole drawer and lose the typed name.
+  function handleFormKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.isComposing) return
+    e.stopPropagation()
+    e.preventDefault()
+    if (!createBusy) cancelCreate()
+  }
+
+  async function refreshAfterCreate() {
+    createBusy = true
+    createError = ''
+    const ok = await loadWorkspaces()
+    createBusy = false
+    if (ok) {
+      creating = false
+      createdPendingRefresh = false
+    } else {
+      createdPendingRefresh = true
+      createError = m.workspace_refresh_failed()
     }
+  }
+
+  async function submitCreate(e: SubmitEvent) {
+    e.preventDefault()
+    if (createdPendingRefresh) {
+      await refreshAfterCreate()
+      return
+    }
+    const name = newName.trim()
+    if (!name) {
+      createError = m.workspace_name_required()
+      return
+    }
+    createBusy = true
+    createError = ''
+    try {
+      await workspaceApi.createWorkspace(name)
+    } catch {
+      createBusy = false
+      createError = m.workspace_create_failed()
+      return
+    }
+    await refreshAfterCreate()
   }
 
   const initials = $derived(
@@ -182,7 +243,7 @@
 
   {#if open}
     <div
-      class="absolute top-full left-1 z-50 w-80 rounded-xl border border-gray-200 bg-white py-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
+      class="absolute top-full left-1 z-50 w-80 rounded-xl max-md:right-1 max-md:w-auto border border-gray-200 bg-white py-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
       role="menu"
       transition:fly={{ y: -6, duration: 200, easing: cubicOut }}
     >
@@ -307,19 +368,52 @@
       <div class="my-1 border-t border-gray-100 dark:border-gray-800"></div>
 
       <!-- Add workspace row -->
-      <button
-        onclick={createNew}
-        class="ws-add-row text-md ws-stagger-item flex w-full items-center gap-3 px-5 py-2 text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-        class:ws-stagger-visible={visibleItems[otherWs.length + 1]}
-        role="menuitem"
-      >
-        <div
-          class="ws-add-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-gray-300 dark:border-gray-600"
+      {#if creating}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <form
+          class="ws-stagger-item ws-stagger-visible flex flex-col gap-2 px-4 py-2"
+          onsubmit={submitCreate}
+          onkeydown={handleFormKeydown}
         >
-          <Plus class="h-3.5 w-3.5" />
-        </div>
-        <span>{m.add_new_workspace()}</span>
-      </button>
+          <Input
+            bind:value={newName}
+            placeholder={m.workspace_prompt_name()}
+            autofocus
+            required
+            autocomplete="off"
+            disabled={createBusy || createdPendingRefresh}
+            error={createError}
+          />
+          <div class="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={createBusy}
+              onclick={cancelCreate}
+            >
+              {m.cancel()}
+            </Button>
+            <Button type="submit" size="sm" disabled={createBusy}>
+              {createdPendingRefresh ? m.retry() : m.create()}
+            </Button>
+          </div>
+        </form>
+      {:else}
+        <button
+          onclick={startCreate}
+          class="ws-add-row text-md ws-stagger-item flex w-full items-center gap-3 px-5 py-2 text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+          class:ws-stagger-visible={visibleItems[otherWs.length + 1]}
+          role="menuitem"
+        >
+          <div
+            class="ws-add-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-gray-300 dark:border-gray-600"
+          >
+            <Plus class="h-3.5 w-3.5" />
+          </div>
+          <span>{m.add_new_workspace()}</span>
+        </button>
+      {/if}
     </div>
   {/if}
 </div>
