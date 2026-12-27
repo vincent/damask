@@ -16,6 +16,7 @@ function makeWorkspace(mode: 'off' | 'warn' | 'block'): Workspace {
     exif_keep_gps: false,
     locked_taxonomy: false,
     auto_tag_enabled: false,
+    mcp_enabled: true,
     auto_tag_mode: 'pending',
     duplicate_detection_mode: mode,
     created_at: '2026-01-01T00:00:00Z',

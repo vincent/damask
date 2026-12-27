@@ -1378,5 +1378,10 @@
   "recipe_ai_prompt_too_long": "La descripción debe tener 1000 caracteres como máximo.",
   "recipe_ai_placeholder_image": "p. ej. Miniatura cuadrada de 1080 px en WebP con nuestra marca de agua",
   "recipe_ai_placeholder_video": "p. ej. Clip vertical para TikTok, primeros 30 segundos, sin sonido",
-  "recipe_ai_placeholder_audio": "p. ej. MP3 mono listo para pódcast a -16 LUFS"
+  "recipe_ai_placeholder_audio": "p. ej. MP3 mono listo para pódcast a -16 LUFS",
+  "mcp_settings_title": "Acceso MCP para agentes de IA",
+  "mcp_settings_description": "Permite que agentes de IA como Claude se conecten a este espacio de trabajo mediante el Model Context Protocol en /mcp, usando un token de API. Los agentes actúan con el rol del token; usa un token de lector para acceso de solo lectura.",
+  "mcp_settings_enabled_label": "Activar MCP",
+  "mcp_settings_owner_only": "Solo los propietarios del espacio de trabajo pueden cambiar este ajuste.",
+  "mcp_settings_save_failed": "No se pudo actualizar el ajuste de MCP."
 }

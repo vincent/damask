@@ -31,6 +31,7 @@ export const workspaceApi = {
     exif_keep_gps?: boolean
     locked_taxonomy?: boolean
     auto_tag_enabled?: boolean
+    mcp_enabled?: boolean
     auto_tag_mode?: 'pending' | 'silent'
     duplicate_detection_mode?: 'off' | 'warn' | 'block'
   }) =>

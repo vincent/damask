@@ -1378,5 +1378,10 @@
   "recipe_ai_prompt_too_long": "La descripció ha de tenir 1000 caràcters com a màxim.",
   "recipe_ai_placeholder_image": "p. ex. Miniatura quadrada de 1080 px en WebP amb la nostra marca d'aigua",
   "recipe_ai_placeholder_video": "p. ex. Clip vertical per a TikTok, primers 30 segons, sense so",
-  "recipe_ai_placeholder_audio": "p. ex. MP3 mono a punt per a pòdcast a -16 LUFS"
+  "recipe_ai_placeholder_audio": "p. ex. MP3 mono a punt per a pòdcast a -16 LUFS",
+  "mcp_settings_title": "Accés MCP per a agents d'IA",
+  "mcp_settings_description": "Permet que agents d'IA com Claude es connectin a aquest espai de treball mitjançant el Model Context Protocol a /mcp, amb un testimoni d'API. Els agents actuen amb el rol del testimoni; fes servir un testimoni de lector per a accés de només lectura.",
+  "mcp_settings_enabled_label": "Activa MCP",
+  "mcp_settings_owner_only": "Només els propietaris de l'espai de treball poden canviar aquest paràmetre.",
+  "mcp_settings_save_failed": "No s'ha pogut actualitzar el paràmetre MCP."
 }
