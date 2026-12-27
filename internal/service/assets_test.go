@@ -532,7 +532,11 @@ func TestAssetService_BulkSetTag_OK(t *testing.T) {
 func TestAssetService_BulkSetTag_SkipsWrongWorkspace(t *testing.T) {
 	t.Parallel()
 	svc, env := newAssetSvc(t)
-	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_other", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
+	fx.Asset(
+		t,
+		env.d,
+		fx.AssetOpts{ID: "a1", WorkspaceID: "ws_other", OriginalFilename: "a.jpg", MimeType: "image/jpeg"},
+	)
 
 	err := svc.BulkSetTag(context.Background(), "ws_1", "hero", []string{"a1"})
 	if err != nil {
@@ -643,7 +647,8 @@ func TestAssetService_GetComments_ReturnsShareComments(t *testing.T) {
 		t.Fatalf("expected 1 comment on a1, got %d: %+v", len(comments), comments)
 	}
 	got := comments[0]
-	if got.ID != "c1" || got.AssetID != "a1" || got.ShareID != "shr_1" || got.AuthorName != "Ann" || got.Body != "Love it" {
+	if got.ID != "c1" || got.AssetID != "a1" || got.ShareID != "shr_1" || got.AuthorName != "Ann" ||
+		got.Body != "Love it" {
 		t.Errorf("unexpected comment: %+v", got)
 	}
 	if got.AuthorEmail == nil || *got.AuthorEmail != email {
@@ -706,7 +711,11 @@ func TestAssetService_BatchVersionCounts_OK(t *testing.T) {
 	svc, env := newAssetSvc(t)
 	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1"})
 	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1"})
-	v1 := fx.Version(t, env.d, fx.VersionOpts{ID: "a1_v1", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 1, NotCurrent: true})
+	v1 := fx.Version(
+		t,
+		env.d,
+		fx.VersionOpts{ID: "a1_v1", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 1, NotCurrent: true},
+	)
 	v2 := fx.Version(t, env.d, fx.VersionOpts{ID: "a1_v2", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 2})
 	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v1.ID, WorkspaceID: "ws_1"})
 	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v2.ID, WorkspaceID: "ws_1"})
@@ -733,7 +742,11 @@ func TestAssetService_BatchVariantCounts_OK(t *testing.T) {
 	svc, env := newAssetSvc(t)
 	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1"})
 	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1"})
-	v1 := fx.Version(t, env.d, fx.VersionOpts{ID: "a1_v1", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 1, NotCurrent: true})
+	v1 := fx.Version(
+		t,
+		env.d,
+		fx.VersionOpts{ID: "a1_v1", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 1, NotCurrent: true},
+	)
 	v2 := fx.Version(t, env.d, fx.VersionOpts{ID: "a1_v2", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 2})
 	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v1.ID, WorkspaceID: "ws_1"})
 	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v2.ID, WorkspaceID: "ws_1"})

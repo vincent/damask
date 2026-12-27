@@ -204,7 +204,11 @@ func TestFolderService_Delete_CascadesChildren(t *testing.T) {
 	svc, env := newFolderSvc(t)
 	parentID := "parent_1"
 	fx.Folder(t, env.d, fx.FolderOpts{ID: parentID, WorkspaceID: "ws_1", ProjectID: "p1", Name: "Parent"})
-	fx.Folder(t, env.d, fx.FolderOpts{ID: "child_1", WorkspaceID: "ws_1", ProjectID: "p1", ParentID: &parentID, Name: "Child"})
+	fx.Folder(
+		t,
+		env.d,
+		fx.FolderOpts{ID: "child_1", WorkspaceID: "ws_1", ProjectID: "p1", ParentID: &parentID, Name: "Child"},
+	)
 	if err := svc.Delete(context.Background(), "ws_1", parentID); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

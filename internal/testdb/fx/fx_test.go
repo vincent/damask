@@ -86,7 +86,8 @@ func TestVariant_ThumbnailAndCreatedAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get variant: %v", err)
 	}
-	if got.ThumbnailKey == nil || *got.ThumbnailKey != thumb || got.Size == nil || *got.Size != size || got.IsShared != 1 {
+	if got.ThumbnailKey == nil || *got.ThumbnailKey != thumb || got.Size == nil || *got.Size != size ||
+		got.IsShared != 1 {
 		t.Errorf("unexpected variant: %+v", got)
 	}
 	if !got.CreatedAt.Equal(at) {

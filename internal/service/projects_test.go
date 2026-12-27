@@ -177,7 +177,12 @@ func TestProjectService_Update_PreservesCoverAsset(t *testing.T) {
 	cover := fx.Asset(t, env.d, fx.AssetOpts{WorkspaceID: "ws_1"})
 	coverID := cover.ID
 	fx.Project(t, env.d, fx.ProjectOpts{ID: "p1", WorkspaceID: "ws_1", Name: "Alpha"})
-	if _, err := svc.Update(context.Background(), "ws_1", "p1", service.UpdateProjectParams{CoverAssetID: &coverID}); err != nil {
+	if _, err := svc.Update(
+		context.Background(),
+		"ws_1",
+		"p1",
+		service.UpdateProjectParams{CoverAssetID: &coverID},
+	); err != nil {
 		t.Fatalf("set cover: %v", err)
 	}
 

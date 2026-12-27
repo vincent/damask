@@ -167,7 +167,11 @@ func TestCollectionService_Update_NotFound(t *testing.T) {
 func TestCollectionService_Delete_OK(t *testing.T) {
 	t.Parallel()
 	svc := newCollectionSvc(t)
-	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "ToDelete", CreatedBy: "u1"})
+	dto, _ := svc.Create(
+		context.Background(),
+		"ws_1",
+		service.CreateCollectionParams{Name: "ToDelete", CreatedBy: "u1"},
+	)
 	if err := svc.Delete(context.Background(), "ws_1", dto.ID); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
