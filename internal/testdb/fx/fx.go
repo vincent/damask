@@ -12,6 +12,7 @@ package fx
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
@@ -37,6 +38,9 @@ func orDefault(v, def string) string {
 type WorkspaceOpts struct {
 	ID   string
 	Name string // default "Test Workspace"
+	// DuplicateDetectionMode is "off", "warn" or "block"; default is the
+	// column default, "warn".
+	DuplicateDetectionMode string
 }
 
 // Workspace inserts a workspace.
@@ -48,6 +52,16 @@ func Workspace(t testing.TB, d *db.DB, o WorkspaceOpts) dbgen.Workspace {
 	})
 	if err != nil {
 		t.Fatalf("fx.Workspace: %v", err)
+	}
+	if o.DuplicateDetectionMode != "" {
+		err = d.WQ.UpdateWorkspaceDuplicateDetectionMode(t.Context(), dbgen.UpdateWorkspaceDuplicateDetectionModeParams{
+			DuplicateDetectionMode: o.DuplicateDetectionMode,
+			ID:                     row.ID,
+		})
+		if err != nil {
+			t.Fatalf("fx.Workspace: set duplicate detection mode: %v", err)
+		}
+		row.DuplicateDetectionMode = o.DuplicateDetectionMode
 	}
 	return row
 }
@@ -195,7 +209,8 @@ type VersionOpts struct {
 	ContentHash string // default: the version ID
 	MimeType    string // default "image/jpeg"
 	Size        int64
-	NotCurrent  bool // versions are current by default
+	Deleted     bool // soft-deleted (deleted_at set)
+	NotCurrent  bool // versions are current by default: the asset's current_version_id points at them
 	CreatedBy   *string
 }
 
@@ -233,6 +248,20 @@ func Version(t testing.TB, d *db.DB, o VersionOpts) dbgen.AssetVersion {
 	if err != nil {
 		t.Fatalf("fx.Version: %v", err)
 	}
+	if o.Deleted {
+		if err = d.WQ.SoftDeleteVersion(t.Context(), vid); err != nil {
+			t.Fatalf("fx.Version: soft delete: %v", err)
+		}
+	}
+	if !o.NotCurrent {
+		err = d.WQ.UpdateAssetCurrentVersion(t.Context(), dbgen.UpdateAssetCurrentVersionParams{
+			CurrentVersionID: &vid,
+			ID:               o.AssetID,
+		})
+		if err != nil {
+			t.Fatalf("fx.Version: point asset at current version: %v", err)
+		}
+	}
 	return row
 }
 
@@ -242,10 +271,20 @@ type VariantOpts struct {
 	VersionID       string // created (with its asset) when empty
 	WorkspaceID     string // taken from the version; required when VersionID is given
 	Type            string // default "image_resize"
-	StorageKey      string // default "<workspace>/variants/<id>"
+	StorageKey      string // default "<workspace>/variants/<id>", empty for status "pending"
 	TransformParams *string
 	Status          string // default "ready"
 	ContentHash     string // default: the variant ID
+	Size            *int64
+	Title           *string
+	IsShared        bool
+	// ThumbnailKey, when set, also sets the thumbnail (content type
+	// ThumbnailContentType, default "image/jpeg").
+	ThumbnailKey         *string
+	ThumbnailContentType string
+	// CreatedAt overrides created_at (second resolution) for tests that
+	// depend on listing order; the default is the insert time.
+	CreatedAt time.Time
 }
 
 // Variant inserts a variant of an asset version.
@@ -259,18 +298,49 @@ func Variant(t testing.TB, d *db.DB, o VariantOpts) dbgen.Variant {
 		t.Fatalf("fx.Variant: WorkspaceID is required when VersionID is given")
 	}
 	vid := id(o.ID, "var")
-	row, err := d.WQ.CreateVariant(t.Context(), dbgen.CreateVariantParams{
+	status := orDefault(o.Status, "ready")
+	storageKey := o.StorageKey
+	if storageKey == "" && status != "pending" {
+		storageKey = o.WorkspaceID + "/variants/" + vid
+	}
+	var shared int64
+	if o.IsShared {
+		shared = 1
+	}
+	row, err := d.WQ.CreateVariantFull(t.Context(), dbgen.CreateVariantFullParams{
 		ID:              vid,
 		WorkspaceID:     o.WorkspaceID,
 		AssetVersionID:  o.VersionID,
 		Type:            orDefault(o.Type, "image_resize"),
-		StorageKey:      orDefault(o.StorageKey, o.WorkspaceID+"/variants/"+vid),
+		StorageKey:      storageKey,
 		TransformParams: o.TransformParams,
-		Status:          orDefault(o.Status, "ready"),
+		Size:            o.Size,
+		Status:          status,
+		Title:           o.Title,
+		IsShared:        shared,
 		ContentHash:     orDefault(o.ContentHash, vid),
 	})
 	if err != nil {
 		t.Fatalf("fx.Variant: %v", err)
+	}
+	if o.ThumbnailKey != nil {
+		err = d.WQ.SetVariantThumbnail(t.Context(), dbgen.SetVariantThumbnailParams{
+			ThumbnailKey:         o.ThumbnailKey,
+			ThumbnailContentType: orDefault(o.ThumbnailContentType, "image/jpeg"),
+			ID:                   vid,
+		})
+		if err != nil {
+			t.Fatalf("fx.Variant: set thumbnail: %v", err)
+		}
+		row.ThumbnailKey, row.ThumbnailContentType = o.ThumbnailKey, orDefault(o.ThumbnailContentType, "image/jpeg")
+	}
+	if !o.CreatedAt.IsZero() {
+		_, err = d.Writer.ExecContext(t.Context(),
+			`UPDATE variants SET created_at = ? WHERE id = ?`, o.CreatedAt.UTC().Format("2006-01-02 15:04:05"), vid)
+		if err != nil {
+			t.Fatalf("fx.Variant: set created_at: %v", err)
+		}
+		row.CreatedAt = o.CreatedAt
 	}
 	return row
 }

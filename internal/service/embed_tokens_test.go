@@ -6,10 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
+	"damask/server/internal/db"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 	"damask/server/internal/token"
 )
 
@@ -17,44 +20,50 @@ const embedTestBaseURL = "https://app.example.com"
 const embedTestWorkspaceID = "ws_1"
 const embedTestAssetID = "ast_1"
 
-func newEmbedTokenSvc(
-	t *testing.T,
-) (service.EmbedTokenService, *memory.EmbedTokenRepo, *memory.AssetRepo, *memory.RealVersionRepo) {
-	t.Helper()
-	tokens := memory.NewEmbedTokenRepo()
-	assets := memory.NewAssetRepo()
-	versions := memory.NewRealVersionRepo()
-	svc := service.NewEmbedTokenService(tokens, assets, versions, memory.NewRealVariantRepo(), embedTestBaseURL)
-	return svc, tokens, assets, versions
+// embedEnv is the real database behind an embed token service.
+type embedEnv struct {
+	d  *db.DB
+	st app.Stores
 }
 
-func seedEmbedAsset(assets *memory.AssetRepo, versions *memory.RealVersionRepo) {
-	versionID := embedTestAssetID + "_v1"
-	assets.Seed(repository.Asset{
-		ID:                   embedTestAssetID,
-		WorkspaceID:          embedTestWorkspaceID,
-		OriginalFilename:     "photo.jpg",
-		StorageKey:           "key/" + embedTestAssetID,
-		MimeType:             "image/jpeg",
-		ThumbnailContentType: "image/jpeg",
-		CurrentVersionID:     &versionID,
+func newEmbedTokenSvc(t *testing.T) (service.EmbedTokenService, embedEnv) {
+	t.Helper()
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: embedTestWorkspaceID})
+	// asset_embed_tokens.created_by references users(id).
+	for _, id := range []string{"user_1", "usr_1"} {
+		fx.User(t, d, fx.UserOpts{ID: id})
+	}
+	svc := service.NewEmbedTokenService(st.EmbedToken, st.Asset, st.Version, st.Variant, embedTestBaseURL)
+	return svc, embedEnv{d: d, st: st}
+}
+
+func seedEmbedAsset(t *testing.T, env embedEnv) {
+	t.Helper()
+	seedEmbedAssetNamed(t, env, "photo.jpg")
+}
+
+func seedEmbedAssetNamed(t *testing.T, env embedEnv, filename string) {
+	t.Helper()
+	fx.Asset(t, env.d, fx.AssetOpts{
+		ID:               embedTestAssetID,
+		WorkspaceID:      embedTestWorkspaceID,
+		OriginalFilename: filename,
+		StorageKey:       "key/" + embedTestAssetID,
 	})
-	versions.Seed(repository.AssetVersion{
-		ID:          versionID,
+	fx.Version(t, env.d, fx.VersionOpts{
+		ID:          embedTestAssetID + "_v1",
 		AssetID:     embedTestAssetID,
 		WorkspaceID: embedTestWorkspaceID,
-		VersionNum:  1,
 		StorageKey:  "key/" + embedTestAssetID,
 		ContentHash: "abc123",
-		MimeType:    "image/jpeg",
 		Size:        1024,
-		IsCurrent:   true,
 	})
 }
 
 func TestGetOrCreate_CreatesTokenOnFirstCall(t *testing.T) {
-	svc, _, assets, versions := newEmbedTokenSvc(t)
-	seedEmbedAsset(assets, versions)
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAsset(t, env)
 
 	dto, err := svc.GetOrCreate(context.Background(), embedTestWorkspaceID, embedTestAssetID, "user_1")
 	if err != nil {
@@ -69,8 +78,9 @@ func TestGetOrCreate_CreatesTokenOnFirstCall(t *testing.T) {
 }
 
 func TestGetOrCreate_ReturnsExistingTokenOnSecondCall(t *testing.T) {
-	svc, tokens, assets, versions := newEmbedTokenSvc(t)
-	seedEmbedAsset(assets, versions)
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAsset(t, env)
+	tokens := env.st.EmbedToken
 
 	first, err := svc.GetOrCreate(context.Background(), embedTestWorkspaceID, embedTestAssetID, "user_1")
 	if err != nil {
@@ -94,8 +104,8 @@ func TestGetOrCreate_ReturnsExistingTokenOnSecondCall(t *testing.T) {
 }
 
 func TestGetOrCreate_PublicURLContainsTokenID(t *testing.T) {
-	svc, _, assets, versions := newEmbedTokenSvc(t)
-	seedEmbedAsset(assets, versions)
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAsset(t, env)
 
 	dto, err := svc.GetOrCreate(context.Background(), embedTestWorkspaceID, embedTestAssetID, "user_1")
 	if err != nil {
@@ -108,8 +118,8 @@ func TestGetOrCreate_PublicURLContainsTokenID(t *testing.T) {
 }
 
 func TestGetOrCreate_ThumbURLContainsTokenID(t *testing.T) {
-	svc, _, assets, versions := newEmbedTokenSvc(t)
-	seedEmbedAsset(assets, versions)
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAsset(t, env)
 
 	dto, err := svc.GetOrCreate(context.Background(), embedTestWorkspaceID, embedTestAssetID, "user_1")
 	if err != nil {
@@ -125,28 +135,8 @@ func TestGetOrCreate_ThumbURLContainsTokenID(t *testing.T) {
 }
 
 func TestGetOrCreate_PublicURLContainsSlugFromFilename(t *testing.T) {
-	svc, _, assets, versions := newEmbedTokenSvc(t)
-	versionID := embedTestAssetID + "_v1"
-	assets.Seed(repository.Asset{
-		ID:                   embedTestAssetID,
-		WorkspaceID:          embedTestWorkspaceID,
-		OriginalFilename:     "Vacation Photo.jpg",
-		StorageKey:           "key/" + embedTestAssetID,
-		MimeType:             "image/jpeg",
-		ThumbnailContentType: "image/jpeg",
-		CurrentVersionID:     &versionID,
-	})
-	versions.Seed(repository.AssetVersion{
-		ID:          versionID,
-		AssetID:     embedTestAssetID,
-		WorkspaceID: embedTestWorkspaceID,
-		VersionNum:  1,
-		StorageKey:  "key/" + embedTestAssetID,
-		ContentHash: "abc123",
-		MimeType:    "image/jpeg",
-		Size:        1024,
-		IsCurrent:   true,
-	})
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAssetNamed(t, env, "Vacation Photo.jpg")
 
 	dto, err := svc.GetOrCreate(context.Background(), embedTestWorkspaceID, embedTestAssetID, "user_1")
 	if err != nil {
@@ -158,8 +148,14 @@ func TestGetOrCreate_PublicURLContainsSlugFromFilename(t *testing.T) {
 	}
 }
 
-func TestGetOrCreate_PublicURLFallsBackToBareIDWhenAssetMissing(t *testing.T) {
-	svc, tokens, _, _ := newEmbedTokenSvc(t)
+// The token's asset cannot be deleted out from under it (ON DELETE CASCADE
+// removes the token too), so the fallback is reached when the asset is not
+// visible in the token's workspace.
+func TestGetOrCreate_PublicURLFallsBackToBareIDWhenAssetNotInWorkspace(t *testing.T) {
+	svc, env := newEmbedTokenSvc(t)
+	tokens := env.st.EmbedToken
+	other := fx.Workspace(t, env.d, fx.WorkspaceOpts{ID: "ws_other"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: embedTestAssetID, WorkspaceID: other.ID})
 
 	id, err := token.NewBase62(16)
 	if err != nil {
@@ -201,8 +197,9 @@ func TestExtractTokenID_ReturnsRawWhenNoSlug(t *testing.T) {
 }
 
 func TestRevoke_RevokesActiveToken(t *testing.T) {
-	svc, tokens, assets, versions := newEmbedTokenSvc(t)
-	seedEmbedAsset(assets, versions)
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAsset(t, env)
+	tokens := env.st.EmbedToken
 
 	dto, err := svc.GetOrCreate(context.Background(), embedTestWorkspaceID, embedTestAssetID, "user_1")
 	if err != nil {
@@ -229,7 +226,7 @@ func TestRevoke_RevokesActiveToken(t *testing.T) {
 }
 
 func TestRevoke_ReturnsNotFoundWhenNoneActive(t *testing.T) {
-	svc, _, _, _ := newEmbedTokenSvc(t)
+	svc, _ := newEmbedTokenSvc(t)
 	err := svc.Revoke(context.Background(), embedTestWorkspaceID, embedTestAssetID)
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("expected ErrNotFound, got %v", err)
@@ -237,8 +234,8 @@ func TestRevoke_ReturnsNotFoundWhenNoneActive(t *testing.T) {
 }
 
 func TestResolveCurrentFile_ReturnsFileMetadata(t *testing.T) {
-	svc, _, assets, versions := newEmbedTokenSvc(t)
-	seedEmbedAsset(assets, versions)
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAsset(t, env)
 
 	dto, err := svc.GetOrCreate(context.Background(), embedTestWorkspaceID, embedTestAssetID, "user_1")
 	if err != nil {
@@ -261,8 +258,8 @@ func TestResolveCurrentFile_ReturnsFileMetadata(t *testing.T) {
 }
 
 func TestResolveCurrentFile_ReturnsGoneWhenRevoked(t *testing.T) {
-	svc, _, assets, versions := newEmbedTokenSvc(t)
-	seedEmbedAsset(assets, versions)
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAsset(t, env)
 
 	dto, err := svc.GetOrCreate(context.Background(), embedTestWorkspaceID, embedTestAssetID, "user_1")
 	if err != nil {
@@ -280,7 +277,7 @@ func TestResolveCurrentFile_ReturnsGoneWhenRevoked(t *testing.T) {
 }
 
 func TestResolveCurrentFile_ReturnsNotFoundForUnknownToken(t *testing.T) {
-	svc, _, _, _ := newEmbedTokenSvc(t)
+	svc, _ := newEmbedTokenSvc(t)
 	_, err := svc.ResolveCurrentFile(context.Background(), "unknown_token")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("expected ErrNotFound, got %v", err)

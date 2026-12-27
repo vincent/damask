@@ -4,35 +4,39 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/db"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
-func newWatermarkSvc(t *testing.T) (service.WatermarkService, *memory.AssetRepo) {
+// watermarkEnv is the real database behind a watermark service, with
+// workspace "ws-1" created.
+type watermarkEnv struct {
+	d  *db.DB
+	st app.Stores
+}
+
+func newWatermarkSvc(t *testing.T) (service.WatermarkService, watermarkEnv) {
 	t.Helper()
-	assets := memory.NewAssetRepo()
-	svc := service.NewWatermarkService(assets, memory.NewRealFolderRepo())
-	return svc, assets
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws-1"})
+	return service.NewWatermarkService(st.Asset, st.Folder), watermarkEnv{d: d, st: st}
 }
 
 func TestWatermarkService_ResolveWatermarkAsset_FolderScope(t *testing.T) {
-	svc, assets := newWatermarkSvc(t)
-	folderID := "folder-1"
-	assets.Seed(
-		repository.Asset{
-			ID: "asset-target", WorkspaceID: "ws-1", FolderID: &folderID,
-			OriginalFilename: "photo.jpg", CreatedAt: time.Now(),
-		},
-		repository.Asset{
-			ID: "asset-wm", WorkspaceID: "ws-1", FolderID: &folderID,
-			OriginalFilename: "my-watermark.png", StorageKey: "key/wm.png", MimeType: "image/png",
-			CreatedAt: time.Now(),
-		},
-	)
+	svc, env := newWatermarkSvc(t)
+	folder := fx.Folder(t, env.d, fx.FolderOpts{ID: "folder-1", WorkspaceID: "ws-1"})
+	fx.Asset(t, env.d, fx.AssetOpts{
+		ID: "asset-target", WorkspaceID: "ws-1", FolderID: &folder.ID, OriginalFilename: "photo.jpg",
+	})
+	fx.Asset(t, env.d, fx.AssetOpts{
+		ID: "asset-wm", WorkspaceID: "ws-1", FolderID: &folder.ID,
+		OriginalFilename: "my-watermark.png", StorageKey: "key/wm.png", MimeType: "image/png",
+	})
 
 	dto, err := svc.ResolveWatermarkAsset(context.Background(), "ws-1", "asset-target")
 	if err != nil {
@@ -44,19 +48,15 @@ func TestWatermarkService_ResolveWatermarkAsset_FolderScope(t *testing.T) {
 }
 
 func TestWatermarkService_ResolveWatermarkAsset_FallsBackToWorkspace(t *testing.T) {
-	svc, assets := newWatermarkSvc(t)
-	folderID := "folder-1"
-	assets.Seed(
-		repository.Asset{
-			ID: "asset-target", WorkspaceID: "ws-1", FolderID: &folderID,
-			OriginalFilename: "photo.jpg", CreatedAt: time.Now(),
-		},
-		repository.Asset{
-			ID: "asset-wm", WorkspaceID: "ws-1",
-			OriginalFilename: "WATERMARK.png", StorageKey: "key/wm.png", MimeType: "image/png",
-			CreatedAt: time.Now(),
-		},
-	)
+	svc, env := newWatermarkSvc(t)
+	folder := fx.Folder(t, env.d, fx.FolderOpts{ID: "folder-1", WorkspaceID: "ws-1"})
+	fx.Asset(t, env.d, fx.AssetOpts{
+		ID: "asset-target", WorkspaceID: "ws-1", FolderID: &folder.ID, OriginalFilename: "photo.jpg",
+	})
+	fx.Asset(t, env.d, fx.AssetOpts{
+		ID: "asset-wm", WorkspaceID: "ws-1",
+		OriginalFilename: "WATERMARK.png", StorageKey: "key/wm.png", MimeType: "image/png",
+	})
 
 	dto, err := svc.ResolveWatermarkAsset(context.Background(), "ws-1", "asset-target")
 	if err != nil {
@@ -68,10 +68,8 @@ func TestWatermarkService_ResolveWatermarkAsset_FallsBackToWorkspace(t *testing.
 }
 
 func TestWatermarkService_ResolveWatermarkAsset_NoneFound(t *testing.T) {
-	svc, assets := newWatermarkSvc(t)
-	assets.Seed(
-		repository.Asset{ID: "asset-target", WorkspaceID: "ws-1", OriginalFilename: "photo.jpg", CreatedAt: time.Now()},
-	)
+	svc, env := newWatermarkSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "asset-target", WorkspaceID: "ws-1", OriginalFilename: "photo.jpg"})
 
 	_, err := svc.ResolveWatermarkAsset(context.Background(), "ws-1", "asset-target")
 	if !errors.Is(err, service.ErrNoWatermarkAsset) || !errors.Is(err, apperr.ErrInvalidInput) {
@@ -84,11 +82,16 @@ func TestWatermarkService_ResolveWatermarkAsset_NoneFound(t *testing.T) {
 
 func TestAssetRepository_WatermarkCrossWorkspaceIsolation(t *testing.T) {
 	ctx := context.Background()
-	assets := memory.NewAssetRepo()
-	folderID, projectID := "folder-1", "project-1"
-	assets.Seed(repository.Asset{
-		ID: "wm-1", WorkspaceID: "ws-a", FolderID: &folderID, ProjectID: &projectID,
-		OriginalFilename: "watermark.png", CreatedAt: time.Now(),
+	d, st := stores.New(t)
+	assets := st.Asset
+	wsA := fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws-a"})
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws-b"})
+	project := fx.Project(t, d, fx.ProjectOpts{ID: "project-1", WorkspaceID: wsA.ID})
+	folder := fx.Folder(t, d, fx.FolderOpts{ID: "folder-1", WorkspaceID: wsA.ID, ProjectID: project.ID})
+	folderID, projectID := folder.ID, project.ID
+	fx.Asset(t, d, fx.AssetOpts{
+		ID: "wm-1", WorkspaceID: wsA.ID, FolderID: &folderID, ProjectID: &projectID,
+		OriginalFilename: "watermark.png",
 	})
 
 	if _, err := assets.FindWatermarkInFolder(ctx, "ws-b", folderID); !errors.Is(err, apperr.ErrNotFound) {

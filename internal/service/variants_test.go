@@ -9,12 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
+	"damask/server/internal/db"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 	"damask/server/internal/transform"
 )
 
@@ -76,36 +79,76 @@ func (s systemTagServiceStub) BatchTagsForAssets(context.Context, []string) (map
 }
 func (s systemTagServiceStub) ApplyTag(context.Context, string, string, string) error { return nil }
 
-func newVariantSvc(t *testing.T) (service.VariantService, *memory.VariantRepo, *memory.AssetRepo) {
-	t.Helper()
-	varRepo := memory.NewRealVariantRepo()
-	assetRepo := memory.NewAssetRepo()
-	return service.NewVariantService(varRepo, assetRepo, nil, audit.NopWriter{}), varRepo, assetRepo
+// variantEnv is the real database behind a variant service, with workspaces
+// ws_1 and ws_other created.
+type variantEnv struct {
+	d      *db.DB
+	st     app.Stores
+	assets map[string]bool // versions created by variant()
 }
 
-func newVariantSvcWithTags(
-	t *testing.T,
-	tags service.TagService,
-) (service.VariantService, *memory.AssetRepo) {
+func newVariantEnv(t *testing.T) variantEnv {
 	t.Helper()
-	varRepo := memory.NewRealVariantRepo()
-	assetRepo := memory.NewAssetRepo()
-	return service.NewVariantService(varRepo, assetRepo, tags, audit.NopWriter{}), assetRepo
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_other"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	return variantEnv{d: d, st: st, assets: map[string]bool{}}
 }
 
-func newVariantSvcSpy(t *testing.T) (service.VariantService, *memory.VariantRepo, *memory.AssetRepo, *spyWriter) {
+// version makes sure the version id exists, creating a throwaway asset in
+// workspaceID to own it. Variants reference a version row, so tests that only
+// care about the variant name the version they hang off and get one.
+func (e variantEnv) version(t *testing.T, workspaceID, versionID string) {
+	t.Helper()
+	if e.assets[versionID] {
+		return
+	}
+	e.assets[versionID] = true
+	a := fx.Asset(t, e.d, fx.AssetOpts{ID: "ast_for_" + versionID, WorkspaceID: workspaceID})
+	fx.Version(t, e.d, fx.VersionOpts{ID: versionID, AssetID: a.ID, WorkspaceID: workspaceID})
+}
+
+// variant inserts a variant, creating the version it belongs to when needed.
+func (e variantEnv) variant(t *testing.T, o fx.VariantOpts) {
+	t.Helper()
+	if o.VersionID != "" && !e.assets[o.VersionID] {
+		var exists int
+		if err := e.d.Reader.QueryRowContext(t.Context(),
+			`SELECT COUNT(*) FROM asset_versions WHERE id = ?`, o.VersionID).Scan(&exists); err != nil {
+			t.Fatalf("lookup version: %v", err)
+		}
+		if exists == 0 {
+			e.version(t, o.WorkspaceID, o.VersionID)
+		}
+	}
+	fx.Variant(t, e.d, o)
+}
+
+func newVariantSvc(t *testing.T) (service.VariantService, variantEnv) {
+	t.Helper()
+	env := newVariantEnv(t)
+	return service.NewVariantService(env.st.Variant, env.st.Asset, nil, audit.NopWriter{}), env
+}
+
+func newVariantSvcWithTags(t *testing.T, tags service.TagService) (service.VariantService, variantEnv) {
+	t.Helper()
+	env := newVariantEnv(t)
+	return service.NewVariantService(env.st.Variant, env.st.Asset, tags, audit.NopWriter{}), env
+}
+
+func newVariantSvcSpy(t *testing.T) (service.VariantService, variantEnv, *spyWriter) {
 	t.Helper()
 	spy := newSpy()
-	varRepo := memory.NewRealVariantRepo()
-	assetRepo := memory.NewAssetRepo()
-	return service.NewVariantService(varRepo, assetRepo, nil, spy), varRepo, assetRepo, spy
+	env := newVariantEnv(t)
+	return service.NewVariantService(env.st.Variant, env.st.Asset, nil, spy), env, spy
 }
 
 // --- List ---
 
 func TestVariantService_List_Empty(t *testing.T) {
-	svc, _, assetRepo := newVariantSvc(t)
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1"})
+	svc, env := newVariantSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
 	result, err := svc.List(context.Background(), service.ListVariantsParams{
 		WorkspaceID: "ws_1",
 		AssetID:     "ast_1",
@@ -124,7 +167,7 @@ func TestVariantService_List_Empty(t *testing.T) {
 // --- Get ---
 
 func TestVariantService_Get_NotFound(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.Get(context.Background(), "ws_1", "nope")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
@@ -132,13 +175,13 @@ func TestVariantService_Get_NotFound(t *testing.T) {
 }
 
 func TestVariantService_Get_OK(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
-	varRepo.Seed(repository.Variant{
-		ID:             "var_1",
-		WorkspaceID:    "ws_1",
-		AssetVersionID: "v1",
-		Type:           "image_resize",
-		StorageKey:     "variants/var_1.jpg",
+	svc, env := newVariantSvc(t)
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   "v1",
+		Type:        "image_resize",
+		StorageKey:  "variants/var_1.jpg",
 	})
 	dto, err := svc.Get(context.Background(), "ws_1", "var_1")
 	if err != nil {
@@ -174,15 +217,15 @@ func TestResolvedTitle_Nil(t *testing.T) {
 }
 
 func TestVariantService_UpdateTitle_Happy(t *testing.T) {
-	svc, repo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	createdAt := time.Now()
-	repo.Seed(repository.Variant{
-		ID:             "var_1",
-		WorkspaceID:    "ws_1",
-		AssetVersionID: "ver_1",
-		Type:           "image_resize",
-		StorageKey:     "variants/var_1.jpg",
-		CreatedAt:      createdAt,
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   "ver_1",
+		Type:        "image_resize",
+		StorageKey:  "variants/var_1.jpg",
+		CreatedAt:   createdAt,
 	})
 
 	if err := svc.UpdateTitle(context.Background(), "ws_1", "var_1", "Hero shot clean"); err != nil {
@@ -199,16 +242,16 @@ func TestVariantService_UpdateTitle_Happy(t *testing.T) {
 }
 
 func TestVariantService_UpdateTitle_Clears(t *testing.T) {
-	svc, repo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	title := "Custom"
-	repo.Seed(repository.Variant{
-		ID:             "var_1",
-		WorkspaceID:    "ws_1",
-		AssetVersionID: "ver_1",
-		Type:           "image_resize",
-		StorageKey:     "variants/var_1.jpg",
-		Title:          &title,
-		CreatedAt:      time.Now(),
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   "ver_1",
+		Type:        "image_resize",
+		StorageKey:  "variants/var_1.jpg",
+		Title:       &title,
+		CreatedAt:   time.Now(),
 	})
 
 	if err := svc.UpdateTitle(context.Background(), "ws_1", "var_1", "   "); err != nil {
@@ -224,14 +267,14 @@ func TestVariantService_UpdateTitle_Clears(t *testing.T) {
 }
 
 func TestVariantService_UpdateTitle_TooLong(t *testing.T) {
-	svc, repo, _ := newVariantSvc(t)
-	repo.Seed(repository.Variant{
-		ID:             "var_1",
-		WorkspaceID:    "ws_1",
-		AssetVersionID: "ver_1",
-		Type:           "image_resize",
-		StorageKey:     "variants/var_1.jpg",
-		CreatedAt:      time.Now(),
+	svc, env := newVariantSvc(t)
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   "ver_1",
+		Type:        "image_resize",
+		StorageKey:  "variants/var_1.jpg",
+		CreatedAt:   time.Now(),
 	})
 
 	err := svc.UpdateTitle(context.Background(), "ws_1", "var_1", strings.Repeat("a", 256))
@@ -241,30 +284,28 @@ func TestVariantService_UpdateTitle_TooLong(t *testing.T) {
 }
 
 func TestVariantService_UpdateSharing_Mixed(t *testing.T) {
-	svc, repo, _ := newVariantSvc(t)
-	repo.Seed(
-		repository.Variant{
-			ID:             "var_1",
-			WorkspaceID:    "ws_1",
-			AssetVersionID: "ver_1",
-			Type:           "image_resize",
-			StorageKey:     "a",
-			CreatedAt:      time.Now(),
-		},
-		repository.Variant{
-			ID:             "var_2",
-			WorkspaceID:    "ws_1",
-			AssetVersionID: "ver_1",
-			Type:           "image_resize",
-			StorageKey:     "b",
-			IsShared:       true,
-			CreatedAt:      time.Now().Add(time.Second),
-		},
-	)
+	svc, env := newVariantSvc(t)
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   "ver_1",
+		Type:        "image_resize",
+		StorageKey:  "a",
+		CreatedAt:   time.Now(),
+	})
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_2",
+		WorkspaceID: "ws_1",
+		VersionID:   "ver_1",
+		Type:        "image_resize",
+		StorageKey:  "b",
+		IsShared:    true,
+		CreatedAt:   time.Now().Add(time.Second),
+	})
 
 	err := svc.UpdateSharing(context.Background(), service.UpdateVariantsSharingParams{
 		WorkspaceID: "ws_1",
-		AssetID:     "asset_1",
+		AssetID:     "ast_for_ver_1", // the asset env.variant created for ver_1
 		Updates: map[string]bool{
 			"var_1": true,
 			"var_2": false,
@@ -282,19 +323,19 @@ func TestVariantService_UpdateSharing_Mixed(t *testing.T) {
 }
 
 func TestVariantService_UpdateSharing_Unknown(t *testing.T) {
-	svc, repo, _ := newVariantSvc(t)
-	repo.Seed(repository.Variant{
-		ID:             "var_1",
-		WorkspaceID:    "ws_1",
-		AssetVersionID: "ver_1",
-		Type:           "image_resize",
-		StorageKey:     "variants/var_1.jpg",
-		CreatedAt:      time.Now(),
+	svc, env := newVariantSvc(t)
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   "ver_1",
+		Type:        "image_resize",
+		StorageKey:  "variants/var_1.jpg",
+		CreatedAt:   time.Now(),
 	})
 
 	err := svc.UpdateSharing(context.Background(), service.UpdateVariantsSharingParams{
 		WorkspaceID: "ws_1",
-		AssetID:     "asset_1",
+		AssetID:     "ast_for_ver_1", // the asset env.variant created for ver_1
 		Updates:     map[string]bool{"missing": true},
 	})
 	if !errors.Is(err, apperr.ErrNotFound) {
@@ -305,7 +346,7 @@ func TestVariantService_UpdateSharing_Unknown(t *testing.T) {
 // --- PrepareCreate ---
 
 func TestVariantService_PrepareCreate_ExtractAudioDefaults(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeExtractAudio,
 		Params:        json.RawMessage(`{}`),
@@ -324,7 +365,7 @@ func TestVariantService_PrepareCreate_ExtractAudioDefaults(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_TranscodeAudioDefaultsBitrate(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeTranscodeAudio,
 		Params:        json.RawMessage(`{"format":"opus"}`),
@@ -343,7 +384,7 @@ func TestVariantService_PrepareCreate_TranscodeAudioDefaultsBitrate(t *testing.T
 }
 
 func TestVariantService_PrepareCreate_NormalizeAudioSourceM4A(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeNormalizeAudio,
 		Params:        json.RawMessage(`{"format":"source"}`),
@@ -362,7 +403,7 @@ func TestVariantService_PrepareCreate_NormalizeAudioSourceM4A(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_RejectsUnsupportedAudioBitrate(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeTranscodeAudio,
 		Params:        json.RawMessage(`{"format":"mp3","bitrate":"500k"}`),
@@ -374,7 +415,7 @@ func TestVariantService_PrepareCreate_RejectsUnsupportedAudioBitrate(t *testing.
 }
 
 func TestVariantService_PrepareCreate_CustomFFmpegHappyPath(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	for _, mimeType := range []string{"image/jpeg", "video/mp4", "audio/mpeg", "application/pdf"} {
 		prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 			Type:          queue.JobTypeCustomFFmpeg,
@@ -397,7 +438,7 @@ func TestVariantService_PrepareCreate_CustomFFmpegHappyPath(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_CustomFFmpegRequiresCommand(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeCustomFFmpeg,
 		Params:        json.RawMessage(`{"command":""}`),
@@ -409,7 +450,7 @@ func TestVariantService_PrepareCreate_CustomFFmpegRequiresCommand(t *testing.T) 
 }
 
 func TestVariantService_PrepareCreate_CustomFFmpegMissingInputToken(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeCustomFFmpeg,
 		Params:        json.RawMessage(`{"command":"ffmpeg -i src.mp4 -c copy {output}"}`),
@@ -421,7 +462,7 @@ func TestVariantService_PrepareCreate_CustomFFmpegMissingInputToken(t *testing.T
 }
 
 func TestVariantService_PrepareCreate_CustomFFmpegMissingOutputToken(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeCustomFFmpeg,
 		Params:        json.RawMessage(`{"command":"ffmpeg -i {input} -c copy out.mp4"}`),
@@ -433,7 +474,7 @@ func TestVariantService_PrepareCreate_CustomFFmpegMissingOutputToken(t *testing.
 }
 
 func TestVariantService_PrepareCreate_CustomFFmpegBlacklistedCommand(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeCustomFFmpeg,
 		Params:        json.RawMessage(`{"command":"ffmpeg -i {input} -c copy {output}; rm -rf /"}`),
@@ -445,7 +486,7 @@ func TestVariantService_PrepareCreate_CustomFFmpegBlacklistedCommand(t *testing.
 }
 
 func TestVariantService_PrepareCreate_RejectsWrongMimeFamilies(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	tests := []struct {
 		name        string
 		variantType string
@@ -498,7 +539,7 @@ func TestVariantService_PrepareCreate_RejectsWrongMimeFamilies(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_ImageBgRemoveDefaultsModel(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:                  queue.JobTypeImageBgRemove,
 		Params:                json.RawMessage(`{}`),
@@ -519,7 +560,7 @@ func TestVariantService_PrepareCreate_ImageBgRemoveDefaultsModel(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_ImageWithPromptNormalizesPrompt(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:                  queue.JobTypeImageWithPrompt,
 		Params:                json.RawMessage(`{"prompt":"  add soft shadows  "}`),
@@ -543,7 +584,7 @@ func TestVariantService_PrepareCreate_ImageWithPromptNormalizesPrompt(t *testing
 }
 
 func TestVariantService_PrepareCreate_ImageWithPromptRequiresPrompt(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:                  queue.JobTypeImageWithPrompt,
 		Params:                json.RawMessage(`{"prompt":"   "}`),
@@ -557,7 +598,7 @@ func TestVariantService_PrepareCreate_ImageWithPromptRequiresPrompt(t *testing.T
 }
 
 func TestVariantService_PrepareCreate_ImageWithPromptDescriptionOnlyRejected(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:                  queue.JobTypeImageWithPrompt,
 		Params:                json.RawMessage(`{"prompt":"# just a label"}`),
@@ -571,7 +612,7 @@ func TestVariantService_PrepareCreate_ImageWithPromptDescriptionOnlyRejected(t *
 }
 
 func TestVariantService_PrepareCreate_ImageWithPromptPreservesDescriptionLine(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:                  queue.JobTypeImageWithPrompt,
 		Params:                json.RawMessage(`{"prompt":"# vintage filter\nadd a warm vintage film grain"}`),
@@ -593,7 +634,7 @@ func TestVariantService_PrepareCreate_ImageWithPromptPreservesDescriptionLine(t 
 }
 
 func TestVariantService_PrepareCreate_ImageRouterRequiresConfig(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeImageBgRemove,
 		Params:        json.RawMessage(`{}`),
@@ -605,7 +646,7 @@ func TestVariantService_PrepareCreate_ImageRouterRequiresConfig(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_RejectsInvalidType(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          "not_a_variant",
 		AssetMimeType: "image/jpeg",
@@ -616,7 +657,7 @@ func TestVariantService_PrepareCreate_RejectsInvalidType(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_WatermarkInjectsAssetID(t *testing.T) {
-	svc, assetRepo := newVariantSvcWithTags(t, systemTagServiceStub{
+	svc, env := newVariantSvcWithTags(t, systemTagServiceStub{
 		resolveFn: func(_ context.Context, workspaceID, tagName string, scope service.SystemTagScope) (*service.AssetDTO, error) {
 			if workspaceID != "ws_1" || tagName != "_watermark" {
 				t.Fatalf("unexpected lookup args workspace=%s tag=%s", workspaceID, tagName)
@@ -627,9 +668,9 @@ func TestVariantService_PrepareCreate_WatermarkInjectsAssetID(t *testing.T) {
 			return &service.AssetDTO{ID: "wm_1"}, nil
 		},
 	})
-	projectID := "prj_1"
-	folderID := "fld_1"
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", ProjectID: &projectID, FolderID: &folderID})
+	projectID := fx.Project(t, env.d, fx.ProjectOpts{ID: "prj_1", WorkspaceID: "ws_1"}).ID
+	folderID := fx.Folder(t, env.d, fx.FolderOpts{ID: "fld_1", WorkspaceID: "ws_1", ProjectID: projectID}).ID
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1", ProjectID: &projectID, FolderID: &folderID})
 
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		WorkspaceID:   "ws_1",
@@ -655,7 +696,7 @@ func TestVariantService_PrepareCreate_WatermarkInjectsAssetID(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_VideoWatermarkInjectsAssetID(t *testing.T) {
-	svc, assetRepo := newVariantSvcWithTags(t, systemTagServiceStub{
+	svc, env := newVariantSvcWithTags(t, systemTagServiceStub{
 		resolveFn: func(_ context.Context, workspaceID, tagName string, scope service.SystemTagScope) (*service.AssetDTO, error) {
 			if workspaceID != "ws_1" || tagName != "_watermark" {
 				t.Fatalf("unexpected lookup args workspace=%s tag=%s", workspaceID, tagName)
@@ -666,8 +707,8 @@ func TestVariantService_PrepareCreate_VideoWatermarkInjectsAssetID(t *testing.T)
 			return &service.AssetDTO{ID: "wm_1"}, nil
 		},
 	})
-	projectID := "prj_1"
-	assetRepo.Seed(repository.Asset{ID: "vid_1", WorkspaceID: "ws_1", ProjectID: &projectID})
+	projectID := fx.Project(t, env.d, fx.ProjectOpts{ID: "prj_1", WorkspaceID: "ws_1"}).ID
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "vid_1", WorkspaceID: "ws_1", ProjectID: &projectID})
 
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		WorkspaceID:   "ws_1",
@@ -693,12 +734,12 @@ func TestVariantService_PrepareCreate_VideoWatermarkInjectsAssetID(t *testing.T)
 }
 
 func TestVariantService_PrepareCreate_WatermarkMissingReturnsInvalidInput(t *testing.T) {
-	svc, assetRepo := newVariantSvcWithTags(t, systemTagServiceStub{
+	svc, env := newVariantSvcWithTags(t, systemTagServiceStub{
 		resolveFn: func(_ context.Context, _, _ string, _ service.SystemTagScope) (*service.AssetDTO, error) {
 			return nil, apperr.ErrNotFound
 		},
 	})
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
 
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		WorkspaceID:   "ws_1",
@@ -715,7 +756,7 @@ func TestVariantService_PrepareCreate_WatermarkMissingReturnsInvalidInput(t *tes
 // --- Delete ---
 
 func TestVariantService_Delete_AssetNotFound(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	err := svc.Delete(context.Background(), "ws_1", "ast_nope", "var_1")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
@@ -723,9 +764,10 @@ func TestVariantService_Delete_AssetNotFound(t *testing.T) {
 }
 
 func TestVariantService_Delete_VariantNotFound(t *testing.T) {
-	svc, _, assetRepo := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	currentVID := "v1"
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", CurrentVersionID: &currentVID})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
+	fx.Version(t, env.d, fx.VersionOpts{ID: currentVID, AssetID: "ast_1", WorkspaceID: "ws_1"})
 	err := svc.Delete(context.Background(), "ws_1", "ast_1", "var_nope")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
@@ -733,16 +775,17 @@ func TestVariantService_Delete_VariantNotFound(t *testing.T) {
 }
 
 func TestVariantService_Delete_OldVersion(t *testing.T) {
-	svc, varRepo, assetRepo := newVariantSvc(t)
-	currentVID := "v_current"
-	assetRepo.Seed(repository.Asset{
-		ID: "ast_1", WorkspaceID: "ws_1", CurrentVersionID: &currentVID,
+	svc, env := newVariantSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
+	fx.Version(t, env.d, fx.VersionOpts{
+		ID: "v_old", AssetID: "ast_1", WorkspaceID: "ws_1", VersionNum: 1, NotCurrent: true,
 	})
-	varRepo.Seed(repository.Variant{
-		ID:             "var_1",
-		WorkspaceID:    "ws_1",
-		AssetVersionID: "v_old", // not the current version
-		Type:           "image_resize",
+	fx.Version(t, env.d, fx.VersionOpts{ID: "v_current", AssetID: "ast_1", WorkspaceID: "ws_1", VersionNum: 2})
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   "v_old", // not the current version
+		Type:        "image_resize",
 	})
 	err := svc.Delete(context.Background(), "ws_1", "ast_1", "var_1")
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -751,16 +794,15 @@ func TestVariantService_Delete_OldVersion(t *testing.T) {
 }
 
 func TestVariantService_Delete_OK(t *testing.T) {
-	svc, varRepo, assetRepo := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	currentVID := "v1"
-	assetRepo.Seed(repository.Asset{
-		ID: "ast_1", WorkspaceID: "ws_1", CurrentVersionID: &currentVID,
-	})
-	varRepo.Seed(repository.Variant{
-		ID:             "var_1",
-		WorkspaceID:    "ws_1",
-		AssetVersionID: currentVID,
-		Type:           "image_resize",
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
+	fx.Version(t, env.d, fx.VersionOpts{ID: currentVID, AssetID: "ast_1", WorkspaceID: "ws_1"})
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   currentVID,
+		Type:        "image_resize",
 	})
 	if err := svc.Delete(context.Background(), "ws_1", "ast_1", "var_1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -774,8 +816,9 @@ func TestVariantService_Delete_OK(t *testing.T) {
 // --- Audit events ---
 
 func TestVariantService_Create_ManualUpload_EmitsAuditEvent(t *testing.T) {
-	svc, _, assetRepo, spy := newVariantSvcSpy(t)
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1"})
+	svc, env, spy := newVariantSvcSpy(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
+	fx.Version(t, env.d, fx.VersionOpts{ID: "v1", AssetID: "ast_1", WorkspaceID: "ws_1"})
 	_, err := svc.Create(context.Background(), service.CreateVariantParams{
 		WorkspaceID:    "ws_1",
 		AssetID:        "ast_1", // non-empty → manual upload → triggers audit
@@ -796,7 +839,8 @@ func TestVariantService_Create_ManualUpload_EmitsAuditEvent(t *testing.T) {
 }
 
 func TestVariantService_Create_JobQueued_NoAudit(t *testing.T) {
-	svc, _, _, spy := newVariantSvcSpy(t)
+	svc, env, spy := newVariantSvcSpy(t)
+	env.version(t, "ws_1", "v1")
 	_, err := svc.Create(context.Background(), service.CreateVariantParams{
 		WorkspaceID:    "ws_1",
 		AssetID:        "", // empty → job-enqueued → no audit in Create
@@ -813,7 +857,7 @@ func TestVariantService_Create_JobQueued_NoAudit(t *testing.T) {
 }
 
 func TestVariantService_WriteVariantQueued_EmitsAuditEvent(t *testing.T) {
-	svc, _, _, spy := newVariantSvcSpy(t)
+	svc, _, spy := newVariantSvcSpy(t)
 	svc.WriteVariantQueued(context.Background(), "ws_1", "ast_1", "image_resize")
 	e := spy.lastAsset()
 	if e.EventType != audit.EventAssetVariantCreated {
@@ -825,14 +869,15 @@ func TestVariantService_WriteVariantQueued_EmitsAuditEvent(t *testing.T) {
 }
 
 func TestVariantService_Delete_EmitsAuditEvent(t *testing.T) {
-	svc, varRepo, assetRepo, spy := newVariantSvcSpy(t)
+	svc, env, spy := newVariantSvcSpy(t)
 	currentVID := "v1"
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", CurrentVersionID: &currentVID})
-	varRepo.Seed(repository.Variant{
-		ID:             "var_1",
-		WorkspaceID:    "ws_1",
-		AssetVersionID: currentVID,
-		Type:           "image_resize",
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
+	fx.Version(t, env.d, fx.VersionOpts{ID: currentVID, AssetID: "ast_1", WorkspaceID: "ws_1"})
+	env.variant(t, fx.VariantOpts{
+		ID:          "var_1",
+		WorkspaceID: "ws_1",
+		VersionID:   currentVID,
+		Type:        "image_resize",
 	})
 	if err := svc.Delete(context.Background(), "ws_1", "ast_1", "var_1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -850,15 +895,15 @@ func TestVariantService_Delete_EmitsAuditEvent(t *testing.T) {
 
 func seedParamHistoryVariant(
 	t *testing.T,
-	repo *memory.VariantRepo,
+	env variantEnv,
 	id, workspaceID, variantType, params string,
 	createdAt time.Time,
 ) {
 	t.Helper()
-	repo.Seed(repository.Variant{
+	env.variant(t, fx.VariantOpts{
 		ID:              id,
 		WorkspaceID:     workspaceID,
-		AssetVersionID:  "v1",
+		VersionID:       "v1",
 		Type:            variantType,
 		TransformParams: &params,
 		CreatedAt:       createdAt,
@@ -866,15 +911,15 @@ func seedParamHistoryVariant(
 }
 
 func TestVariantService_GetParamHistory_DistinctOrderedByDate(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	now := time.Now()
 	seedParamHistoryVariant(
-		t, varRepo, "v1", "ws_1", "image_resize", `{"width":800,"height":600}`, now.Add(-2*time.Hour),
+		t, env, "v1", "ws_1", "image_resize", `{"width":800,"height":600}`, now.Add(-2*time.Hour),
 	)
 	seedParamHistoryVariant(
-		t, varRepo, "v2", "ws_1", "image_resize", `{"width":1920,"height":1080}`, now.Add(-1*time.Hour),
+		t, env, "v2", "ws_1", "image_resize", `{"width":1920,"height":1080}`, now.Add(-1*time.Hour),
 	)
-	seedParamHistoryVariant(t, varRepo, "v3", "ws_1", "image_resize", `{"width":800,"height":600}`, now)
+	seedParamHistoryVariant(t, env, "v3", "ws_1", "image_resize", `{"width":800,"height":600}`, now)
 
 	entries, err := svc.GetParamHistory(context.Background(), "ws_1", "image_resize")
 	if err != nil {
@@ -889,13 +934,11 @@ func TestVariantService_GetParamHistory_DistinctOrderedByDate(t *testing.T) {
 }
 
 func TestVariantService_GetParamHistory_ExcludesEmptyParams(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	now := time.Now()
-	seedParamHistoryVariant(t, varRepo, "v1", "ws_1", "image_resize", "{}", now)
-	varRepo.Seed(repository.Variant{
-		ID: "v2", WorkspaceID: "ws_1", AssetVersionID: "v1", Type: "image_resize", CreatedAt: now,
-	})
-	seedParamHistoryVariant(t, varRepo, "v3", "ws_1", "image_resize", `{"width":800,"height":600}`, now)
+	seedParamHistoryVariant(t, env, "v1", "ws_1", "image_resize", "{}", now)
+	env.variant(t, fx.VariantOpts{ID: "v2", WorkspaceID: "ws_1", VersionID: "v1", Type: "image_resize", CreatedAt: now})
+	seedParamHistoryVariant(t, env, "v3", "ws_1", "image_resize", `{"width":800,"height":600}`, now)
 
 	entries, err := svc.GetParamHistory(context.Background(), "ws_1", "image_resize")
 	if err != nil {
@@ -907,9 +950,9 @@ func TestVariantService_GetParamHistory_ExcludesEmptyParams(t *testing.T) {
 }
 
 func TestVariantService_GetParamHistory_CrossWorkspaceIsolation(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	now := time.Now()
-	seedParamHistoryVariant(t, varRepo, "v1", "ws_other", "image_resize", `{"width":800,"height":600}`, now)
+	seedParamHistoryVariant(t, env, "v1", "ws_other", "image_resize", `{"width":800,"height":600}`, now)
 
 	entries, err := svc.GetParamHistory(context.Background(), "ws_1", "image_resize")
 	if err != nil {
@@ -921,9 +964,9 @@ func TestVariantService_GetParamHistory_CrossWorkspaceIsolation(t *testing.T) {
 }
 
 func TestVariantService_GetParamHistory_CrossTypeIsolation(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	now := time.Now()
-	seedParamHistoryVariant(t, varRepo, "v1", "ws_1", "image_convert", `{"format":"webp"}`, now)
+	seedParamHistoryVariant(t, env, "v1", "ws_1", "image_convert", `{"format":"webp"}`, now)
 
 	entries, err := svc.GetParamHistory(context.Background(), "ws_1", "image_resize")
 	if err != nil {
@@ -935,12 +978,12 @@ func TestVariantService_GetParamHistory_CrossTypeIsolation(t *testing.T) {
 }
 
 func TestVariantService_GetParamHistory_CapAtTen(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	now := time.Now()
 	for i := range 15 {
 		params := fmt.Sprintf(`{"width":%d,"height":600}`, i)
 		seedParamHistoryVariant(
-			t, varRepo, fmt.Sprintf("v%d", i), "ws_1", "image_resize", params, now.Add(time.Duration(i)*time.Minute),
+			t, env, fmt.Sprintf("v%d", i), "ws_1", "image_resize", params, now.Add(time.Duration(i)*time.Minute),
 		)
 	}
 
@@ -954,10 +997,10 @@ func TestVariantService_GetParamHistory_CapAtTen(t *testing.T) {
 }
 
 func TestVariantService_GetParamHistory_MalformedJSONSkipped(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	now := time.Now()
-	seedParamHistoryVariant(t, varRepo, "v1", "ws_1", "image_resize", "not json", now.Add(time.Minute))
-	seedParamHistoryVariant(t, varRepo, "v2", "ws_1", "image_resize", `{"width":800,"height":600}`, now)
+	seedParamHistoryVariant(t, env, "v1", "ws_1", "image_resize", "not json", now.Add(time.Minute))
+	seedParamHistoryVariant(t, env, "v2", "ws_1", "image_resize", `{"width":800,"height":600}`, now)
 
 	entries, err := svc.GetParamHistory(context.Background(), "ws_1", "image_resize")
 	if err != nil {
@@ -974,13 +1017,13 @@ func TestVariantService_GetParamHistory_MalformedJSONSkipped(t *testing.T) {
 // order the client sent. The same logical params with two different key orderings must
 // still collapse into a single history entry.
 func TestVariantService_GetParamHistory_CanonicalizesUnsortedKeys(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	now := time.Now()
 	seedParamHistoryVariant(
-		t, varRepo, "v1", "ws_1", "image_resize", `{"width":800,"height":600,"fit":"cover"}`, now.Add(-time.Minute),
+		t, env, "v1", "ws_1", "image_resize", `{"width":800,"height":600,"fit":"cover"}`, now.Add(-time.Minute),
 	)
 	seedParamHistoryVariant(
-		t, varRepo, "v2", "ws_1", "image_resize", `{"fit":"cover","height":600,"width":800}`, now,
+		t, env, "v2", "ws_1", "image_resize", `{"fit":"cover","height":600,"width":800}`, now,
 	)
 
 	entries, err := svc.GetParamHistory(context.Background(), "ws_1", "image_resize")
@@ -993,13 +1036,13 @@ func TestVariantService_GetParamHistory_CanonicalizesUnsortedKeys(t *testing.T) 
 }
 
 func TestVariantService_GetParamHistory_LongCommandRoundTrips(t *testing.T) {
-	svc, varRepo, _ := newVariantSvc(t)
+	svc, env := newVariantSvc(t)
 	longCommand := "ffmpeg -i {input} " + strings.Repeat("-vf scale=1280:-2 ", 90) + "{output}"
 	params, err := json.Marshal(map[string]string{"command": longCommand})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	seedParamHistoryVariant(t, varRepo, "v1", "ws_1", "custom_ffmpeg", string(params), time.Now())
+	seedParamHistoryVariant(t, env, "v1", "ws_1", "custom_ffmpeg", string(params), time.Now())
 
 	entries, err := svc.GetParamHistory(context.Background(), "ws_1", "custom_ffmpeg")
 	if err != nil {
@@ -1042,7 +1085,7 @@ func TestVariantService_PrepareCreate_OutputFormat(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, _, _ := newVariantSvc(t)
+			svc, _ := newVariantSvc(t)
 			_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 				Type:          tc.typ,
 				Params:        json.RawMessage(tc.params),
@@ -1062,7 +1105,7 @@ func TestVariantService_PrepareCreate_OutputFormat(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_VideoFormatCanonicalized(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type:          queue.JobTypeVideoTranscode,
 		Params:        json.RawMessage(`{"format":"WebM"}`),
@@ -1083,7 +1126,7 @@ func TestVariantService_PrepareCreate_VideoFormatCanonicalized(t *testing.T) {
 // --- Recipe ---
 
 func TestVariantService_PrepareCreate_RecipeCanonicalizes(t *testing.T) {
-	svc, _, _ := newVariantSvc(t)
+	svc, _ := newVariantSvc(t)
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		Type: queue.JobTypeRecipe,
 		Params: json.RawMessage(
@@ -1116,7 +1159,7 @@ func TestVariantService_PrepareCreate_RecipeInvalid(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			svc, _, _ := newVariantSvc(t)
+			svc, _ := newVariantSvc(t)
 			_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 				Type:          queue.JobTypeRecipe,
 				Params:        json.RawMessage(tc.params),
@@ -1130,7 +1173,7 @@ func TestVariantService_PrepareCreate_RecipeInvalid(t *testing.T) {
 }
 
 func TestVariantService_PrepareCreate_RecipeWatermarkResolvedServerSide(t *testing.T) {
-	svc, assetRepo := newVariantSvcWithTags(t, systemTagServiceStub{
+	svc, env := newVariantSvcWithTags(t, systemTagServiceStub{
 		resolveFn: func(_ context.Context, workspaceID, tagName string, _ service.SystemTagScope) (*service.AssetDTO, error) {
 			if workspaceID != "ws_1" || tagName != "_watermark" {
 				t.Fatalf("unexpected lookup args workspace=%s tag=%s", workspaceID, tagName)
@@ -1138,7 +1181,7 @@ func TestVariantService_PrepareCreate_RecipeWatermarkResolvedServerSide(t *testi
 			return &service.AssetDTO{ID: "wm_1"}, nil
 		},
 	})
-	assetRepo.Seed(repository.Asset{ID: "vid_1", WorkspaceID: "ws_1"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "vid_1", WorkspaceID: "ws_1"})
 
 	prepared, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		WorkspaceID: "ws_1",
@@ -1163,12 +1206,12 @@ func TestVariantService_PrepareCreate_RecipeWatermarkResolvedServerSide(t *testi
 }
 
 func TestVariantService_PrepareCreate_RecipeWatermarkMissing(t *testing.T) {
-	svc, assetRepo := newVariantSvcWithTags(t, systemTagServiceStub{
+	svc, env := newVariantSvcWithTags(t, systemTagServiceStub{
 		resolveFn: func(_ context.Context, _, _ string, _ service.SystemTagScope) (*service.AssetDTO, error) {
 			return nil, apperr.ErrNotFound
 		},
 	})
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
 	_, err := svc.PrepareCreate(context.Background(), service.PrepareCreateVariantParams{
 		WorkspaceID:   "ws_1",
 		AssetID:       "ast_1",

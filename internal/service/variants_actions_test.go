@@ -10,9 +10,10 @@ import (
 	"damask/server/internal/auth"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/queue"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
 )
 
 type variantAuditSpy struct {
@@ -90,32 +91,33 @@ func (promoteQueueStub) Start(context.Context) {}
 func (promoteQueueStub) Stop() {}
 
 func TestVariantService_Promote_EmitsAuditOnSourceAndDerivedAsset(t *testing.T) {
-	varRepo := memory.NewRealVariantRepo()
-	assetRepo := memory.NewAssetRepo()
+	d := testdb.New(t)
+	varRepo := reposqlc.NewVariantRepo(d)
+	assetRepo := reposqlc.NewAssetRepo(d)
 	auditSpy := &variantAuditSpy{}
 
-	currentVersionID := "ver_src"
 	width := int64(1200)
 	height := int64(800)
 	thumbKey := "variants/thumb.jpg"
 	transformParams := `{"width":600,"height":400}`
-	projectID := "prj_1"
-	folderID := "fld_1"
 
-	assetRepo.Seed(repository.Asset{
+	ws := fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1"})
+	prj := fx.Project(t, d, fx.ProjectOpts{ID: "prj_1", WorkspaceID: ws.ID})
+	fld := fx.Folder(t, d, fx.FolderOpts{ID: "fld_1", WorkspaceID: ws.ID, ProjectID: prj.ID})
+	fx.Asset(t, d, fx.AssetOpts{
 		ID:               "ast_src",
-		WorkspaceID:      "ws_1",
-		ProjectID:        &projectID,
-		FolderID:         &folderID,
+		WorkspaceID:      ws.ID,
+		ProjectID:        &prj.ID,
+		FolderID:         &fld.ID,
 		OriginalFilename: "source.jpg",
-		CurrentVersionID: &currentVersionID,
 		Width:            &width,
 		Height:           &height,
 	})
-	varRepo.Seed(repository.Variant{
+	ver := fx.Version(t, d, fx.VersionOpts{ID: "ver_src", AssetID: "ast_src", WorkspaceID: ws.ID})
+	fx.Variant(t, d, fx.VariantOpts{
 		ID:                   "var_1",
-		WorkspaceID:          "ws_1",
-		AssetVersionID:       currentVersionID,
+		WorkspaceID:          ws.ID,
+		VersionID:            ver.ID,
 		Type:                 queue.JobTypeImageResize,
 		StorageKey:           "variants/derived.jpg",
 		Size:                 ptrInt64(42),

@@ -5,58 +5,58 @@ import (
 	"errors"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/db"
+	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
-func newAssetSvcSpy(t *testing.T) (service.AssetService, *memory.AssetRepo, *spyWriter) {
+// assetEnv is the real database behind an asset service, with workspaces
+// ws_1, ws_A, ws_B and ws_other, and in ws_1 the project proj_1 holding the
+// folders folder_1, folder_2 and folder_42.
+type assetEnv struct {
+	d    *db.DB
+	st   app.Stores
+	stor storage.Storage
+}
+
+func newAssetEnv(t *testing.T) assetEnv {
+	t.Helper()
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_A", "ws_B", "ws_other"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	fx.Project(t, d, fx.ProjectOpts{ID: "proj_1", WorkspaceID: "ws_1"})
+	for _, id := range []string{"folder_1", "folder_2", "folder_42"} {
+		fx.Folder(t, d, fx.FolderOpts{ID: id, WorkspaceID: "ws_1", ProjectID: "proj_1"})
+	}
+	stor, err := storage.NewAferoMemoryStorage()
+	if err != nil {
+		t.Fatalf("storage: %v", err)
+	}
+	return assetEnv{d: d, st: st, stor: stor}
+}
+
+func (e assetEnv) service(w audit.Writer) service.AssetService {
+	return service.NewAssetService(e.st.Asset, e.st.Version, e.st.Tag, e.st.Field, e.stor, w, nil)
+}
+
+func newAssetSvcSpy(t *testing.T) (service.AssetService, assetEnv, *spyWriter) {
 	t.Helper()
 	spy := newSpy()
-	repo := memory.NewAssetRepo()
-	stor, _ := storage.NewAferoMemoryStorage()
-	return service.NewAssetService(
-		repo,
-		memory.NewVersionRepo(),
-		memory.NewTagRepo(),
-		memory.NewRealFieldRepo(),
-		stor,
-		spy,
-		nil,
-	), repo, spy
+	env := newAssetEnv(t)
+	return env.service(spy), env, spy
 }
 
-func newAssetSvc(t *testing.T) (service.AssetService, *memory.AssetRepo) {
+func newAssetSvc(t *testing.T) (service.AssetService, assetEnv) {
 	t.Helper()
-	repo := memory.NewAssetRepo()
-	stor, _ := storage.NewAferoMemoryStorage()
-	return service.NewAssetService(
-		repo,
-		memory.NewVersionRepo(),
-		memory.NewTagRepo(),
-		memory.NewRealFieldRepo(),
-		stor,
-		audit.NopWriter{},
-		nil,
-	), repo
-}
-
-// coverFlagRepo wraps AssetRepo and lets a single asset report as a project cover or workspace icon.
-type coverFlagRepo struct {
-	*memory.AssetRepo
-
-	coverID string
-	iconID  string
-}
-
-func (r *coverFlagRepo) IsProjectCover(_ context.Context, _, assetID string) (bool, error) {
-	return assetID == r.coverID, nil
-}
-func (r *coverFlagRepo) IsWorkspaceIcon(_ context.Context, _, assetID string) (bool, error) {
-	return assetID == r.iconID, nil
+	env := newAssetEnv(t)
+	return env.service(audit.NopWriter{}), env
 }
 
 // --- Get ---
@@ -72,8 +72,8 @@ func TestAssetService_Get_NotFound(t *testing.T) {
 
 func TestAssetService_Get_WrongWorkspace(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_A"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_A"})
 	_, err := svc.Get(context.Background(), "ws_B", "ast_1")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for wrong workspace, got %v", err)
@@ -82,8 +82,8 @@ func TestAssetService_Get_WrongWorkspace(t *testing.T) {
 
 func TestAssetService_Get_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{
 		ID:               "ast_1",
 		WorkspaceID:      "ws_1",
 		OriginalFilename: "hero.jpg",
@@ -120,11 +120,9 @@ func TestAssetService_List_Empty(t *testing.T) {
 
 func TestAssetService_List_WorkspaceIsolation(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(
-		repository.Asset{ID: "a1", WorkspaceID: "ws_A", OriginalFilename: "a.jpg"},
-		repository.Asset{ID: "a2", WorkspaceID: "ws_B", OriginalFilename: "b.jpg"},
-	)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_A", OriginalFilename: "a.jpg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_B", OriginalFilename: "b.jpg"})
 	out, err := svc.List(context.Background(), service.ListAssetsParams{WorkspaceID: "ws_A", Limit: 50})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -139,15 +137,13 @@ func TestAssetService_List_WorkspaceIsolation(t *testing.T) {
 
 func TestAssetService_List_SimilarToIDsRestrictsResults(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
+	svc, env := newAssetSvc(t)
 	folderID := "folder_1"
 	otherFolderID := "folder_2"
-	repo.Seed(
-		repository.Asset{ID: "a1", WorkspaceID: "ws_1", FolderID: &folderID, OriginalFilename: "a.jpg"},
-		repository.Asset{ID: "a2", WorkspaceID: "ws_1", FolderID: &folderID, OriginalFilename: "b.jpg"},
-		repository.Asset{ID: "a3", WorkspaceID: "ws_1", FolderID: &otherFolderID, OriginalFilename: "c.jpg"},
-		repository.Asset{ID: "a4", WorkspaceID: "ws_1", FolderID: &folderID, OriginalFilename: "d.jpg"},
-	)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", FolderID: &folderID, OriginalFilename: "a.jpg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1", FolderID: &folderID, OriginalFilename: "b.jpg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a3", WorkspaceID: "ws_1", FolderID: &otherFolderID, OriginalFilename: "c.jpg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a4", WorkspaceID: "ws_1", FolderID: &folderID, OriginalFilename: "d.jpg"})
 
 	out, err := svc.List(context.Background(), service.ListAssetsParams{
 		WorkspaceID:  "ws_1",
@@ -165,8 +161,8 @@ func TestAssetService_List_SimilarToIDsRestrictsResults(t *testing.T) {
 
 func TestAssetService_List_SimilarToIDsEmptyReturnsNoRows(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg"})
 
 	out, err := svc.List(context.Background(), service.ListAssetsParams{
 		WorkspaceID:  "ws_1",
@@ -183,11 +179,9 @@ func TestAssetService_List_SimilarToIDsEmptyReturnsNoRows(t *testing.T) {
 
 func TestAssetService_List_SimilarToIDsNilAppliesNoRestriction(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(
-		repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg"},
-		repository.Asset{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg"},
-	)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg"})
 
 	out, err := svc.List(context.Background(), service.ListAssetsParams{
 		WorkspaceID: "ws_1",
@@ -205,8 +199,8 @@ func TestAssetService_List_SimilarToIDsNilAppliesNoRestriction(t *testing.T) {
 
 func TestAssetService_Rename_EmptyStem(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
 	_, err := svc.Rename(context.Background(), "ws_1", "a1", "   ")
 	if !errors.Is(err, apperr.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
@@ -224,8 +218,8 @@ func TestAssetService_Rename_NotFound(t *testing.T) {
 
 func TestAssetService_Rename_PreservesExtension(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
 	dto, err := svc.Rename(context.Background(), "ws_1", "a1", "banner")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -237,8 +231,8 @@ func TestAssetService_Rename_PreservesExtension(t *testing.T) {
 
 func TestAssetService_Rename_NoOp(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
 	dto, err := svc.Rename(context.Background(), "ws_1", "a1", "photo")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -262,8 +256,8 @@ func TestAssetService_Move_NotFound(t *testing.T) {
 
 func TestAssetService_Move_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "doc.pdf"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "doc.pdf"})
 	folderID := "folder_42"
 	dto, err := svc.Move(context.Background(), "ws_1", "a1", service.MoveAssetParams{FolderID: &folderID})
 	if err != nil {
@@ -276,19 +270,32 @@ func TestAssetService_Move_OK(t *testing.T) {
 
 // --- Delete ---
 
-func TestAssetService_Delete_NotFound(t *testing.T) {
+// Delete is a plain DELETE scoped to the workspace: deleting an asset that
+// does not exist succeeds. (The in-memory fake returned ErrNotFound.)
+func TestAssetService_Delete_MissingIsNoOp(t *testing.T) {
 	t.Parallel()
 	svc, _ := newAssetSvc(t)
-	err := svc.Delete(context.Background(), "ws_1", "nope")
-	if !errors.Is(err, apperr.ErrNotFound) {
-		t.Fatalf("expected ErrNotFound, got %v", err)
+	if err := svc.Delete(context.Background(), "ws_1", "nope"); err != nil {
+		t.Fatalf("expected idempotent delete, got %v", err)
+	}
+}
+
+func TestAssetService_Delete_OtherWorkspaceUntouched(t *testing.T) {
+	t.Parallel()
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_A"})
+	if err := svc.Delete(context.Background(), "ws_1", "a1"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, err := svc.Get(context.Background(), "ws_A", "a1"); err != nil {
+		t.Fatalf("asset in another workspace must survive: %v", err)
 	}
 }
 
 func TestAssetService_Delete_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "old.png"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "old.png"})
 	if err := svc.Delete(context.Background(), "ws_1", "a1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -300,19 +307,12 @@ func TestAssetService_Delete_OK(t *testing.T) {
 
 func TestAssetService_Delete_ConflictProjectCover(t *testing.T) {
 	t.Parallel()
-	inner := memory.NewAssetRepo()
-	inner.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "cover.jpg"})
-	repo := &coverFlagRepo{AssetRepo: inner, coverID: "a1"}
-	stor, _ := storage.NewAferoMemoryStorage()
-	svc := service.NewAssetService(
-		repo,
-		memory.NewVersionRepo(),
-		memory.NewTagRepo(),
-		memory.NewRealFieldRepo(),
-		stor,
-		audit.NopWriter{},
-		nil,
-	)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "cover.jpg"})
+	if _, err := env.d.Writer.ExecContext(context.Background(),
+		`UPDATE projects SET cover_asset_id = 'a1' WHERE id = 'proj_1'`); err != nil {
+		t.Fatalf("set project cover: %v", err)
+	}
 
 	err := svc.Delete(context.Background(), "ws_1", "a1")
 	if !errors.Is(err, apperr.ErrConflict) {
@@ -322,19 +322,12 @@ func TestAssetService_Delete_ConflictProjectCover(t *testing.T) {
 
 func TestAssetService_Delete_ConflictWorkspaceIcon(t *testing.T) {
 	t.Parallel()
-	inner := memory.NewAssetRepo()
-	inner.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "icon.png"})
-	repo := &coverFlagRepo{AssetRepo: inner, iconID: "a1"}
-	stor, _ := storage.NewAferoMemoryStorage()
-	svc := service.NewAssetService(
-		repo,
-		memory.NewVersionRepo(),
-		memory.NewTagRepo(),
-		memory.NewRealFieldRepo(),
-		stor,
-		audit.NopWriter{},
-		nil,
-	)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "icon.png"})
+	if _, err := env.d.Writer.ExecContext(context.Background(),
+		`UPDATE workspaces SET icon_asset_id = 'a1' WHERE id = 'ws_1'`); err != nil {
+		t.Fatalf("set workspace icon: %v", err)
+	}
 
 	err := svc.Delete(context.Background(), "ws_1", "a1")
 	if !errors.Is(err, apperr.ErrConflict) {
@@ -342,12 +335,54 @@ func TestAssetService_Delete_ConflictWorkspaceIcon(t *testing.T) {
 	}
 }
 
+// IsProjectCover and IsWorkspaceIcon were stubbed to false in the in-memory
+// fake; check them against the real queries, including workspace scoping.
+func TestAssetRepository_IsProjectCoverAndWorkspaceIcon(t *testing.T) {
+	t.Parallel()
+	env := newAssetEnv(t)
+	ctx := context.Background()
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "cover", WorkspaceID: "ws_1"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "icon", WorkspaceID: "ws_1"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "plain", WorkspaceID: "ws_1"})
+	for _, q := range []string{
+		`UPDATE projects SET cover_asset_id = 'cover' WHERE id = 'proj_1'`,
+		`UPDATE workspaces SET icon_asset_id = 'icon' WHERE id = 'ws_1'`,
+	} {
+		if _, err := env.d.Writer.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	for _, tc := range []struct {
+		ws, asset         string
+		wantCover, wantIc bool
+	}{
+		{"ws_1", "cover", true, false},
+		{"ws_1", "icon", false, true},
+		{"ws_1", "plain", false, false},
+		{"ws_other", "cover", false, false},
+		{"ws_other", "icon", false, false},
+	} {
+		cover, err := env.st.Asset.IsProjectCover(ctx, tc.ws, tc.asset)
+		if err != nil {
+			t.Fatalf("IsProjectCover(%s,%s): %v", tc.ws, tc.asset, err)
+		}
+		icon, err := env.st.Asset.IsWorkspaceIcon(ctx, tc.ws, tc.asset)
+		if err != nil {
+			t.Fatalf("IsWorkspaceIcon(%s,%s): %v", tc.ws, tc.asset, err)
+		}
+		if cover != tc.wantCover || icon != tc.wantIc {
+			t.Errorf("%s/%s: cover=%v icon=%v, want cover=%v icon=%v",
+				tc.ws, tc.asset, cover, icon, tc.wantCover, tc.wantIc)
+		}
+	}
+}
+
 // --- Audit events ---
 
 func TestAssetService_Rename_EmitsAuditEvent(t *testing.T) {
 	t.Parallel()
-	svc, repo, spy := newAssetSvcSpy(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
+	svc, env, spy := newAssetSvcSpy(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
 	if _, err := svc.Rename(context.Background(), "ws_1", "a1", "banner"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -365,8 +400,8 @@ func TestAssetService_Rename_EmitsAuditEvent(t *testing.T) {
 
 func TestAssetService_Rename_NoAuditOnNoOp(t *testing.T) {
 	t.Parallel()
-	svc, repo, spy := newAssetSvcSpy(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
+	svc, env, spy := newAssetSvcSpy(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
 	if _, err := svc.Rename(context.Background(), "ws_1", "a1", "photo"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -377,8 +412,8 @@ func TestAssetService_Rename_NoAuditOnNoOp(t *testing.T) {
 
 func TestAssetService_Move_EmitsAuditEvent(t *testing.T) {
 	t.Parallel()
-	svc, repo, spy := newAssetSvcSpy(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "doc.pdf"})
+	svc, env, spy := newAssetSvcSpy(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "doc.pdf"})
 	folderID := "folder_42"
 	if _, err := svc.Move(
 		context.Background(),
@@ -399,8 +434,8 @@ func TestAssetService_Move_EmitsAuditEvent(t *testing.T) {
 
 func TestAssetService_HardDelete_EmitsAuditEvent(t *testing.T) {
 	t.Parallel()
-	svc, repo, spy := newAssetSvcSpy(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "old.png"})
+	svc, env, spy := newAssetSvcSpy(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "old.png"})
 	if err := svc.HardDelete(context.Background(), "ws_1", "a1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -433,26 +468,17 @@ func (h *hookWriter) WriteAsset(ctx context.Context, e audit.AssetEvent) {
 // the real DB (asset_events.asset_id REFERENCES assets.id).
 func TestAssetService_HardDelete_AuditBeforeDelete(t *testing.T) {
 	t.Parallel()
-	repo := memory.NewAssetRepo()
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1"})
-	stor, _ := storage.NewAferoMemoryStorage()
+	env := newAssetEnv(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1"})
 
 	hw := &hookWriter{}
 	hw.OnWriteAsset = func(_ audit.AssetEvent) {
-		if _, err := repo.GetByID(context.Background(), "ws_1", "a1"); err != nil {
+		if _, err := env.st.Asset.GetByID(context.Background(), "ws_1", "a1"); err != nil {
 			t.Errorf("audit event fired after asset was deleted: %v", err)
 		}
 	}
 
-	svc := service.NewAssetService(
-		repo,
-		memory.NewVersionRepo(),
-		memory.NewTagRepo(),
-		memory.NewRealFieldRepo(),
-		stor,
-		hw,
-		nil,
-	)
+	svc := env.service(hw)
 	if err := svc.HardDelete(context.Background(), "ws_1", "a1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -461,30 +487,13 @@ func TestAssetService_HardDelete_AuditBeforeDelete(t *testing.T) {
 	}
 }
 
-func newAssetSvcWithRealTags(t *testing.T) (service.AssetService, *memory.AssetRepo) {
-	t.Helper()
-	repo := memory.NewAssetRepo()
-	stor, _ := storage.NewAferoMemoryStorage()
-	return service.NewAssetService(
-		repo,
-		memory.NewVersionRepo(),
-		memory.NewRealTagRepo(),
-		memory.NewRealFieldRepo(),
-		stor,
-		audit.NopWriter{},
-		nil,
-	), repo
-}
-
 // --- BulkHardDelete ---
 
 func TestAssetService_BulkHardDelete_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(
-		repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"},
-		repository.Asset{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"},
-	)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"})
 
 	err := svc.BulkHardDelete(context.Background(), "ws_1", []string{"a1", "a2"})
 	if err != nil {
@@ -510,11 +519,9 @@ func TestAssetService_BulkHardDelete_EmptyList(t *testing.T) {
 
 func TestAssetService_BulkSetTag_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvcWithRealTags(t)
-	repo.Seed(
-		repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"},
-		repository.Asset{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"},
-	)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"})
 
 	err := svc.BulkSetTag(context.Background(), "ws_1", "hero", []string{"a1", "a2"})
 	if err != nil {
@@ -524,8 +531,8 @@ func TestAssetService_BulkSetTag_OK(t *testing.T) {
 
 func TestAssetService_BulkSetTag_SkipsWrongWorkspace(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvcWithRealTags(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_other", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_other", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
 
 	err := svc.BulkSetTag(context.Background(), "ws_1", "hero", []string{"a1"})
 	if err != nil {
@@ -537,8 +544,8 @@ func TestAssetService_BulkSetTag_SkipsWrongWorkspace(t *testing.T) {
 
 func TestAssetService_BulkRemoveTag_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvcWithRealTags(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
 
 	// No error even if tag doesn't exist on asset
 	err := svc.BulkRemoveTag(context.Background(), "ws_1", "hero", []string{"a1"})
@@ -551,11 +558,9 @@ func TestAssetService_BulkRemoveTag_OK(t *testing.T) {
 
 func TestAssetService_BulkMoveProject_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(
-		repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"},
-		repository.Asset{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"},
-	)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"})
 	projectID := "proj_1"
 
 	err := svc.BulkMoveProject(context.Background(), "ws_1", []string{"a1", "a2"}, &projectID)
@@ -570,17 +575,15 @@ func TestAssetService_BulkMoveProject_OK(t *testing.T) {
 
 func TestAssetService_BulkMoveProject_ClearProject(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
+	svc, env := newAssetSvc(t)
 	proj := "proj_1"
-	repo.Seed(
-		repository.Asset{
-			ID:               "a1",
-			WorkspaceID:      "ws_1",
-			OriginalFilename: "a.jpg",
-			MimeType:         "image/jpeg",
-			ProjectID:        &proj,
-		},
-	)
+	fx.Asset(t, env.d, fx.AssetOpts{
+		ID:               "a1",
+		WorkspaceID:      "ws_1",
+		OriginalFilename: "a.jpg",
+		MimeType:         "image/jpeg",
+		ProjectID:        &proj,
+	})
 
 	err := svc.BulkMoveProject(context.Background(), "ws_1", []string{"a1"}, nil)
 	if err != nil {
@@ -596,8 +599,8 @@ func TestAssetService_BulkMoveProject_ClearProject(t *testing.T) {
 
 func TestAssetService_GetComments_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
 
 	comments, err := svc.GetComments(context.Background(), "ws_1", "a1")
 	if err != nil {
@@ -605,6 +608,46 @@ func TestAssetService_GetComments_OK(t *testing.T) {
 	}
 	if comments == nil {
 		t.Error("expected non-nil slice")
+	}
+}
+
+// ListComments was stubbed to nil, nil in the in-memory fake.
+func TestAssetService_GetComments_ReturnsShareComments(t *testing.T) {
+	t.Parallel()
+	svc, env := newAssetSvc(t)
+	ctx := context.Background()
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1"})
+	user := fx.User(t, env.d, fx.UserOpts{})
+	if _, err := env.d.WQ.CreateShare(ctx, dbgen.CreateShareParams{
+		ID: "shr_1", WorkspaceID: "ws_1", CreatedBy: user.ID, Label: "review",
+		TargetType: "asset", TargetID: "a1", AllowComments: 1,
+	}); err != nil {
+		t.Fatalf("create share: %v", err)
+	}
+	email := "reviewer@example.com"
+	for _, c := range []dbgen.CreateCommentParams{
+		{ID: "c1", ShareID: "shr_1", AssetID: "a1", AuthorName: "Ann", AuthorEmail: &email, Body: "Love it"},
+		{ID: "c2", ShareID: "shr_1", AssetID: "a2", AuthorName: "Bob", Body: "Other asset"},
+	} {
+		if _, err := env.d.WQ.CreateComment(ctx, c); err != nil {
+			t.Fatalf("create comment %s: %v", c.ID, err)
+		}
+	}
+
+	comments, err := svc.GetComments(ctx, "ws_1", "a1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(comments) != 1 {
+		t.Fatalf("expected 1 comment on a1, got %d: %+v", len(comments), comments)
+	}
+	got := comments[0]
+	if got.ID != "c1" || got.AssetID != "a1" || got.ShareID != "shr_1" || got.AuthorName != "Ann" || got.Body != "Love it" {
+		t.Errorf("unexpected comment: %+v", got)
+	}
+	if got.AuthorEmail == nil || *got.AuthorEmail != email {
+		t.Errorf("AuthorEmail: got %v, want %q", got.AuthorEmail, email)
 	}
 }
 
@@ -660,13 +703,26 @@ func TestAssetService_IsRebuildingVariants_OK(t *testing.T) {
 
 func TestAssetService_BatchVersionCounts_OK(t *testing.T) {
 	t.Parallel()
-	svc, _ := newAssetSvc(t)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1"})
+	v1 := fx.Version(t, env.d, fx.VersionOpts{ID: "a1_v1", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 1, NotCurrent: true})
+	v2 := fx.Version(t, env.d, fx.VersionOpts{ID: "a1_v2", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 2})
+	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v1.ID, WorkspaceID: "ws_1"})
+	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v2.ID, WorkspaceID: "ws_1"})
+	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v2.ID, WorkspaceID: "ws_1", Type: "image_crop"})
+
 	result, err := svc.BatchVersionCounts(context.Background(), []string{"a1", "a2"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result["a1"]; !ok {
-		t.Error("expected a1 in result")
+	want := int64(2)
+	if result["a1"] != want {
+		t.Errorf("a1: got %d, want %d", result["a1"], want)
+	}
+	// Assets without rows are absent from the map (read as zero).
+	if result["a2"] != 0 {
+		t.Errorf("a2: got %d, want 0", result["a2"])
 	}
 }
 
@@ -674,13 +730,27 @@ func TestAssetService_BatchVersionCounts_OK(t *testing.T) {
 
 func TestAssetService_BatchVariantCounts_OK(t *testing.T) {
 	t.Parallel()
-	svc, _ := newAssetSvc(t)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1"})
+	v1 := fx.Version(t, env.d, fx.VersionOpts{ID: "a1_v1", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 1, NotCurrent: true})
+	v2 := fx.Version(t, env.d, fx.VersionOpts{ID: "a1_v2", AssetID: "a1", WorkspaceID: "ws_1", VersionNum: 2})
+	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v1.ID, WorkspaceID: "ws_1"})
+	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v2.ID, WorkspaceID: "ws_1"})
+	fx.Variant(t, env.d, fx.VariantOpts{VersionID: v2.ID, WorkspaceID: "ws_1", Type: "image_crop"})
+
 	result, err := svc.BatchVariantCounts(context.Background(), []string{"a1", "a2"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result["a1"]; !ok {
-		t.Error("expected a1 in result")
+	// Only variants of the current version (a1_v2) count.
+	want := int64(2)
+	if result["a1"] != want {
+		t.Errorf("a1: got %d, want %d", result["a1"], want)
+	}
+	// Assets without rows are absent from the map (read as zero).
+	if result["a2"] != 0 {
+		t.Errorf("a2: got %d, want 0", result["a2"])
 	}
 }
 
@@ -688,17 +758,15 @@ func TestAssetService_BatchVariantCounts_OK(t *testing.T) {
 
 func TestAssetService_CountByIDs_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newAssetSvc(t)
-	repo.Seed(
-		repository.Asset{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"},
-		repository.Asset{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"},
-	)
+	svc, env := newAssetSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "a2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"})
 	n, err := svc.CountByIDs(context.Background(), "ws_1", []string{"a1", "a2", "a3"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// Memory repo counts how many IDs exist in the workspace
-	if n < 0 {
-		t.Errorf("expected non-negative count, got %d", n)
+	// a3 does not exist, so only a1 and a2 are counted.
+	if n != 2 {
+		t.Errorf("CountByIDs: got %d, want 2", n)
 	}
 }

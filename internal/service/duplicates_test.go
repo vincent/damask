@@ -4,49 +4,58 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/app"
+	"damask/server/internal/db"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
 const dupTestWorkspaceID = "ws_dup"
 
-func newDuplicateEnv(t *testing.T) (
-	service.DuplicateService,
-	*memory.AssetRepo,
-	*memory.RealVersionRepo,
-	*memory.RealWorkspaceRepo,
-	storage.Storage,
-) {
+// dupEnv is the real database behind a duplicate service, with workspace
+// dupTestWorkspaceID (duplicate detection "warn") created.
+type dupEnv struct {
+	d    *db.DB
+	st   app.Stores
+	stor storage.Storage
+}
+
+func newDuplicateEnv(t *testing.T) (service.DuplicateService, dupEnv) {
 	t.Helper()
-	assets := memory.NewAssetRepo()
-	versions := memory.NewRealVersionRepo()
-	workspaces := memory.NewRealWorkspaceRepo()
-	workspaces.Seed(repository.Workspace{ID: dupTestWorkspaceID, Name: "ws", DuplicateDetectionMode: "warn"})
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: dupTestWorkspaceID, DuplicateDetectionMode: "warn"})
 	stor, err := storage.NewAferoMemoryStorage()
 	if err != nil {
 		t.Fatalf("storage: %v", err)
 	}
-	svc := service.NewDuplicateService(versions, assets, workspaces, stor)
-	return svc, assets, versions, workspaces, stor
+	svc := service.NewDuplicateService(st.Version, st.Asset, st.Workspace, stor)
+	return svc, dupEnv{d: d, st: st, stor: stor}
 }
 
-func seedDupAsset(assets *memory.AssetRepo, assetID, filename string) {
-	assets.Seed(repository.Asset{
+func seedDupAsset(t *testing.T, env dupEnv, assetID, filename string) {
+	t.Helper()
+	fx.Asset(t, env.d, fx.AssetOpts{
 		ID: assetID, WorkspaceID: dupTestWorkspaceID,
-		OriginalFilename: filename, StorageKey: "k/" + assetID, MimeType: "image/jpeg",
+		OriginalFilename: filename, StorageKey: "k/" + assetID,
 	})
+}
+
+// seedDupVersion adds a version of an asset created with seedDupAsset.
+func seedDupVersion(t *testing.T, env dupEnv, o fx.VersionOpts) {
+	t.Helper()
+	if o.WorkspaceID == "" {
+		o.WorkspaceID = dupTestWorkspaceID
+	}
+	fx.Version(t, env.d, o)
 }
 
 func TestDuplicateService_FindDuplicate_NoMatch(t *testing.T) {
-	svc, assets, versions, _, _ := newDuplicateEnv(t)
-	seedDupAsset(assets, "ast_1", "a.jpg")
-	versions.Seed(repository.AssetVersion{
-		ID: "v1", AssetID: "ast_1", WorkspaceID: dupTestWorkspaceID, ContentHash: "hash-a", StorageKey: "k/ast_1",
-	})
+	svc, env := newDuplicateEnv(t)
+	seedDupAsset(t, env, "ast_1", "a.jpg")
+	seedDupVersion(t, env, fx.VersionOpts{ID: "v1", AssetID: "ast_1", ContentHash: "hash-a", StorageKey: "k/ast_1"})
 
 	dup, err := svc.FindDuplicate(context.Background(), dupTestWorkspaceID, "hash-b", "ast_new")
 	if err != nil {
@@ -58,12 +67,10 @@ func TestDuplicateService_FindDuplicate_NoMatch(t *testing.T) {
 }
 
 func TestDuplicateService_FindDuplicate_MatchesOtherAsset(t *testing.T) {
-	svc, assets, versions, _, stor := newDuplicateEnv(t)
-	seedDupAsset(assets, "ast_1", "existing.jpg")
-	versions.Seed(repository.AssetVersion{
-		ID: "v1", AssetID: "ast_1", WorkspaceID: dupTestWorkspaceID,
-		ContentHash: "hash-a", StorageKey: "k/ast_1", IsCurrent: true, CreatedAt: time.Now(),
-	})
+	svc, env := newDuplicateEnv(t)
+	stor := env.stor
+	seedDupAsset(t, env, "ast_1", "existing.jpg")
+	seedDupVersion(t, env, fx.VersionOpts{ID: "v1", AssetID: "ast_1", ContentHash: "hash-a", StorageKey: "k/ast_1"})
 	if err := stor.Put(context.Background(), "k/ast_1", strings.NewReader("bytes")); err != nil {
 		t.Fatalf("seed storage: %v", err)
 	}
@@ -84,11 +91,9 @@ func TestDuplicateService_FindDuplicate_MatchesOtherAsset(t *testing.T) {
 }
 
 func TestDuplicateService_FindDuplicate_ExcludesSelf(t *testing.T) {
-	svc, assets, versions, _, _ := newDuplicateEnv(t)
-	seedDupAsset(assets, "ast_1", "a.jpg")
-	versions.Seed(repository.AssetVersion{
-		ID: "v1", AssetID: "ast_1", WorkspaceID: dupTestWorkspaceID, ContentHash: "hash-a", StorageKey: "k/ast_1",
-	})
+	svc, env := newDuplicateEnv(t)
+	seedDupAsset(t, env, "ast_1", "a.jpg")
+	seedDupVersion(t, env, fx.VersionOpts{ID: "v1", AssetID: "ast_1", ContentHash: "hash-a", StorageKey: "k/ast_1"})
 
 	dup, err := svc.FindDuplicate(context.Background(), dupTestWorkspaceID, "hash-a", "ast_1")
 	if err != nil {
@@ -100,22 +105,16 @@ func TestDuplicateService_FindDuplicate_ExcludesSelf(t *testing.T) {
 }
 
 func TestDuplicateService_FindDuplicate_PrefersLiveOverDeleted(t *testing.T) {
-	svc, assets, versions, _, _ := newDuplicateEnv(t)
-	seedDupAsset(assets, "ast_deleted", "deleted.jpg")
-	seedDupAsset(assets, "ast_live", "live.jpg")
-	deletedAt := "deleted"
-	versions.Seed(
-		repository.AssetVersion{
-			ID: "v_deleted", AssetID: "ast_deleted", WorkspaceID: dupTestWorkspaceID,
-			ContentHash: "hash-a", StorageKey: "k/ast_deleted", DeletedAt: &deletedAt,
-			CreatedAt: time.Now().Add(-time.Hour),
-		},
-		repository.AssetVersion{
-			ID: "v_live", AssetID: "ast_live", WorkspaceID: dupTestWorkspaceID,
-			ContentHash: "hash-a", StorageKey: "k/ast_live", IsCurrent: true,
-			CreatedAt: time.Now(),
-		},
-	)
+	svc, env := newDuplicateEnv(t)
+	seedDupAsset(t, env, "ast_deleted", "deleted.jpg")
+	seedDupAsset(t, env, "ast_live", "live.jpg")
+	seedDupVersion(t, env, fx.VersionOpts{
+		ID: "v_deleted", AssetID: "ast_deleted", ContentHash: "hash-a", StorageKey: "k/ast_deleted",
+		NotCurrent: true, Deleted: true,
+	})
+	seedDupVersion(t, env, fx.VersionOpts{
+		ID: "v_live", AssetID: "ast_live", ContentHash: "hash-a", StorageKey: "k/ast_live",
+	})
 
 	dup, err := svc.FindDuplicate(context.Background(), dupTestWorkspaceID, "hash-a", "ast_new")
 	if err != nil {
@@ -130,12 +129,11 @@ func TestDuplicateService_FindDuplicate_PrefersLiveOverDeleted(t *testing.T) {
 }
 
 func TestDuplicateService_FindDuplicate_MatchesSoftDeletedOnly(t *testing.T) {
-	svc, assets, versions, _, _ := newDuplicateEnv(t)
-	seedDupAsset(assets, "ast_deleted", "deleted.jpg")
-	deletedAt := "deleted"
-	versions.Seed(repository.AssetVersion{
-		ID: "v_deleted", AssetID: "ast_deleted", WorkspaceID: dupTestWorkspaceID,
-		ContentHash: "hash-a", StorageKey: "k/ast_deleted", DeletedAt: &deletedAt,
+	svc, env := newDuplicateEnv(t)
+	seedDupAsset(t, env, "ast_deleted", "deleted.jpg")
+	seedDupVersion(t, env, fx.VersionOpts{
+		ID: "v_deleted", AssetID: "ast_deleted", ContentHash: "hash-a", StorageKey: "k/ast_deleted",
+		NotCurrent: true, Deleted: true,
 	})
 
 	dup, err := svc.FindDuplicate(context.Background(), dupTestWorkspaceID, "hash-a", "ast_new")
@@ -151,11 +149,10 @@ func TestDuplicateService_FindDuplicate_MatchesSoftDeletedOnly(t *testing.T) {
 }
 
 func TestDuplicateService_FindDuplicate_StorageUnavailable(t *testing.T) {
-	svc, assets, versions, _, _ := newDuplicateEnv(t)
-	seedDupAsset(assets, "ast_1", "a.jpg")
-	versions.Seed(repository.AssetVersion{
-		ID: "v1", AssetID: "ast_1", WorkspaceID: dupTestWorkspaceID,
-		ContentHash: "hash-a", StorageKey: "k/does-not-exist-in-storage",
+	svc, env := newDuplicateEnv(t)
+	seedDupAsset(t, env, "ast_1", "a.jpg")
+	seedDupVersion(t, env, fx.VersionOpts{
+		ID: "v1", AssetID: "ast_1", ContentHash: "hash-a", StorageKey: "k/does-not-exist-in-storage",
 	})
 
 	dup, err := svc.FindDuplicate(context.Background(), dupTestWorkspaceID, "hash-a", "ast_new")
@@ -171,10 +168,11 @@ func TestDuplicateService_FindDuplicate_StorageUnavailable(t *testing.T) {
 }
 
 func TestDuplicateService_FindDuplicate_ScopedToWorkspace(t *testing.T) {
-	svc, assets, versions, _, _ := newDuplicateEnv(t)
-	seedDupAsset(assets, "ast_other_ws", "a.jpg")
-	versions.Seed(repository.AssetVersion{
-		ID: "v1", AssetID: "ast_other_ws", WorkspaceID: "ws_other", ContentHash: "hash-a", StorageKey: "k/ast_other_ws",
+	svc, env := newDuplicateEnv(t)
+	other := fx.Workspace(t, env.d, fx.WorkspaceOpts{ID: "ws_other"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_other_ws", WorkspaceID: other.ID, OriginalFilename: "a.jpg"})
+	fx.Version(t, env.d, fx.VersionOpts{
+		ID: "v1", AssetID: "ast_other_ws", WorkspaceID: other.ID, ContentHash: "hash-a", StorageKey: "k/ast_other_ws",
 	})
 
 	dup, err := svc.FindDuplicate(context.Background(), dupTestWorkspaceID, "hash-a", "ast_new")
@@ -187,8 +185,9 @@ func TestDuplicateService_FindDuplicate_ScopedToWorkspace(t *testing.T) {
 }
 
 func TestDuplicateService_Mode_DefaultsToWarn(t *testing.T) {
-	svc, _, _, workspaces, _ := newDuplicateEnv(t)
-	workspaces.Seed(repository.Workspace{ID: "ws_empty_mode", Name: "ws"})
+	svc, env := newDuplicateEnv(t)
+	// No explicit mode: the column default applies.
+	fx.Workspace(t, env.d, fx.WorkspaceOpts{ID: "ws_empty_mode"})
 
 	mode, err := svc.Mode(context.Background(), "ws_empty_mode")
 	if err != nil {
@@ -200,8 +199,8 @@ func TestDuplicateService_Mode_DefaultsToWarn(t *testing.T) {
 }
 
 func TestDuplicateService_Mode_Off(t *testing.T) {
-	svc, _, _, workspaces, _ := newDuplicateEnv(t)
-	workspaces.Seed(repository.Workspace{ID: "ws_off", Name: "ws", DuplicateDetectionMode: "off"})
+	svc, env := newDuplicateEnv(t)
+	fx.Workspace(t, env.d, fx.WorkspaceOpts{ID: "ws_off", DuplicateDetectionMode: "off"})
 
 	mode, err := svc.Mode(context.Background(), "ws_off")
 	if err != nil {
@@ -213,8 +212,8 @@ func TestDuplicateService_Mode_Off(t *testing.T) {
 }
 
 func TestDuplicateService_Mode_Block(t *testing.T) {
-	svc, _, _, workspaces, _ := newDuplicateEnv(t)
-	workspaces.Seed(repository.Workspace{ID: "ws_block", Name: "ws", DuplicateDetectionMode: "block"})
+	svc, env := newDuplicateEnv(t)
+	fx.Workspace(t, env.d, fx.WorkspaceOpts{ID: "ws_block", DuplicateDetectionMode: "block"})
 
 	mode, err := svc.Mode(context.Background(), "ws_block")
 	if err != nil {

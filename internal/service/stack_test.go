@@ -5,29 +5,50 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/db"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
-func newStackSvc(t *testing.T) (service.StackService, *memory.AssetRepo) {
+// stackEnv is the real database and in-memory object storage behind a stack
+// service, with workspaces "ws_1" and "ws_A" created.
+type stackEnv struct {
+	d    *db.DB
+	st   app.Stores
+	stor storage.Storage
+}
+
+func newStackEnv(t *testing.T) stackEnv {
 	t.Helper()
-	assetRepo := memory.NewAssetRepo()
-	versionRepo := memory.NewRealVersionRepo()
-	variantRepo := memory.NewRealVariantRepo()
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_A"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
 	stor, err := storage.NewAferoMemoryStorage()
 	if err != nil {
 		t.Fatalf("storage: %v", err)
 	}
+	return stackEnv{d: d, st: st, stor: stor}
+}
+
+func (e stackEnv) service(stor storage.Storage) service.StackService {
 	// nil queue: EnqueueMerge tests that need the queue use their own setup
-	svc := service.NewStackService(assetRepo, versionRepo, variantRepo, stor, nil)
-	return svc, assetRepo
+	return service.NewStackService(e.st.Asset, e.st.Version, e.st.Variant, stor, nil)
+}
+
+func newStackSvc(t *testing.T) (service.StackService, stackEnv) {
+	t.Helper()
+	env := newStackEnv(t)
+	return env.service(env.stor), env
 }
 
 // -- ExportZip --
@@ -42,8 +63,8 @@ func TestStackService_ExportZip_EmptyIDs(t *testing.T) {
 }
 
 func TestStackService_ExportZip_AssetNotInWorkspace(t *testing.T) {
-	svc, assetRepo := newStackSvc(t)
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_A"})
+	svc, env := newStackSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_A"})
 
 	var buf bytes.Buffer
 	err := svc.ExportZip(context.Background(), "ws_B", service.ExportZipParams{
@@ -55,22 +76,11 @@ func TestStackService_ExportZip_AssetNotInWorkspace(t *testing.T) {
 }
 
 func TestStackService_ExportZip_OK(t *testing.T) {
-	assetRepo := memory.NewAssetRepo()
-	stor, _ := storage.NewAferoMemoryStorage()
+	svc, env := newStackSvc(t)
 
-	assetRepo.Seed(repository.Asset{
-		ID:               "ast_1",
-		WorkspaceID:      "ws_1",
-		OriginalFilename: "photo.jpg",
-	})
-
-	// Put a file in storage at a key we'll wire via the DB.
-	// Since NewStackService needs dbgen.Queries for GetCurrentVersion,
-	// and we don't have a real DB here, the export will log a "missing" file
-	// (version not found) and produce a zip with _missing_files.txt.
-	// That is the expected behavior when no version row exists.
-	_ = stor
-	svc := service.NewStackService(assetRepo, memory.NewRealVersionRepo(), memory.NewRealVariantRepo(), stor, nil)
+	// The asset has no version row, so the export logs a "missing" file and
+	// produces a zip with _missing_files.txt. That is the expected behavior.
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
 
 	var buf bytes.Buffer
 	err := svc.ExportZip(context.Background(), "ws_1", service.ExportZipParams{
@@ -114,8 +124,8 @@ func TestMergeParams_Validate_OK(t *testing.T) {
 // -- EnqueueMerge --
 
 func TestStackService_EnqueueMerge_AssetNotInWorkspace(t *testing.T) {
-	svc, assetRepo := newStackSvc(t)
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_A"})
+	svc, env := newStackSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_A"})
 
 	_, err := svc.EnqueueMerge(context.Background(), "ws_B", "user_1", service.MergeParams{
 		AssetIDs:   []string{"ast_1"},
@@ -127,8 +137,8 @@ func TestStackService_EnqueueMerge_AssetNotInWorkspace(t *testing.T) {
 }
 
 func TestStackService_EnqueueMerge_InvalidOutputType(t *testing.T) {
-	svc, assetRepo := newStackSvc(t)
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1"})
+	svc, env := newStackSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1"})
 
 	_, err := svc.EnqueueMerge(context.Background(), "ws_1", "user_1", service.MergeParams{
 		AssetIDs:   []string{"ast_1"},
@@ -142,26 +152,21 @@ func TestStackService_EnqueueMerge_InvalidOutputType(t *testing.T) {
 // -- ExportZip duplicate filename deduplication --
 
 func TestStackService_ExportZip_DuplicateFilenames(t *testing.T) {
-	assetRepo := memory.NewAssetRepo()
-	versionRepo := memory.NewRealVersionRepo()
-	stor, _ := storage.NewAferoMemoryStorage()
+	svc, env := newStackSvc(t)
+	stor := env.stor
 
-	assetRepo.Seed(
-		repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"},
-		repository.Asset{ID: "ast_2", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"},
-	)
-	versionRepo.Seed(
-		repository.AssetVersion{ID: "v1", AssetID: "ast_1", WorkspaceID: "ws_1", IsCurrent: true, StorageKey: "key1"},
-		repository.AssetVersion{ID: "v2", AssetID: "ast_2", WorkspaceID: "ws_1", IsCurrent: true, StorageKey: "key2"},
-	)
+	for i, id := range []string{"ast_1", "ast_2"} {
+		fx.Asset(t, env.d, fx.AssetOpts{ID: id, WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
+		fx.Version(t, env.d, fx.VersionOpts{
+			ID: fmt.Sprintf("v%d", i+1), AssetID: id, WorkspaceID: "ws_1", StorageKey: fmt.Sprintf("key%d", i+1),
+		})
+	}
 	if err := stor.Put(t.Context(), "key1", strings.NewReader("data1")); err != nil {
 		t.Fatalf("stor.Put key1: %v", err)
 	}
 	if err := stor.Put(t.Context(), "key2", strings.NewReader("data2")); err != nil {
 		t.Fatalf("stor.Put key2: %v", err)
 	}
-
-	svc := service.NewStackService(assetRepo, versionRepo, memory.NewRealVariantRepo(), stor, nil)
 
 	var buf bytes.Buffer
 	if err := svc.ExportZip(context.Background(), "ws_1", service.ExportZipParams{
@@ -192,10 +197,8 @@ func TestStackService_ExportZip_DuplicateFilenames(t *testing.T) {
 
 func TestStackService_ExportZip_FilenameDefault(t *testing.T) {
 	// Passing a blank filename should not cause a panic or error (default applied internally).
-	assetRepo := memory.NewAssetRepo()
-	stor, _ := storage.NewAferoMemoryStorage()
-	assetRepo.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "f.jpg"})
-	svc := service.NewStackService(assetRepo, memory.NewRealVersionRepo(), memory.NewRealVariantRepo(), stor, nil)
+	svc, env := newStackSvc(t)
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "f.jpg"})
 
 	var buf bytes.Buffer
 	err := svc.ExportZip(context.Background(), "ws_1", service.ExportZipParams{
@@ -226,20 +229,16 @@ func (c *cancelAfterNGets) Get(ctx context.Context, key string) (io.ReadCloser, 
 }
 
 func TestStackService_ExportZip_AbortsOnContextCancellation(t *testing.T) {
-	assetRepo := memory.NewAssetRepo()
-	versionRepo := memory.NewRealVersionRepo()
-	stor, _ := storage.NewAferoMemoryStorage()
+	env := newStackEnv(t)
+	stor := env.stor
 
-	assetRepo.Seed(
-		repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg"},
-		repository.Asset{ID: "ast_2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg"},
-		repository.Asset{ID: "ast_3", WorkspaceID: "ws_1", OriginalFilename: "c.jpg"},
-	)
-	versionRepo.Seed(
-		repository.AssetVersion{ID: "v1", AssetID: "ast_1", WorkspaceID: "ws_1", IsCurrent: true, StorageKey: "key1"},
-		repository.AssetVersion{ID: "v2", AssetID: "ast_2", WorkspaceID: "ws_1", IsCurrent: true, StorageKey: "key2"},
-		repository.AssetVersion{ID: "v3", AssetID: "ast_3", WorkspaceID: "ws_1", IsCurrent: true, StorageKey: "key3"},
-	)
+	for i, name := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		id := fmt.Sprintf("ast_%d", i+1)
+		fx.Asset(t, env.d, fx.AssetOpts{ID: id, WorkspaceID: "ws_1", OriginalFilename: name})
+		fx.Version(t, env.d, fx.VersionOpts{
+			ID: fmt.Sprintf("v%d", i+1), AssetID: id, WorkspaceID: "ws_1", StorageKey: fmt.Sprintf("key%d", i+1),
+		})
+	}
 	for _, k := range []string{"key1", "key2", "key3"} {
 		if err := stor.Put(t.Context(), k, strings.NewReader("data")); err != nil {
 			t.Fatalf("stor.Put %s: %v", k, err)
@@ -248,7 +247,7 @@ func TestStackService_ExportZip_AbortsOnContextCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	wrapped := &cancelAfterNGets{Storage: stor, cancel: cancel, n: 1}
-	svc := service.NewStackService(assetRepo, versionRepo, memory.NewRealVariantRepo(), wrapped, nil)
+	svc := env.service(wrapped)
 
 	var buf bytes.Buffer
 	err := svc.ExportZip(ctx, "ws_1", service.ExportZipParams{
