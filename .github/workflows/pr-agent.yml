@@ -23,7 +23,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Z.AI (GLM) via LiteLLM; no OPENAI_KEY needed.
           config.model: "zai/glm-5.3"
-          config.reasoning_effort: "high"
+          # "high" only for small PRs (<= 500 changed lines); larger PRs and
+          # comment-triggered runs use "medium" so the job stays within the timeout.
+          config.reasoning_effort: ${{ (github.event.pull_request && (github.event.pull_request.additions + github.event.pull_request.deletions) <= 500) && 'high' || 'medium' }}
           config.fallback_models: '[]'
           ZAI.KEY: ${{ secrets.ZAI_API_KEY }}
           github_action_config.auto_review: "true"
