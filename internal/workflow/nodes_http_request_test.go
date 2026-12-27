@@ -14,7 +14,8 @@ import (
 	"damask/server/internal/jobspec"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb/fx"
 	"damask/server/internal/webhook"
 )
 
@@ -123,7 +124,7 @@ func TestGraphValidate_RejectsBadHTTPRequestConfig(t *testing.T) {
 
 type httpFlowEnv struct {
 	exec  *Executor
-	runs  *memory.WorkflowRunRepo
+	runs  repository.WorkflowRunRepository
 	queue *recordingQueue
 	seen  *[]map[string]any
 }
@@ -150,13 +151,13 @@ func newHTTPFlow(t *testing.T, nodeCfg string) httpFlowEnv {
 		t.Fatalf("graph invalid: %v", err)
 	}
 
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	workflows.Seed(repository.Workflow{
-		ID: "wf_1", WorkspaceID: "ws_1", Name: "Hook", Enabled: true,
+	d := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{
+		ID: "wf_1", WorkspaceID: "ws_1", Name: "Hook",
 		TriggerType: "trigger.manual", Graph: graph, CreatedBy: "usr_1",
 	})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", Status: "pending",
 		TriggerData: `{"asset_id":"asset 1","filename":"cat \"1\".png"}`, Context: `{}`,
 	})
@@ -306,10 +307,10 @@ func TestHTTPRequestNode_SettleFailureWithoutErrorPortFailsRun(t *testing.T) {
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
 		`{"id":"http","type":"action.http_request","config":{"url":"https://hooks.example.com"}}],` +
 		`"edges":[{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"}]}`
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	workflows.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	d := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{}`, Context: `{}`,
 	})
 	q := &recordingQueue{}
@@ -459,10 +460,10 @@ func TestHTTPRequestNode_ConvergingBranchesSettleTheirOwnStep(t *testing.T) {
 		`{"from_node":"fan","from_port":"out","to_node":"b","to_port":"in"},` +
 		`{"from_node":"a","from_port":"out","to_node":"http","to_port":"in"},` +
 		`{"from_node":"b","from_port":"out","to_node":"http","to_port":"in"}]}`
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	workflows.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	d := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{}`, Context: `{}`,
 	})
 	q := &recordingQueue{}
@@ -614,10 +615,10 @@ func TestHTTPRequestNode_FastSettlementIsNotOverwrittenByProvisionalCompletion(t
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
 		`{"id":"http","type":"action.http_request","config":{"url":"https://hooks.example.com"}}],` +
 		`"edges":[{"from_node":"trigger","from_port":"out","to_node":"http","to_port":"in"}]}`
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	workflows.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	d := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
+	fx.Workflow(t, d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", Graph: graph, TriggerType: "trigger.manual"})
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID: "run_1", WorkflowID: "wf_1", WorkspaceID: "ws_1", TriggerData: `{}`, Context: `{}`,
 	})
 	q := &recordingQueue{}

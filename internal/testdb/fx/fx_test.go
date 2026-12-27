@@ -94,3 +94,29 @@ func TestVariant_ThumbnailAndCreatedAt(t *testing.T) {
 		t.Errorf("created_at: got %q", got.CreatedAt)
 	}
 }
+
+func TestWorkflowAndRun_Defaults(t *testing.T) {
+	d := testdb.New(t)
+	run := fx.WorkflowRun(t, d, fx.WorkflowRunOpts{})
+
+	var status, wfID string
+	var enabled int
+	err := d.Reader.QueryRowContext(t.Context(),
+		`SELECT r.status, w.id, w.enabled FROM workflow_runs r JOIN workflows w ON w.id = r.workflow_id WHERE r.id = ?`,
+		run).Scan(&status, &wfID, &enabled)
+	if err != nil {
+		t.Fatalf("run and its parent workflow not inserted: %v", err)
+	}
+	if status != "pending" || enabled != 1 {
+		t.Errorf("defaults: status=%q enabled=%d, want pending and enabled", status, enabled)
+	}
+
+	off := fx.Workflow(t, d, fx.WorkflowOpts{Disabled: true})
+	if err = d.Reader.QueryRowContext(t.Context(), `SELECT enabled FROM workflows WHERE id = ?`, off.ID).
+		Scan(&enabled); err != nil {
+		t.Fatal(err)
+	}
+	if enabled != 0 {
+		t.Errorf("Disabled workflow has enabled=%d", enabled)
+	}
+}

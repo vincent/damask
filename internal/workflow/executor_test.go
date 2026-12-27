@@ -7,13 +7,28 @@ import (
 	"testing"
 
 	"damask/server/internal/audit"
+	"damask/server/internal/db"
 	"damask/server/internal/events"
 	"damask/server/internal/mail"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
 
 	"github.com/gofiber/fiber/v3"
 )
+
+// newWorkflowDB returns a real test database holding the workspaces ws_1, ws_a
+// and ws_b and the user usr_1 that the workflow tests refer to by ID.
+func newWorkflowDB(t *testing.T) *db.DB {
+	t.Helper()
+	d := testdb.New(t)
+	for _, id := range []string{"ws_1", "ws_a", "ws_b"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	fx.User(t, d, fx.UserOpts{ID: "usr_1"})
+	return d
+}
 
 type testHub struct {
 	published []events.Event
@@ -97,25 +112,24 @@ func (f failingNode) Execute(context.Context, *RunContext, json.RawMessage) (str
 func TestExecutorReportsRunFailures(t *testing.T) {
 	Register(failingNode{}.Schema(), func(Deps) Node { return failingNode{} })
 
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
+	d := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
 	hub := &testHub{}
 	auditWriter := &testAuditWriter{}
 	mailer := &testMailer{}
 
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{},"position":{"x":0,"y":0}},{"id":"fail","type":"action.fail_test","config":{},"position":{"x":1,"y":1}}],"edges":[{"from_node":"trigger","from_port":"out","to_node":"fail","to_port":"in"}]}`
 
-	workflows.Seed(repository.Workflow{
+	fx.Workflow(t, d, fx.WorkflowOpts{
 		ID:                   "wf_1",
 		WorkspaceID:          "ws_1",
 		Name:                 "Failure Workflow",
-		Enabled:              true,
 		TriggerType:          "trigger.manual",
 		Graph:                graph,
 		NotifyOnFailureEmail: "ops@example.com",
 		CreatedBy:            "usr_1",
 	})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID:          "run_1",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_1",
@@ -169,25 +183,24 @@ func TestExecutorReportsRunFailures(t *testing.T) {
 }
 
 func TestExecutorFailAt_MarksRunFailed(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
+	d := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
 	hub := &testHub{}
 	auditWriter := &testAuditWriter{}
 	mailer := &testMailer{}
 
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`
 
-	workflows.Seed(repository.Workflow{
+	fx.Workflow(t, d, fx.WorkflowOpts{
 		ID:                   "wf_1",
 		WorkspaceID:          "ws_1",
 		Name:                 "Continuation Workflow",
-		Enabled:              true,
 		TriggerType:          "trigger.manual",
 		Graph:                graph,
 		NotifyOnFailureEmail: "ops@example.com",
 		CreatedBy:            "usr_1",
 	})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID:          "run_1",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_1",
@@ -236,25 +249,24 @@ func TestExecutorFailAt_MarksRunFailed(t *testing.T) {
 }
 
 func TestExecutorFailAt_NoOpIfAlreadyFinalized(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
+	d := newWorkflowDB(t)
+	workflows, runs := reposqlc.NewWorkflowRepo(d), reposqlc.NewWorkflowRunRepo(d)
 	hub := &testHub{}
 	auditWriter := &testAuditWriter{}
 	mailer := &testMailer{}
 
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`
 
-	workflows.Seed(repository.Workflow{
+	fx.Workflow(t, d, fx.WorkflowOpts{
 		ID:                   "wf_1",
 		WorkspaceID:          "ws_1",
 		Name:                 "Continuation Workflow",
-		Enabled:              true,
 		TriggerType:          "trigger.manual",
 		Graph:                graph,
 		NotifyOnFailureEmail: "ops@example.com",
 		CreatedBy:            "usr_1",
 	})
-	_, _ = runs.Create(context.Background(), repository.CreateWorkflowRunParams{
+	fx.WorkflowRun(t, d, fx.WorkflowRunOpts{
 		ID:          "run_1",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_1",

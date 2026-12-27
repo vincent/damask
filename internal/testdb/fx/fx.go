@@ -346,3 +346,87 @@ func Variant(t testing.TB, d *db.DB, o VariantOpts) dbgen.Variant {
 	}
 	return row
 }
+
+// WorkflowOpts configures [Workflow].
+type WorkflowOpts struct {
+	ID                   string
+	WorkspaceID          string // created when empty
+	Name                 string // default "Test Workflow"
+	Disabled             bool   // workflows are enabled by default
+	TriggerType          string // default "trigger.manual"
+	TriggerConfig        string // default "{}"
+	Graph                string // default: a lone manual trigger
+	NotifyOnFailureEmail string
+	CreatedBy            string // a user is created when empty
+}
+
+// Workflow inserts a workflow. The workflow repository writes raw SQL rather
+// than sqlc queries, so this does too.
+func Workflow(t testing.TB, d *db.DB, o WorkflowOpts) WorkflowRow {
+	t.Helper()
+	if o.WorkspaceID == "" {
+		o.WorkspaceID = Workspace(t, d, WorkspaceOpts{}).ID
+	}
+	if o.CreatedBy == "" {
+		o.CreatedBy = User(t, d, UserOpts{}).ID
+	}
+	wid := id(o.ID, "wf")
+	enabled := 1
+	if o.Disabled {
+		enabled = 0
+	}
+	row := WorkflowRow{
+		ID:          wid,
+		WorkspaceID: o.WorkspaceID,
+		Name:        orDefault(o.Name, "Test Workflow"),
+		TriggerType: orDefault(o.TriggerType, "trigger.manual"),
+		Graph: orDefault(o.Graph,
+			`{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}}],"edges":[]}`),
+	}
+	_, err := d.Writer.ExecContext(t.Context(),
+		`INSERT INTO workflows (id, workspace_id, name, enabled, trigger_type, trigger_config, graph, `+
+			`notify_on_failure_email, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		row.ID, row.WorkspaceID, row.Name, enabled, row.TriggerType, orDefault(o.TriggerConfig, "{}"),
+		row.Graph, o.NotifyOnFailureEmail, o.CreatedBy)
+	if err != nil {
+		t.Fatalf("fx.Workflow: %v", err)
+	}
+	return row
+}
+
+// WorkflowRow is the subset of a workflow row [Workflow] returns.
+type WorkflowRow struct {
+	ID, WorkspaceID, Name, TriggerType, Graph string
+}
+
+// WorkflowRunOpts configures [WorkflowRun].
+type WorkflowRunOpts struct {
+	ID          string
+	WorkflowID  string // created when empty
+	WorkspaceID string // required when WorkflowID is given
+	Status      string // default "pending"
+	TriggerData string // default "{}"
+	Context     string // default "{}"
+}
+
+// WorkflowRun inserts a workflow run and returns its ID.
+func WorkflowRun(t testing.TB, d *db.DB, o WorkflowRunOpts) string {
+	t.Helper()
+	switch {
+	case o.WorkflowID == "":
+		w := Workflow(t, d, WorkflowOpts{WorkspaceID: o.WorkspaceID})
+		o.WorkflowID, o.WorkspaceID = w.ID, w.WorkspaceID
+	case o.WorkspaceID == "":
+		t.Fatalf("fx.WorkflowRun: WorkspaceID is required when WorkflowID is given")
+	}
+	rid := id(o.ID, "run")
+	_, err := d.Writer.ExecContext(t.Context(),
+		`INSERT INTO workflow_runs (id, workflow_id, workspace_id, status, trigger_data, context) `+
+			`VALUES (?, ?, ?, ?, ?, ?)`,
+		rid, o.WorkflowID, o.WorkspaceID, orDefault(o.Status, "pending"),
+		orDefault(o.TriggerData, "{}"), orDefault(o.Context, "{}"))
+	if err != nil {
+		t.Fatalf("fx.WorkflowRun: %v", err)
+	}
+	return rid
+}
