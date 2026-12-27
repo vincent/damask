@@ -6,12 +6,15 @@ import (
 	"errors"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
+	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 	"damask/server/internal/testutil/mockservice"
 	"damask/server/internal/workflow"
 
@@ -38,42 +41,38 @@ func (f *fakeJobQueue) Stop()                 {}
 
 const autoTagTestWorkspaceID = "ws_1"
 
-// newAutoTagEnv wires an AutoTagService against memory repos with tags stubbed by a mock.
-func newAutoTagEnv(t *testing.T, tags service.TagService) (
-	service.AutoTagService,
-	*memory.AssetRepo,
-	*memory.AutoTagSuggestionMemoryRepo,
-) {
+// newAutoTagEnv wires an AutoTagService against the production repositories
+// on a fresh SQLite database (workspace "ws_1" exists), with tags stubbed by a mock.
+func newAutoTagEnv(t *testing.T, tags service.TagService) (service.AutoTagService, *db.DB, app.Stores) {
 	t.Helper()
-	assets := memory.NewAssetRepo()
-	workspaces := memory.NewRealWorkspaceRepo()
-	suggestions := memory.NewAutoTagSuggestionRepo()
-	workspaces.Seed(repository.Workspace{ID: autoTagTestWorkspaceID, Name: "ws"})
-	svc := service.NewAutoTagService(assets, workspaces, suggestions, nil, tags, nil)
-	return svc, assets, suggestions
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: autoTagTestWorkspaceID, Name: "ws"})
+	svc := service.NewAutoTagService(st.Asset, st.Workspace, st.AutoTagSug, nil, tags, nil)
+	return svc, d, st
 }
 
-func seedAutoTagAsset(assets *memory.AssetRepo, assetID string) {
-	assets.Seed(repository.Asset{
-		ID: assetID, WorkspaceID: autoTagTestWorkspaceID,
-		OriginalFilename: "photo.jpg", StorageKey: "k/" + assetID, MimeType: "image/jpeg",
-	})
+func seedAutoTagAsset(t *testing.T, d *db.DB, assetID string) {
+	t.Helper()
+	fx.Asset(t, d, fx.AssetOpts{ID: assetID, WorkspaceID: autoTagTestWorkspaceID})
 }
 
 //nolint:unparam // assetID kept general; every current test case happens to use the same asset.
-func seedAutoTagSuggestion(suggestions *memory.AutoTagSuggestionMemoryRepo, assetID, tagName string) string {
+func seedAutoTagSuggestion(t *testing.T, st app.Stores, assetID, tagName string) string {
+	t.Helper()
 	id := uuid.NewString()
-	suggestions.Seed(repository.AutoTagSuggestion{
+	if _, err := st.AutoTagSug.Create(t.Context(), repository.CreateAutoTagSuggestionParams{
 		ID: id, WorkspaceID: autoTagTestWorkspaceID, AssetID: assetID, TagName: tagName,
-	})
+	}); err != nil {
+		t.Fatalf("seed suggestion: %v", err)
+	}
 	return id
 }
 
 func TestAutoTagService_AcceptSuggestion_AssetMismatch_ReturnsNotFound(t *testing.T) {
-	svc, assets, suggestions := newAutoTagEnv(t, mockservice.NewTagService())
-	seedAutoTagAsset(assets, "ast_1")
-	seedAutoTagAsset(assets, "ast_2")
-	sugID := seedAutoTagSuggestion(suggestions, "ast_1", "hero")
+	svc, d, st := newAutoTagEnv(t, mockservice.NewTagService())
+	seedAutoTagAsset(t, d, "ast_1")
+	seedAutoTagAsset(t, d, "ast_2")
+	sugID := seedAutoTagSuggestion(t, st, "ast_1", "hero")
 
 	_, err := svc.AcceptSuggestion(context.Background(), autoTagTestWorkspaceID, "ast_2", sugID)
 	if !errors.Is(err, apperr.ErrNotFound) {
@@ -82,10 +81,10 @@ func TestAutoTagService_AcceptSuggestion_AssetMismatch_ReturnsNotFound(t *testin
 }
 
 func TestAutoTagService_DismissSuggestion_AssetMismatch_ReturnsNotFound(t *testing.T) {
-	svc, assets, suggestions := newAutoTagEnv(t, mockservice.NewTagService())
-	seedAutoTagAsset(assets, "ast_1")
-	seedAutoTagAsset(assets, "ast_2")
-	sugID := seedAutoTagSuggestion(suggestions, "ast_1", "hero")
+	svc, d, st := newAutoTagEnv(t, mockservice.NewTagService())
+	seedAutoTagAsset(t, d, "ast_1")
+	seedAutoTagAsset(t, d, "ast_2")
+	sugID := seedAutoTagSuggestion(t, st, "ast_1", "hero")
 
 	err := svc.DismissSuggestion(context.Background(), autoTagTestWorkspaceID, "ast_2", sugID)
 	if !errors.Is(err, apperr.ErrNotFound) {
@@ -94,8 +93,8 @@ func TestAutoTagService_DismissSuggestion_AssetMismatch_ReturnsNotFound(t *testi
 }
 
 func TestAutoTagService_EnqueueForWorkflow_InvalidMode(t *testing.T) {
-	svc, assets, _ := newAutoTagEnv(t, mockservice.NewTagService())
-	seedAutoTagAsset(assets, "ast_1")
+	svc, d, _ := newAutoTagEnv(t, mockservice.NewTagService())
+	seedAutoTagAsset(t, d, "ast_1")
 
 	err := svc.EnqueueForWorkflow(context.Background(), autoTagTestWorkspaceID, "ast_1", "bogus", nil)
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -104,10 +103,10 @@ func TestAutoTagService_EnqueueForWorkflow_InvalidMode(t *testing.T) {
 }
 
 func TestAutoTagService_EnqueueForWorkflow_NonTaggableMime(t *testing.T) {
-	svc, assets, _ := newAutoTagEnv(t, mockservice.NewTagService())
-	assets.Seed(repository.Asset{
+	svc, d, _ := newAutoTagEnv(t, mockservice.NewTagService())
+	fx.Asset(t, d, fx.AssetOpts{
 		ID: "ast_zip", WorkspaceID: autoTagTestWorkspaceID,
-		OriginalFilename: "archive.zip", StorageKey: "k/ast_zip", MimeType: "application/zip",
+		OriginalFilename: "archive.zip", MimeType: "application/zip",
 	})
 
 	err := svc.EnqueueForWorkflow(context.Background(), autoTagTestWorkspaceID, "ast_zip", "pending", nil)
@@ -117,14 +116,12 @@ func TestAutoTagService_EnqueueForWorkflow_NonTaggableMime(t *testing.T) {
 }
 
 func TestAutoTagService_EnqueueForWorkflow_EnqueuesWithContinuation(t *testing.T) {
-	assets := memory.NewAssetRepo()
-	workspaces := memory.NewRealWorkspaceRepo()
-	suggestions := memory.NewAutoTagSuggestionRepo()
-	workspaces.Seed(repository.Workspace{ID: autoTagTestWorkspaceID, Name: "ws"})
-	seedAutoTagAsset(assets, "ast_1")
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: autoTagTestWorkspaceID, Name: "ws"})
+	seedAutoTagAsset(t, d, "ast_1")
 
 	q := &fakeJobQueue{}
-	svc := service.NewAutoTagService(assets, workspaces, suggestions, q, mockservice.NewTagService(), nil)
+	svc := service.NewAutoTagService(st.Asset, st.Workspace, st.AutoTagSug, q, mockservice.NewTagService(), nil)
 
 	cont := &workflow.NodeContinuation{
 		RunID: "run_1", NodeID: "n1", WorkflowID: "wf_1", WorkspaceID: autoTagTestWorkspaceID,
@@ -168,11 +165,11 @@ func TestAutoTagService_AcceptAll_ContinuesPastPerItemErrors(t *testing.T) {
 		}
 		return &service.TagDTO{Name: tagName}, nil
 	}
-	svc, assets, suggestions := newAutoTagEnv(t, tags)
-	seedAutoTagAsset(assets, "ast_1")
-	seedAutoTagSuggestion(suggestions, "ast_1", "ok-tag-1")
-	seedAutoTagSuggestion(suggestions, "ast_1", "bad-tag")
-	seedAutoTagSuggestion(suggestions, "ast_1", "ok-tag-2")
+	svc, d, st := newAutoTagEnv(t, tags)
+	seedAutoTagAsset(t, d, "ast_1")
+	seedAutoTagSuggestion(t, st, "ast_1", "ok-tag-1")
+	seedAutoTagSuggestion(t, st, "ast_1", "bad-tag")
+	seedAutoTagSuggestion(t, st, "ast_1", "ok-tag-2")
 
 	accepted, err := svc.AcceptAll(context.Background(), autoTagTestWorkspaceID, "ast_1")
 	if err != nil {
@@ -182,7 +179,7 @@ func TestAutoTagService_AcceptAll_ContinuesPastPerItemErrors(t *testing.T) {
 		t.Fatalf("expected 2 accepted, got %d", accepted)
 	}
 
-	remaining, err := suggestions.List(context.Background(), autoTagTestWorkspaceID, "ast_1")
+	remaining, err := st.AutoTagSug.List(context.Background(), autoTagTestWorkspaceID, "ast_1")
 	if err != nil {
 		t.Fatalf("list remaining: %v", err)
 	}
@@ -196,10 +193,10 @@ func TestAutoTagService_AcceptAll_AllFail_ReturnsError(t *testing.T) {
 	tags.AddToAssetFn = func(_ context.Context, _, _, _ string) (*service.TagDTO, error) {
 		return nil, errors.New("boom")
 	}
-	svc, assets, suggestions := newAutoTagEnv(t, tags)
-	seedAutoTagAsset(assets, "ast_1")
-	seedAutoTagSuggestion(suggestions, "ast_1", "bad-tag-1")
-	seedAutoTagSuggestion(suggestions, "ast_1", "bad-tag-2")
+	svc, d, st := newAutoTagEnv(t, tags)
+	seedAutoTagAsset(t, d, "ast_1")
+	seedAutoTagSuggestion(t, st, "ast_1", "bad-tag-1")
+	seedAutoTagSuggestion(t, st, "ast_1", "bad-tag-2")
 
 	accepted, err := svc.AcceptAll(context.Background(), autoTagTestWorkspaceID, "ast_1")
 	if err == nil {
@@ -215,9 +212,13 @@ func TestAutoTagService_AcceptAll_AllFail_ReturnsError(t *testing.T) {
 
 func TestAutoTagSuggestionRepository_CrossWorkspaceIsolation(t *testing.T) {
 	ctx := context.Background()
-	repo := memory.NewAutoTagSuggestionRepo()
+	d, st := stores.New(t)
+	repo := st.AutoTagSug
 
 	wsA, wsB := "ws-a", "ws-b"
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: wsA})
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: wsB})
+	fx.Asset(t, d, fx.AssetOpts{ID: "asset-1", WorkspaceID: wsA})
 	sug, err := repo.Create(ctx, repository.CreateAutoTagSuggestionParams{
 		ID: "sug-1", WorkspaceID: wsA, AssetID: "asset-1", TagName: "hero",
 	})
@@ -231,14 +232,32 @@ func TestAutoTagSuggestionRepository_CrossWorkspaceIsolation(t *testing.T) {
 	if _, getErr := repo.Get(ctx, wsB, sug.ID); !errors.Is(getErr, apperr.ErrNotFound) {
 		t.Errorf("Get cross-workspace: expected ErrNotFound, got %v", getErr)
 	}
-	if delErr := repo.Delete(ctx, wsB, sug.ID); !errors.Is(delErr, apperr.ErrNotFound) {
-		t.Errorf("Delete cross-workspace: expected ErrNotFound, got %v", delErr)
+	// The real Delete is a workspace-scoped no-op (callers Get first, which
+	// is what reports not-found); it must not remove another workspace's row.
+	if delErr := repo.Delete(ctx, wsB, sug.ID); delErr != nil {
+		t.Errorf("Delete cross-workspace: unexpected error %v", delErr)
 	}
 	if delByAssetErr := repo.DeleteByAsset(ctx, wsB, "asset-1"); delByAssetErr != nil {
 		t.Errorf("DeleteByAsset cross-workspace: unexpected error %v", delByAssetErr)
 	}
-	// Sanity: DeleteByAsset on the wrong workspace must not have removed it.
+	// Sanity: neither cross-workspace delete may have removed it.
 	if _, getErr := repo.Get(ctx, wsA, sug.ID); getErr != nil {
-		t.Errorf("Get same-workspace after cross-workspace DeleteByAsset: unexpected error %v", getErr)
+		t.Errorf("Get same-workspace after cross-workspace deletes: unexpected error %v", getErr)
+	}
+}
+
+// Suggestions reference assets with ON DELETE CASCADE: removing the asset must
+// remove its pending suggestions.
+func TestAutoTagSuggestionRepository_CascadesWithAsset(t *testing.T) {
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: autoTagTestWorkspaceID})
+	seedAutoTagAsset(t, d, "ast_1")
+	sugID := seedAutoTagSuggestion(t, st, "ast_1", "hero")
+
+	if _, err := d.Writer.ExecContext(t.Context(), `DELETE FROM assets WHERE id = ?`, "ast_1"); err != nil {
+		t.Fatalf("delete asset: %v", err)
+	}
+	if _, err := st.AutoTagSug.Get(t.Context(), autoTagTestWorkspaceID, sugID); !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("Get after asset delete: got %v, want ErrNotFound", err)
 	}
 }

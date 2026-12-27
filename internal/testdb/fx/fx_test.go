@@ -148,3 +148,24 @@ func TestMemberAndEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestUser_OptionalColumns(t *testing.T) {
+	d := testdb.New(t)
+
+	plain := fx.User(t, d, fx.UserOpts{})
+	if plain.AuthMethods != `["password"]` || plain.PendingEmail != nil || plain.AvatarStorageKey != nil {
+		t.Fatalf("defaults wrong: %+v", plain)
+	}
+
+	pending, avatar := "new@example.com", "avatars/u.webp"
+	u := fx.User(t, d, fx.UserOpts{AuthMethods: "[]", PendingEmail: &pending, AvatarStorageKey: &avatar})
+	if u.AuthMethods != "[]" {
+		t.Errorf("AuthMethods = %q, want []", u.AuthMethods)
+	}
+	if u.PendingEmail == nil || *u.PendingEmail != pending {
+		t.Errorf("PendingEmail = %v, want %q", u.PendingEmail, pending)
+	}
+	if u.AvatarStorageKey == nil || *u.AvatarStorageKey != avatar {
+		t.Errorf("AvatarStorageKey = %v, want %q", u.AvatarStorageKey, avatar)
+	}
+}

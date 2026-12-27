@@ -6,37 +6,50 @@ import (
 	"testing"
 
 	"damask/server/internal/apperr"
+	"damask/server/internal/db"
 	"damask/server/internal/mail"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 
 	"github.com/google/uuid"
 )
 
 const testAppSecret = "test-app-secret-for-tests!!"
 
-// ingressTestEnv holds memory repos + a seeded workspace/user for ingress tests.
+// ingressTestEnv holds the production repos over a fresh SQLite database plus
+// an existing workspace and user for ingress tests.
 type ingressTestEnv struct {
-	repo        *memory.IngressMemoryRepo
+	d           *db.DB
+	repo        repository.IngressRepository
 	svc         service.IngressService
 	workspaceID string
 	userID      string
 }
 
-// newIngressEnv wires an IngressService against memory repos with a seeded user.
+// newIngressEnv wires an IngressService against the real repositories.
 func newIngressEnv(t *testing.T) *ingressTestEnv {
 	t.Helper()
-	wsID := uuid.NewString()
-	userID := uuid.NewString()
+	d, st := stores.New(t)
+	ws := fx.Workspace(t, d, fx.WorkspaceOpts{})
+	user := fx.User(t, d, fx.UserOpts{Name: "test"})
 
-	users := memory.NewRealUserRepo()
-	users.Seed(repository.User{ID: userID, Email: userID + "@test.com", Name: "test"})
-
-	repo := memory.NewIngressRepo()
 	mailer := mail.NewMailer(&mail.Config{})
-	svc := service.NewIngressService(repo, users, testAppSecret, nil, mailer)
-	return &ingressTestEnv{repo: repo, svc: svc, workspaceID: wsID, userID: userID}
+	svc := service.NewIngressService(st.Ingress, st.User, testAppSecret, nil, mailer)
+	return &ingressTestEnv{d: d, repo: st.Ingress, svc: svc, workspaceID: ws.ID, userID: user.ID}
+}
+
+// seedIngressLog inserts an ingress_log row; no repository method creates one
+// (the poller writes them through its own queries).
+func seedIngressLog(t *testing.T, d *db.DB, e repository.IngressLogEntry) {
+	t.Helper()
+	_, err := d.Writer.ExecContext(t.Context(),
+		`INSERT INTO ingress_log (id, source_id, remote_id, filename, status) VALUES (?, ?, ?, ?, ?)`,
+		e.ID, e.SourceID, e.RemoteID, e.Filename, e.Status)
+	if err != nil {
+		t.Fatalf("seed ingress log: %v", err)
+	}
 }
 
 // seedSource creates an ingress source via the service.
@@ -352,7 +365,7 @@ func TestIngressService_RetryLogEntry_InvalidStatus(t *testing.T) {
 
 	// Seed a log entry directly on the repo, already marked "imported".
 	entryID := uuid.NewString()
-	env.repo.SeedLogEntry(repository.IngressLogEntry{
+	seedIngressLog(t, env.d, repository.IngressLogEntry{
 		ID:       entryID,
 		SourceID: src.ID,
 		RemoteID: "remote_1",
@@ -367,14 +380,19 @@ func TestIngressService_RetryLogEntry_InvalidStatus(t *testing.T) {
 }
 
 // -- Cross-workspace negative test --
-// Every read/update/delete method on IngressRepository must return not-found/no-op
-// when called with a different workspace ID than the one that owns the resource.
+// Every read/update/delete method on IngressRepository must return not-found or
+// act as a no-op when called with a different workspace ID than the one that owns
+// the resource.
 
 func TestIngressRepository_CrossWorkspaceIsolation(t *testing.T) {
 	ctx := context.Background()
-	repo := memory.NewIngressRepo()
+	d, st := stores.New(t)
+	repo := st.Ingress
 
 	wsA, wsB := "ws-a", "ws-b"
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: wsA})
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: wsB})
+	fx.User(t, d, fx.UserOpts{ID: "user-1"})
 	src, createErr := repo.CreateSource(ctx, repository.CreateIngressSourceParams{
 		ID: "src-1", WorkspaceID: wsA, CreatedBy: "user-1", Type: "sftp", Label: "a-source",
 	})
@@ -388,21 +406,23 @@ func TestIngressRepository_CrossWorkspaceIsolation(t *testing.T) {
 	if createRuleErr != nil {
 		t.Fatalf("create rule: %v", createRuleErr)
 	}
-	repo.SeedLogEntry(
+	seedIngressLog(t, d,
 		repository.IngressLogEntry{ID: "log-1", SourceID: src.ID, RemoteID: "r1", Filename: "f", Status: "pending"},
 	)
 
+	// Methods that act on one row report ErrNotFound. The real repository
+	// scopes DeleteSource, ListRules and ListSourceLog by workspace instead:
+	// they succeed without touching or returning another workspace's rows,
+	// which is asserted below.
 	checks := []struct {
 		name string
 		run  func() error
 	}{
 		{"GetSource", func() error { _, err := repo.GetSource(ctx, wsB, src.ID); return err }},
-		{"DeleteSource", func() error { return repo.DeleteSource(ctx, wsB, src.ID) }},
 		{"UpdateSource", func() error {
 			_, err := repo.UpdateSource(ctx, repository.UpdateIngressSourceParams{ID: src.ID, WorkspaceID: wsB})
 			return err
 		}},
-		{"ListRules", func() error { _, err := repo.ListRules(ctx, wsB, src.ID); return err }},
 		{"GetRule", func() error { _, err := repo.GetRule(ctx, wsB, rule.ID); return err }},
 		{"CreateRule", func() error {
 			_, err := repo.CreateRule(
@@ -416,7 +436,6 @@ func TestIngressRepository_CrossWorkspaceIsolation(t *testing.T) {
 			return err
 		}},
 		{"DeleteRule", func() error { return repo.DeleteRule(ctx, wsB, rule.ID) }},
-		{"ListSourceLog", func() error { _, err := repo.ListSourceLog(ctx, wsB, src.ID, 10, 0); return err }},
 		{"GetLogEntry", func() error { _, err := repo.GetLogEntry(ctx, wsB, "log-1"); return err }},
 		{"UpdateLogEntry", func() error {
 			return repo.UpdateLogEntry(
@@ -436,9 +455,56 @@ func TestIngressRepository_CrossWorkspaceIsolation(t *testing.T) {
 	if out, err := repo.ListWorkspaceLog(ctx, wsB, "", 10, 0); err != nil || len(out) != 0 {
 		t.Errorf("ListWorkspaceLog cross-workspace: expected empty result, got %v, err=%v", out, err)
 	}
+	if out, err := repo.ListRules(ctx, wsB, src.ID); err != nil || len(out) != 0 {
+		t.Errorf("ListRules cross-workspace: expected empty result, got %v, err=%v", out, err)
+	}
+	if out, err := repo.ListSourceLog(ctx, wsB, src.ID, 10, 0); err != nil || len(out) != 0 {
+		t.Errorf("ListSourceLog cross-workspace: expected empty result, got %v, err=%v", out, err)
+	}
+	if err := repo.DeleteSource(ctx, wsB, src.ID); err != nil {
+		t.Errorf("DeleteSource cross-workspace: unexpected error %v", err)
+	}
 
-	// Sanity: same-workspace access still works after all the negative checks above.
+	// Sanity: same-workspace access still works after all the negative checks
+	// above, and the cross-workspace DeleteSource removed nothing.
 	if _, err := repo.GetSource(ctx, wsA, src.ID); err != nil {
 		t.Errorf("GetSource same-workspace: unexpected error %v", err)
+	}
+	if out, err := repo.ListRules(ctx, wsA, src.ID); err != nil || len(out) != 1 {
+		t.Errorf("ListRules same-workspace: expected 1 rule, got %v, err=%v", out, err)
+	}
+	if out, err := repo.ListSourceLog(ctx, wsA, src.ID, 10, 0); err != nil || len(out) != 1 {
+		t.Errorf("ListSourceLog same-workspace: expected 1 entry, got %v, err=%v", out, err)
+	}
+}
+
+// Rules and log entries reference their source with ON DELETE CASCADE.
+func TestIngressService_DeleteSource_CascadesRulesAndLog(t *testing.T) {
+	env := newIngressEnv(t)
+	src := seedSource(t, env, "to delete")
+	if _, err := env.svc.CreateRule(context.Background(), env.workspaceID, src.ID, service.CreateIngressRuleParams{
+		Position: 1, Field: "filename", Operator: "contains", Value: "a", Action: "include",
+	}); err != nil {
+		t.Fatalf("create rule: %v", err)
+	}
+	seedIngressLog(t, env.d, repository.IngressLogEntry{
+		ID: "log-1", SourceID: src.ID, RemoteID: "r1", Filename: "f", Status: "pending",
+	})
+
+	if err := env.svc.DeleteSource(context.Background(), env.workspaceID, src.ID); err != nil {
+		t.Fatalf("DeleteSource: %v", err)
+	}
+
+	for table, query := range map[string]string{
+		"ingress_rules": `SELECT COUNT(*) FROM ingress_rules WHERE source_id = ?`,
+		"ingress_log":   `SELECT COUNT(*) FROM ingress_log WHERE source_id = ?`,
+	} {
+		var n int
+		if err := env.d.Reader.QueryRowContext(t.Context(), query, src.ID).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if n != 0 {
+			t.Errorf("%s: %d rows survived source delete, want 0", table, n)
+		}
 	}
 }

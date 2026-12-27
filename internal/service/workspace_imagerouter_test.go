@@ -9,16 +9,21 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/ingress"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
 )
 
 func newWorkspaceServiceForImageRouterTests(
 	t *testing.T,
 	envKey string,
-) (*workspaceService, *memory.RealWorkspaceRepo) {
+) (*workspaceService, repository.WorkspaceRepository) {
 	t.Helper()
-	repo := memory.NewRealWorkspaceRepo()
-	repo.Seed(repository.Workspace{ID: "ws_1", Name: "Acme"})
+	// package service cannot import testdb/stores (it imports app, which
+	// imports service), so build just the repositories this test needs.
+	d := testdb.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1", Name: "Acme"})
+	repo := reposqlc.NewWorkspaceRepo(d)
 	resolver := ai.KeyResolver(
 		func(ctx context.Context, workspaceID, providerName string) (string, ai.KeySource, error) {
 			return ai.ResolveKey(ctx, workspaceID, providerName, repo, "test-secret", envKey)
@@ -26,7 +31,7 @@ func newWorkspaceServiceForImageRouterTests(
 	)
 	return &workspaceService{
 		workspaces:       repo,
-		users:            memory.NewUserRepo(),
+		users:            reposqlc.NewUserRepo(d),
 		appSecret:        "test-secret",
 		aiAPIKeyResolver: resolver,
 	}, repo
