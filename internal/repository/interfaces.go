@@ -391,23 +391,6 @@ type CreateEmbedTokenParams struct {
 	Label       string
 }
 
-// APITokenRepository handles persistence for personal API tokens. Lookups by
-// secret go through the sha256 hash only; the plaintext is never stored.
-type APITokenRepository interface {
-	// Create inserts a token row. Returns apperr.ErrConflict on a hash collision.
-	Create(ctx context.Context, p CreateAPITokenParams) (APIToken, error)
-	// GetByHash loads a token by sha256(secret) regardless of revocation or
-	// expiry. Returns apperr.ErrNotFound if no row matches.
-	GetByHash(ctx context.Context, hash string) (APIToken, error)
-	// ListByUser returns every token (including revoked) a user owns in a workspace.
-	ListByUser(ctx context.Context, workspaceID, userID string) ([]APIToken, error)
-	// Revoke sets revoked_at on a token owned by userID in workspaceID.
-	// Returns apperr.ErrNotFound if no active token matches.
-	Revoke(ctx context.Context, workspaceID, userID, id string) error
-	// Touch records usage. Implementations may throttle writes.
-	Touch(ctx context.Context, id string) error
-}
-
 // APIToken is the domain representation of a personal API token.
 type APIToken struct {
 	ID          string

@@ -69,7 +69,8 @@ Concrete constructors (step 1), one repository per PR:
 - [x] `ExportConfigRepo`
 - [x] `ExportRunRepo`
 - [x] `ProjectFieldRepo`
-- [ ] Remaining, fewest consumers first: then the 3-5 file repos, then `Workflow`, `WorkflowRun`, `Workspace`, `Version`, `Asset`. Delete `interfaces.go` with the last one.
+- [x] `APITokenRepo`
+- [ ] Remaining: every interface still in `internal/repository/interfaces.go`, fewest consumers first. Delete `interfaces.go` with the last one.
 
 ## Gate / Acceptance
 

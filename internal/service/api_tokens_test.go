@@ -14,6 +14,7 @@ import (
 	"damask/server/internal/auth"
 	"damask/server/internal/db"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/testdb/fx"
 	"damask/server/internal/testdb/stores"
@@ -39,7 +40,7 @@ func newAPITokenEnv(t *testing.T) (*db.DB, app.Stores) {
 	return d, st
 }
 
-func newAPITokenSvc(t *testing.T) (service.APITokenService, repository.APITokenRepository) {
+func newAPITokenSvc(t *testing.T) (service.APITokenService, *reposqlc.APITokenRepo) {
 	t.Helper()
 	_, st := newAPITokenEnv(t)
 	return service.NewAPITokenService(st.APIToken, st.Workspace), st.APIToken
