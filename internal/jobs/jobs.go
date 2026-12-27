@@ -21,6 +21,7 @@ import (
 	"damask/server/internal/mail"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
 	"damask/server/internal/transform"
@@ -112,7 +113,7 @@ type JobServer struct {
 	ingester          assetio.Ingester
 	aiAPIKeyResolver  ai.KeyResolver
 	aiProviderFactory ai.ProviderFactory
-	workspaceRepo     repository.WorkspaceRepository
+	workspaceRepo     *reposqlc.WorkspaceRepo
 	workflowExec      *workflow.Executor
 	exportSvc         exportService
 	publishSvc        publishService
@@ -142,7 +143,7 @@ type Deps struct {
 	Ingester          assetio.Ingester
 	AIAPIKeyResolver  ai.KeyResolver // required
 	AIProviderFactory ai.ProviderFactory
-	WorkspaceRepo     repository.WorkspaceRepository
+	WorkspaceRepo     *reposqlc.WorkspaceRepo
 	WorkflowExec      *workflow.Executor // required
 	ExportSvc         exportService
 	PublishSvc        publishService

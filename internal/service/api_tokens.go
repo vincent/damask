@@ -84,14 +84,14 @@ func (p CreateAPITokenParams) Validate(now time.Time) error {
 
 type apiTokenService struct {
 	tokens    *reposqlc.APITokenRepo
-	workspace repository.WorkspaceRepository
+	workspace *reposqlc.WorkspaceRepo
 	now       func() time.Time
 }
 
 // NewAPITokenService returns an APITokenService.
 func NewAPITokenService(
 	tokens *reposqlc.APITokenRepo,
-	workspace repository.WorkspaceRepository,
+	workspace *reposqlc.WorkspaceRepo,
 ) APITokenService {
 	return &apiTokenService{tokens: tokens, workspace: workspace, now: time.Now}
 }

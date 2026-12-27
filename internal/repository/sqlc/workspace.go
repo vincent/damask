@@ -16,16 +16,17 @@ import (
 	"github.com/google/uuid"
 )
 
-type workspaceRepo struct {
+// WorkspaceRepo handles persistence for Workspace records.
+type WorkspaceRepo struct {
 	d *db.DB
 }
 
-// NewWorkspaceRepo returns a repository.WorkspaceRepository backed by sqlc-generated queries.
-func NewWorkspaceRepo(d *db.DB) repository.WorkspaceRepository {
-	return &workspaceRepo{d: d}
+// NewWorkspaceRepo returns a WorkspaceRepo backed by sqlc-generated queries.
+func NewWorkspaceRepo(d *db.DB) *WorkspaceRepo {
+	return &WorkspaceRepo{d: d}
 }
 
-func (r *workspaceRepo) GetByID(ctx context.Context, id string) (repository.Workspace, error) {
+func (r *WorkspaceRepo) GetByID(ctx context.Context, id string) (repository.Workspace, error) {
 	row, err := r.d.RQ.GetWorkspaceByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -37,7 +38,7 @@ func (r *workspaceRepo) GetByID(ctx context.Context, id string) (repository.Work
 }
 
 // Update applies exif + version-retention settings.
-func (r *workspaceRepo) Update(ctx context.Context, w repository.Workspace) (repository.Workspace, error) {
+func (r *WorkspaceRepo) Update(ctx context.Context, w repository.Workspace) (repository.Workspace, error) {
 	if err := r.d.WQ.UpdateWorkspaceExifSettings(ctx, dbgen.UpdateWorkspaceExifSettingsParams{
 		ID:          w.ID,
 		ExifKeep:    boolToInt64(w.ExifKeep),
@@ -54,11 +55,11 @@ func (r *workspaceRepo) Update(ctx context.Context, w repository.Workspace) (rep
 	return r.GetByID(ctx, w.ID)
 }
 
-func (r *workspaceRepo) CountAssets(ctx context.Context, workspaceID string) (int64, error) {
+func (r *WorkspaceRepo) CountAssets(ctx context.Context, workspaceID string) (int64, error) {
 	return r.d.RQ.CountWorkspaceAssets(ctx, workspaceID)
 }
 
-func (r *workspaceRepo) GetAIProviderKey(ctx context.Context, workspaceID, providerName string) (string, error) {
+func (r *WorkspaceRepo) GetAIProviderKey(ctx context.Context, workspaceID, providerName string) (string, error) {
 	key, err := r.d.RQ.GetWorkspaceAIProviderKey(ctx, dbgen.GetWorkspaceAIProviderKeyParams{
 		ProviderName: providerName,
 		ID:           workspaceID,
@@ -72,15 +73,15 @@ func (r *workspaceRepo) GetAIProviderKey(ctx context.Context, workspaceID, provi
 	return key, nil
 }
 
-func (r *workspaceRepo) SetAIProviderKey(ctx context.Context, workspaceID, providerName, encKey string) error {
+func (r *WorkspaceRepo) SetAIProviderKey(ctx context.Context, workspaceID, providerName, encKey string) error {
 	return r.setOrClearAIProviderKey(ctx, workspaceID, providerName, &encKey)
 }
 
-func (r *workspaceRepo) ClearAIProviderKey(ctx context.Context, workspaceID, providerName string) error {
+func (r *WorkspaceRepo) ClearAIProviderKey(ctx context.Context, workspaceID, providerName string) error {
 	return r.setOrClearAIProviderKey(ctx, workspaceID, providerName, nil)
 }
 
-func (r *workspaceRepo) setOrClearAIProviderKey(
+func (r *WorkspaceRepo) setOrClearAIProviderKey(
 	ctx context.Context,
 	workspaceID, providerName string,
 	encKey *string,
@@ -101,7 +102,8 @@ func (r *workspaceRepo) setOrClearAIProviderKey(
 	}
 }
 
-func (r *workspaceRepo) GetMember(ctx context.Context, workspaceID, userID string) (repository.Member, error) {
+// GetMember returns a workspace member. Member methods follow.
+func (r *WorkspaceRepo) GetMember(ctx context.Context, workspaceID, userID string) (repository.Member, error) {
 	row, err := r.d.RQ.GetMember(ctx, dbgen.GetMemberParams{WorkspaceID: workspaceID, UserID: userID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -124,7 +126,7 @@ func (r *workspaceRepo) GetMember(ctx context.Context, workspaceID, userID strin
 	}, nil
 }
 
-func (r *workspaceRepo) ListMembers(ctx context.Context, workspaceID string) ([]repository.Member, error) {
+func (r *WorkspaceRepo) ListMembers(ctx context.Context, workspaceID string) ([]repository.Member, error) {
 	rows, err := r.d.RQ.ListMembers(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -143,11 +145,11 @@ func (r *workspaceRepo) ListMembers(ctx context.Context, workspaceID string) ([]
 	return out, nil
 }
 
-func (r *workspaceRepo) CountMembers(ctx context.Context, workspaceID string) (int64, error) {
+func (r *WorkspaceRepo) CountMembers(ctx context.Context, workspaceID string) (int64, error) {
 	return r.d.RQ.CountWorkspaceMembers(ctx, workspaceID)
 }
 
-func (r *workspaceRepo) CreateMember(ctx context.Context, m repository.Member) error {
+func (r *WorkspaceRepo) CreateMember(ctx context.Context, m repository.Member) error {
 	return r.d.WQ.CreateMember(ctx, dbgen.CreateMemberParams{
 		WorkspaceID: m.WorkspaceID,
 		UserID:      m.UserID,
@@ -156,11 +158,11 @@ func (r *workspaceRepo) CreateMember(ctx context.Context, m repository.Member) e
 	})
 }
 
-func (r *workspaceRepo) DeleteMember(ctx context.Context, workspaceID, userID string) error {
+func (r *WorkspaceRepo) DeleteMember(ctx context.Context, workspaceID, userID string) error {
 	return r.d.WQ.DeleteMember(ctx, dbgen.DeleteMemberParams{WorkspaceID: workspaceID, UserID: userID})
 }
 
-func (r *workspaceRepo) UpdateMemberRole(ctx context.Context, workspaceID, userID, role string) error {
+func (r *WorkspaceRepo) UpdateMemberRole(ctx context.Context, workspaceID, userID, role string) error {
 	return r.d.WQ.UpdateMemberRole(ctx, dbgen.UpdateMemberRoleParams{
 		WorkspaceID: workspaceID,
 		UserID:      userID,
@@ -168,7 +170,8 @@ func (r *workspaceRepo) UpdateMemberRole(ctx context.Context, workspaceID, userI
 	})
 }
 
-func (r *workspaceRepo) CreateInvite(ctx context.Context, inv repository.Invite) (repository.Invite, error) {
+// CreateInvite creates a pending invite. Invite methods follow.
+func (r *WorkspaceRepo) CreateInvite(ctx context.Context, inv repository.Invite) (repository.Invite, error) {
 	if inv.ID == "" {
 		inv.ID = uuid.New().String()
 	}
@@ -193,7 +196,7 @@ func (r *workspaceRepo) CreateInvite(ctx context.Context, inv repository.Invite)
 	return toInvite(row), nil
 }
 
-func (r *workspaceRepo) ListPendingInvites(ctx context.Context, workspaceID string) ([]repository.Invite, error) {
+func (r *WorkspaceRepo) ListPendingInvites(ctx context.Context, workspaceID string) ([]repository.Invite, error) {
 	rows, err := r.d.RQ.ListPendingInvites(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -205,7 +208,7 @@ func (r *workspaceRepo) ListPendingInvites(ctx context.Context, workspaceID stri
 	return out, nil
 }
 
-func (r *workspaceRepo) GetInviteByToken(ctx context.Context, token string) (repository.Invite, error) {
+func (r *WorkspaceRepo) GetInviteByToken(ctx context.Context, token string) (repository.Invite, error) {
 	row, err := r.d.RQ.GetInviteByToken(ctx, token)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -216,15 +219,16 @@ func (r *workspaceRepo) GetInviteByToken(ctx context.Context, token string) (rep
 	return toInvite(row), nil
 }
 
-func (r *workspaceRepo) DeleteInvite(ctx context.Context, workspaceID, inviteID string) error {
+func (r *WorkspaceRepo) DeleteInvite(ctx context.Context, workspaceID, inviteID string) error {
 	return r.d.WQ.DeleteInvite(ctx, dbgen.DeleteInviteParams{WorkspaceID: workspaceID, ID: inviteID})
 }
 
-func (r *workspaceRepo) AcceptInvite(ctx context.Context, inviteID string) error {
+func (r *WorkspaceRepo) AcceptInvite(ctx context.Context, inviteID string) error {
 	return r.d.WQ.AcceptInvite(ctx, inviteID)
 }
 
-func (r *workspaceRepo) ListByUserID(ctx context.Context, userID string) ([]repository.WorkspaceWithRole, error) {
+// ListByUserID lists the workspaces a user belongs to, with their role.
+func (r *WorkspaceRepo) ListByUserID(ctx context.Context, userID string) ([]repository.WorkspaceWithRole, error) {
 	rows, err := r.d.RQ.ListWorkspacesByUserID(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -266,7 +270,7 @@ func toWorkspace(w dbgen.Workspace) repository.Workspace {
 	}
 }
 
-func (r *workspaceRepo) UpdateLockedTaxonomy(
+func (r *WorkspaceRepo) UpdateLockedTaxonomy(
 	ctx context.Context,
 	workspaceID string,
 	locked bool,
@@ -284,7 +288,7 @@ func (r *workspaceRepo) UpdateLockedTaxonomy(
 	return r.GetByID(ctx, workspaceID)
 }
 
-func (r *workspaceRepo) UpdateAutoTagSettings(
+func (r *WorkspaceRepo) UpdateAutoTagSettings(
 	ctx context.Context,
 	workspaceID string,
 	enabled bool,
@@ -304,7 +308,7 @@ func (r *workspaceRepo) UpdateAutoTagSettings(
 	return r.GetByID(ctx, workspaceID)
 }
 
-func (r *workspaceRepo) UpdateMCPEnabled(
+func (r *WorkspaceRepo) UpdateMCPEnabled(
 	ctx context.Context,
 	workspaceID string,
 	enabled bool,
@@ -322,7 +326,7 @@ func (r *workspaceRepo) UpdateMCPEnabled(
 	return r.GetByID(ctx, workspaceID)
 }
 
-func (r *workspaceRepo) UpdateDuplicateDetectionMode(
+func (r *WorkspaceRepo) UpdateDuplicateDetectionMode(
 	ctx context.Context,
 	workspaceID string,
 	mode string,
@@ -336,7 +340,7 @@ func (r *workspaceRepo) UpdateDuplicateDetectionMode(
 	return r.GetByID(ctx, workspaceID)
 }
 
-func (r *workspaceRepo) Create(ctx context.Context, w repository.Workspace) (repository.Workspace, error) {
+func (r *WorkspaceRepo) Create(ctx context.Context, w repository.Workspace) (repository.Workspace, error) {
 	row, err := r.d.WQ.CreateWorkspace(ctx, dbgen.CreateWorkspaceParams{
 		ID:   w.ID,
 		Name: w.Name,

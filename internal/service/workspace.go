@@ -116,7 +116,7 @@ type AcceptInviteResult struct {
 }
 
 type workspaceService struct {
-	workspaces       repository.WorkspaceRepository
+	workspaces       *reposqlc.WorkspaceRepo
 	users            *reposqlc.UserRepo
 	appSecret        string
 	aiAPIKeyResolver ai.KeyResolver
@@ -124,7 +124,7 @@ type workspaceService struct {
 
 // NewWorkspaceService returns a WorkspaceService.
 func NewWorkspaceService(
-	workspaces repository.WorkspaceRepository,
+	workspaces *reposqlc.WorkspaceRepo,
 	users *reposqlc.UserRepo,
 	appSecret string,
 	aiProviderKeyResolver ai.KeyResolver,

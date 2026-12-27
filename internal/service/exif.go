@@ -51,7 +51,7 @@ var exifFields = []exifFieldDef{
 
 // ExifService extracts EXIF metadata from image assets and stores it as field values.
 type ExifService struct {
-	workspaces repository.WorkspaceRepository
+	workspaces *reposqlc.WorkspaceRepo
 	assets     repository.AssetRepository
 	fields     *reposqlc.FieldRepo
 	assetField *reposqlc.AssetFieldRepo
@@ -59,7 +59,7 @@ type ExifService struct {
 }
 
 func NewExifService(
-	workspaces repository.WorkspaceRepository,
+	workspaces *reposqlc.WorkspaceRepo,
 	assets repository.AssetRepository,
 	fields *reposqlc.FieldRepo,
 	assetField *reposqlc.AssetFieldRepo,

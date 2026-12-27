@@ -99,7 +99,7 @@ var ErrAvatarStorage = errors.New("avatar storage failure")
 
 type userService struct {
 	users      *reposqlc.UserRepo
-	workspaces repository.WorkspaceRepository
+	workspaces *reposqlc.WorkspaceRepo
 	stor       storage.Storage
 	tx         Transactor
 }
@@ -107,7 +107,7 @@ type userService struct {
 // NewUserService returns a UserService.
 func NewUserService(
 	users *reposqlc.UserRepo,
-	workspaces repository.WorkspaceRepository,
+	workspaces *reposqlc.WorkspaceRepo,
 	stor storage.Storage,
 	tx Transactor,
 ) UserService {
