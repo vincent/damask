@@ -8,16 +8,19 @@ import (
 	"damask/server/internal/repository"
 )
 
-type storageStatsRepo struct {
+// StorageStatsRepo handles the read-only aggregate queries backing workspace
+// storage usage/limit reporting. Named "StorageStats" (not "Storage") to avoid
+// colliding with internal/storage.Storage, the asset-bytes storage abstraction.
+type StorageStatsRepo struct {
 	d *db.DB
 }
 
-// NewStorageStatsRepo returns a repository.StorageStatsRepository backed by sqlc-generated queries.
-func NewStorageStatsRepo(d *db.DB) repository.StorageStatsRepository {
-	return &storageStatsRepo{d: d}
+// NewStorageStatsRepo returns a StorageStatsRepo backed by sqlc-generated queries.
+func NewStorageStatsRepo(d *db.DB) *StorageStatsRepo {
+	return &StorageStatsRepo{d: d}
 }
 
-func (r *storageStatsRepo) GetByProjectAndType(
+func (r *StorageStatsRepo) GetByProjectAndType(
 	ctx context.Context,
 	workspaceID string,
 ) ([]repository.StorageProjectTypeRow, error) {
@@ -41,7 +44,7 @@ func (r *storageStatsRepo) GetByProjectAndType(
 	return out, nil
 }
 
-func (r *storageStatsRepo) GetFolderCountsByProject(
+func (r *StorageStatsRepo) GetFolderCountsByProject(
 	ctx context.Context,
 	workspaceID string,
 ) ([]repository.StorageFolderCountRow, error) {
@@ -56,11 +59,11 @@ func (r *storageStatsRepo) GetFolderCountsByProject(
 	return out, nil
 }
 
-func (r *storageStatsRepo) GetStorageLimitBytes(ctx context.Context, workspaceID string) (*int64, error) {
+func (r *StorageStatsRepo) GetStorageLimitBytes(ctx context.Context, workspaceID string) (*int64, error) {
 	return r.d.RQ.GetWorkspaceStorageLimitBytes(ctx, workspaceID)
 }
 
-func (r *storageStatsRepo) GetByFolder(
+func (r *StorageStatsRepo) GetByFolder(
 	ctx context.Context,
 	workspaceID, projectID string,
 ) ([]repository.StorageFolderRow, error) {

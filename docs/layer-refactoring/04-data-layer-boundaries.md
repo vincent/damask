@@ -62,7 +62,8 @@ Concrete constructors (step 1), one repository per PR:
 
 - [x] Prerequisite: `repository` cannot hold concrete `reposqlc` types (import cycle), so `Stores` and `NewStores(*db.DB)` moved to `internal/repository/sqlc`, and `Transactor` to `internal/service` (`WithTx(ctx, fn func(tx reposqlc.Stores) error) error`). `app.Stores` embeds `reposqlc.Stores` and implements it. Converted repos are `*reposqlc.XRepo` fields; unconverted ones remain interface fields until their PR.
 - [x] `WorkflowWebhookRepo`
-- [ ] Remaining, fewest consumers first: `ExportConfig`, `ExportRun`, `AutoTagSuggestion`, `EmbedToken`, `OAuthConnection`, `ProjectField`, `StorageStats`, then the 3-5 file repos, then `Workflow`, `WorkflowRun`, `Workspace`, `Version`, `Asset`. Delete `interfaces.go` with the last one.
+- [x] `StorageStatsRepo`
+- [ ] Remaining, fewest consumers first: `ExportConfig`, `ExportRun`, `AutoTagSuggestion`, `EmbedToken`, `OAuthConnection`, `ProjectField`, then the 3-5 file repos, then `Workflow`, `WorkflowRun`, `Workspace`, `Version`, `Asset`. Delete `interfaces.go` with the last one.
 
 ## Gate / Acceptance
 

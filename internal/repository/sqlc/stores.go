@@ -33,7 +33,7 @@ type Stores struct {
 	TextTrack       repository.TextTrackRepository
 	AuditLog        repository.AuditLogRepository
 	AutoTagSug      repository.AutoTagSuggestionRepository
-	StorageStats    repository.StorageStatsRepository
+	StorageStats    *StorageStatsRepo
 }
 
 // NewStores constructs every repository over d. Pass a tx-scoped *db.DB (see
