@@ -382,18 +382,6 @@ type WorkflowRunRepository interface {
 	IncrementStepAttempt(ctx context.Context, id string) error
 }
 
-// ExportConfigRepository handles persistence for export_configs rows.
-type ExportConfigRepository interface {
-	Create(ctx context.Context, p ExportConfig) (ExportConfig, error)
-	Get(ctx context.Context, workspaceID, id string) (ExportConfig, error)
-	List(ctx context.Context, workspaceID string) ([]ExportConfig, error)
-	ListByProject(ctx context.Context, workspaceID, projectID string) ([]ExportConfig, error)
-	Update(ctx context.Context, p ExportConfig) (ExportConfig, error)
-	Delete(ctx context.Context, workspaceID, id string) error
-	SetLastRun(ctx context.Context, id string, p ExportRunResult) error
-	ListDue(ctx context.Context) ([]ExportConfig, error)
-}
-
 // EmbedToken is the domain representation of a public asset embed token.
 type EmbedToken struct {
 	ID          string
