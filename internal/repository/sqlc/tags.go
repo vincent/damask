@@ -15,16 +15,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type tagRepo struct {
+// TagRepo handles persistence for Tag records.
+type TagRepo struct {
 	d *db.DB
 }
 
-// NewTagRepo returns a repository.TagRepository backed by sqlc-generated queries.
-func NewTagRepo(d *db.DB) repository.TagRepository {
-	return &tagRepo{d: d}
+// NewTagRepo returns a TagRepo backed by sqlc-generated queries.
+func NewTagRepo(d *db.DB) *TagRepo {
+	return &TagRepo{d: d}
 }
 
-func (r *tagRepo) GetByName(ctx context.Context, workspaceID, name string) (repository.Tag, error) {
+func (r *TagRepo) GetByName(ctx context.Context, workspaceID, name string) (repository.Tag, error) {
 	row, err := r.d.RQ.GetTagByWorkspaceAndName(ctx, dbgen.GetTagByWorkspaceAndNameParams{
 		WorkspaceID: workspaceID,
 		Name:        name,
@@ -38,7 +39,7 @@ func (r *tagRepo) GetByName(ctx context.Context, workspaceID, name string) (repo
 	return toTag(row), nil
 }
 
-func (r *tagRepo) List(ctx context.Context, workspaceID string, includeSystem bool) ([]repository.Tag, error) {
+func (r *TagRepo) List(ctx context.Context, workspaceID string, includeSystem bool) ([]repository.Tag, error) {
 	rows, err := r.d.RQ.ListTagsWithCount(ctx, dbgen.ListTagsWithCountParams{
 		WorkspaceID:   workspaceID,
 		IncludeSystem: includeSystem,
@@ -62,7 +63,7 @@ func (r *tagRepo) List(ctx context.Context, workspaceID string, includeSystem bo
 	return out, nil
 }
 
-func (r *tagRepo) EnsureSystemTag(ctx context.Context, workspaceID, name string) error {
+func (r *TagRepo) EnsureSystemTag(ctx context.Context, workspaceID, name string) error {
 	return r.d.WQ.EnsureSystemTag(ctx, dbgen.EnsureSystemTagParams{
 		ID:          uuid.NewString(),
 		WorkspaceID: workspaceID,
@@ -70,7 +71,7 @@ func (r *tagRepo) EnsureSystemTag(ctx context.Context, workspaceID, name string)
 	})
 }
 
-func (r *tagRepo) Upsert(ctx context.Context, workspaceID, name string) (repository.Tag, error) {
+func (r *TagRepo) Upsert(ctx context.Context, workspaceID, name string) (repository.Tag, error) {
 	row, err := r.d.WQ.GetOrCreateTag(ctx, dbgen.GetOrCreateTagParams{
 		ID:          uuid.NewString(),
 		WorkspaceID: workspaceID,
@@ -82,7 +83,7 @@ func (r *tagRepo) Upsert(ctx context.Context, workspaceID, name string) (reposit
 	return toTag(row), nil
 }
 
-func (r *tagRepo) UpdateMetadata(ctx context.Context, workspaceID, name string, color, groupName *string) error {
+func (r *TagRepo) UpdateMetadata(ctx context.Context, workspaceID, name string, color, groupName *string) error {
 	return r.d.WQ.UpdateTagMetadata(ctx, dbgen.UpdateTagMetadataParams{
 		WorkspaceID: workspaceID,
 		Name:        name,
@@ -91,7 +92,7 @@ func (r *tagRepo) UpdateMetadata(ctx context.Context, workspaceID, name string, 
 	})
 }
 
-func (r *tagRepo) Rename(ctx context.Context, workspaceID, oldName, newName string) error {
+func (r *TagRepo) Rename(ctx context.Context, workspaceID, oldName, newName string) error {
 	return r.d.WQ.UpdateTagName(ctx, dbgen.UpdateTagNameParams{
 		WorkspaceID: workspaceID,
 		Name_2:      oldName,
@@ -99,7 +100,7 @@ func (r *tagRepo) Rename(ctx context.Context, workspaceID, oldName, newName stri
 	})
 }
 
-func (r *tagRepo) Delete(ctx context.Context, workspaceID string, names []string) error {
+func (r *TagRepo) Delete(ctx context.Context, workspaceID string, names []string) error {
 	for _, name := range names {
 		if err := r.d.WQ.DeleteTag(ctx, dbgen.DeleteTagParams{
 			WorkspaceID: workspaceID,
@@ -111,7 +112,7 @@ func (r *tagRepo) Delete(ctx context.Context, workspaceID string, names []string
 	return nil
 }
 
-func (r *tagRepo) ListForAsset(ctx context.Context, assetID string) ([]repository.Tag, error) {
+func (r *TagRepo) ListForAsset(ctx context.Context, assetID string) ([]repository.Tag, error) {
 	rows, err := r.d.RQ.GetTagsForAsset(ctx, assetID)
 	if err != nil {
 		return nil, err
@@ -127,14 +128,14 @@ func (r *tagRepo) ListForAsset(ctx context.Context, assetID string) ([]repositor
 	return out, nil
 }
 
-func (r *tagRepo) AddToAsset(ctx context.Context, assetID, tagID string) error {
+func (r *TagRepo) AddToAsset(ctx context.Context, assetID, tagID string) error {
 	return r.d.WQ.AddTagToAsset(ctx, dbgen.AddTagToAssetParams{
 		AssetID: assetID,
 		TagID:   tagID,
 	})
 }
 
-func (r *tagRepo) RemoveFromAsset(ctx context.Context, workspaceID, assetID, tagName string) error {
+func (r *TagRepo) RemoveFromAsset(ctx context.Context, workspaceID, assetID, tagName string) error {
 	return r.d.WQ.RemoveTagFromAsset(ctx, dbgen.RemoveTagFromAssetParams{
 		AssetID:     assetID,
 		WorkspaceID: workspaceID,
@@ -142,7 +143,8 @@ func (r *tagRepo) RemoveFromAsset(ctx context.Context, workspaceID, assetID, tag
 	})
 }
 
-func (r *tagRepo) BatchTagsForAssets(ctx context.Context, assetIDs []string) (map[string][]string, error) {
+// BatchTagsForAssets returns tag names keyed by asset ID for the given set of asset IDs.
+func (r *TagRepo) BatchTagsForAssets(ctx context.Context, assetIDs []string) (map[string][]string, error) {
 	if len(assetIDs) == 0 {
 		return map[string][]string{}, nil
 	}
@@ -172,25 +174,28 @@ func (r *tagRepo) BatchTagsForAssets(ctx context.Context, assetIDs []string) (ma
 	return out, rows.Err()
 }
 
-func (r *tagRepo) CountAssets(ctx context.Context, tagID string) (int64, error) {
+// CountAssets returns the number of asset_tags rows for a given tag ID.
+func (r *TagRepo) CountAssets(ctx context.Context, tagID string) (int64, error) {
 	return r.d.RQ.CountTagAssets(ctx, tagID)
 }
 
-func (r *tagRepo) ReassignAssets(ctx context.Context, fromTagID, toTagID string) error {
+// ReassignAssets moves all asset_tags rows from fromTagID to toTagID (idempotent).
+func (r *TagRepo) ReassignAssets(ctx context.Context, fromTagID, toTagID string) error {
 	return r.d.WQ.ReassignTagAssets(ctx, dbgen.ReassignTagAssetsParams{
 		TagID:   toTagID,
 		TagID_2: fromTagID,
 	})
 }
 
-func (r *tagRepo) TouchLastUsed(ctx context.Context, workspaceID, name string) error {
+// TouchLastUsed updates last_used_at to now for the given tag (fire-and-forget).
+func (r *TagRepo) TouchLastUsed(ctx context.Context, workspaceID, name string) error {
 	return r.d.WQ.TouchTagLastUsed(ctx, dbgen.TouchTagLastUsedParams{
 		WorkspaceID: workspaceID,
 		Name:        name,
 	})
 }
 
-func (r *tagRepo) FindAssetBySystemTagInFolder(
+func (r *TagRepo) FindAssetBySystemTagInFolder(
 	ctx context.Context,
 	workspaceID, tagName, folderID string,
 ) (repository.Asset, error) {
@@ -208,7 +213,7 @@ func (r *tagRepo) FindAssetBySystemTagInFolder(
 	return toAsset(row), nil
 }
 
-func (r *tagRepo) FindAssetBySystemTagInProject(
+func (r *TagRepo) FindAssetBySystemTagInProject(
 	ctx context.Context,
 	workspaceID, tagName, projectID string,
 ) (repository.Asset, error) {
@@ -226,7 +231,7 @@ func (r *tagRepo) FindAssetBySystemTagInProject(
 	return toAsset(row), nil
 }
 
-func (r *tagRepo) FindAssetBySystemTagInWorkspace(
+func (r *TagRepo) FindAssetBySystemTagInWorkspace(
 	ctx context.Context,
 	workspaceID, tagName string,
 ) (repository.Asset, error) {

@@ -8,7 +8,7 @@ import (
 	"damask/server/internal/app"
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
-	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/systemtags"
 	"damask/server/internal/testdb/fx"
@@ -35,7 +35,7 @@ func newTagEnv(t *testing.T) app.Stores {
 	return st
 }
 
-func newTagSvc(t *testing.T) (service.TagService, repository.TagRepository) {
+func newTagSvc(t *testing.T) (service.TagService, *reposqlc.TagRepo) {
 	t.Helper()
 	st := newTagEnv(t)
 	return service.NewTagService(st.Tag, audit.NopWriter{}, service.TagServiceDeps{Tx: st}), st.Tag
