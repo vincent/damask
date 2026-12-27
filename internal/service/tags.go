@@ -71,11 +71,15 @@ type tagService struct {
 	assets   repository.AssetRepository
 	audit    audit.Writer
 	triggers WorkflowTriggerPublisher
+	tx       repository.Transactor
 }
 
 type TagServiceDeps struct {
 	Assets   repository.AssetRepository
 	Triggers WorkflowTriggerPublisher
+	// Tx runs multi-statement tag operations (DeleteMany, Merge) atomically;
+	// required for those.
+	Tx repository.Transactor
 }
 
 // NewTagService returns a TagService.
@@ -89,6 +93,7 @@ func NewTagService(tags repository.TagRepository, aw audit.Writer, deps ...TagSe
 		assets:   cfg.Assets,
 		audit:    aw,
 		triggers: workflowTriggerPublisherOrNop(cfg.Triggers),
+		tx:       cfg.Tx,
 	}
 }
 
@@ -231,7 +236,8 @@ func (s *tagService) BulkDelete(
 		}
 	}()
 
-	err = s.tags.RunInTx(ctx, func(tx repository.TagRepository) error {
+	err = s.tx.WithTx(ctx, func(txs repository.Stores) error {
+		tx := txs.Tag
 		if guardErr := guardMutableTagsRepo(ctx, tx, workspaceID, names...); guardErr != nil {
 			return guardErr
 		}
@@ -288,7 +294,8 @@ func (s *tagService) Merge(
 		}
 	}()
 
-	err = s.tags.RunInTx(ctx, func(tx repository.TagRepository) error {
+	err = s.tx.WithTx(ctx, func(txs repository.Stores) error {
+		tx := txs.Tag
 		tgt, upsertErr := tx.Upsert(ctx, workspaceID, target)
 		if upsertErr != nil {
 			return upsertErr

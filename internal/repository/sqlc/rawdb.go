@@ -1,15 +1,8 @@
 package reposqlc
 
-import (
-	"context"
-	"database/sql"
-)
+import "damask/server/internal/db"
 
-// rawDB is satisfied by both [sql.DB] and [sql.Tx], letting repos that bypass
-// dbgen (raw hand-rolled SQL) share the same field between pooled and
-// transaction-scoped instances.
-type rawDB interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
+// rawDB is the raw-SQL handle repositories that bypass dbgen use. It is
+// [db.Querier]: the pool on a normal [db.DB], the open transaction on a
+// tx-scoped one, so the same code runs in both.
+type rawDB = db.Querier

@@ -330,6 +330,7 @@ type assetFieldService struct {
 	fields      repository.FieldRepository
 	assetFields repository.AssetFieldRepository
 	audit       audit.Writer
+	tx          repository.Transactor
 }
 
 // NewAssetFieldService returns an AssetFieldService.
@@ -338,8 +339,9 @@ func NewAssetFieldService(
 	fields repository.FieldRepository,
 	assetFields repository.AssetFieldRepository,
 	aw audit.Writer,
+	tx repository.Transactor,
 ) AssetFieldService {
-	return &assetFieldService{assets: assets, fields: fields, assetFields: assetFields, audit: aw}
+	return &assetFieldService{assets: assets, fields: fields, assetFields: assetFields, audit: aw, tx: tx}
 }
 
 func (s *assetFieldService) GetValues(ctx context.Context, workspaceID, assetID string) ([]*FieldValueDTO, error) {
@@ -534,8 +536,8 @@ func (s *assetFieldService) BulkSetValues(
 		}
 	}
 
-	err = s.assetFields.RunInTx(ctx, func(tx repository.AssetFieldRepository) error {
-		return applyBulkFieldValues(ctx, tx, validIDs, resolved, &result)
+	err = s.tx.WithTx(ctx, func(txs repository.Stores) error {
+		return applyBulkFieldValues(ctx, txs.AssetField, validIDs, resolved, &result)
 	})
 	if err != nil {
 		return BulkSetValuesResult{}, err

@@ -19,7 +19,7 @@ type variantRepo struct {
 
 // NewVariantRepo returns a repository.VariantRepository backed by sqlc-generated queries.
 func NewVariantRepo(d *db.DB) repository.VariantRepository {
-	return &variantRepo{writerDB: d.Writer, readerDB: d.Reader}
+	return &variantRepo{writerDB: d.W(), readerDB: d.R()}
 }
 
 func (r *variantRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Variant, error) {

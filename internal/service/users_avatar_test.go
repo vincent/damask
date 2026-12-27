@@ -196,7 +196,7 @@ func TestUserService_UploadAvatar_Unsupported(t *testing.T) {
 func TestUserService_UploadAvatar_StorageFailure(t *testing.T) {
 	d, st := stores.New(t)
 	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
-	svc := service.NewUserService(st.User, st.Workspace, &errStorage{putErr: errors.New("boom")})
+	svc := service.NewUserService(st.User, st.Workspace, &errStorage{putErr: errors.New("boom")}, st)
 
 	_, err := svc.UploadAvatar(context.Background(), "u_1", makePNG(t))
 	if !errors.Is(err, service.ErrAvatarStorage) {
@@ -256,7 +256,7 @@ func TestUserService_DeleteAvatar_StorageFailure(t *testing.T) {
 	key := "avatars/u_1.webp"
 	d, st := stores.New(t)
 	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "avatar@example.com", Name: "Avatar", AvatarStorageKey: &key})
-	svc := service.NewUserService(st.User, st.Workspace, &errStorage{deleteErr: errors.New("boom")})
+	svc := service.NewUserService(st.User, st.Workspace, &errStorage{deleteErr: errors.New("boom")}, st)
 
 	err := svc.DeleteAvatar(context.Background(), "u_1")
 	if !errors.Is(err, service.ErrAvatarStorage) {

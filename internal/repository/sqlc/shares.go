@@ -135,7 +135,7 @@ func (r *shareRepo) ListAssetsByTarget(
 		return nil, nil
 	}
 
-	rows, err := r.d.Reader.QueryContext(ctx, query, targetID)
+	rows, err := r.d.R().QueryContext(ctx, query, targetID)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func (r *shareRepo) ListAssetsByTarget(
 }
 
 func (r *shareRepo) GetPublicAsset(ctx context.Context, assetID string) (repository.PublicAsset, error) {
-	row := r.d.Reader.QueryRowContext(ctx, `
+	row := r.d.R().QueryRowContext(ctx, `
 		SELECT id, workspace_id, project_id, folder_id, original_filename, storage_key,
 		       mime_type, size, width, height, thumbnail_key, metadata, created_at, updated_at
 		FROM assets WHERE id = ?`, assetID)
@@ -182,7 +182,7 @@ func (r *shareRepo) GetPublicAsset(ctx context.Context, assetID string) (reposit
 }
 
 func (r *shareRepo) GetPublicAssetFile(ctx context.Context, assetID string) (repository.PublicAssetFile, error) {
-	row := r.d.Reader.QueryRowContext(ctx, `
+	row := r.d.R().QueryRowContext(ctx, `
 		SELECT a.mime_type, a.original_filename, v.storage_key, v.content_hash, v.size, v.created_at
 		FROM assets a
 		JOIN asset_versions v ON v.asset_id = a.id AND v.is_current = 1 AND v.deleted_at IS NULL
@@ -205,7 +205,7 @@ func (r *shareRepo) GetPublicAssetFile(ctx context.Context, assetID string) (rep
 }
 
 func (r *shareRepo) GetPublicAssetThumb(ctx context.Context, assetID string) (*string, time.Time, error) {
-	row := r.d.Reader.QueryRowContext(ctx, `SELECT thumbnail_key, updated_at FROM assets WHERE id = ?`, assetID)
+	row := r.d.R().QueryRowContext(ctx, `SELECT thumbnail_key, updated_at FROM assets WHERE id = ?`, assetID)
 	var thumbKey *string
 	var updatedAtStr string
 	if err := row.Scan(&thumbKey, &updatedAtStr); err != nil {
@@ -232,7 +232,7 @@ func (r *shareRepo) IsAssetInTarget(ctx context.Context, targetType, targetID, a
 	default:
 		return false, nil
 	}
-	row := r.d.Reader.QueryRowContext(ctx, query, args...)
+	row := r.d.R().QueryRowContext(ctx, query, args...)
 	var count int
 	if err := row.Scan(&count); err != nil {
 		return false, err

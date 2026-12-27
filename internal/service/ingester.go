@@ -36,6 +36,7 @@ type AssetIngester interface {
 type ingesterImpl struct {
 	assets     repository.AssetRepository
 	versions   repository.VersionRepository
+	tx         repository.Transactor
 	stor       storage.Storage
 	q          queue.JobQueue
 	media      *ingest.Registry
@@ -47,6 +48,7 @@ type ingesterImpl struct {
 func NewAssetIngester(
 	assets repository.AssetRepository,
 	versions repository.VersionRepository,
+	tx repository.Transactor,
 	stor storage.Storage,
 	q queue.JobQueue,
 	media *ingest.Registry,
@@ -54,7 +56,14 @@ func NewAssetIngester(
 	duplicates DuplicateService,
 ) AssetIngester {
 	return &ingesterImpl{
-		assets: assets, versions: versions, stor: stor, q: q, media: media, autoTag: autoTag, duplicates: duplicates,
+		assets:     assets,
+		versions:   versions,
+		tx:         tx,
+		stor:       stor,
+		q:          q,
+		media:      media,
+		autoTag:    autoTag,
+		duplicates: duplicates,
 	}
 }
 
@@ -415,7 +424,8 @@ func (s *ingesterImpl) createInitialVersion(
 		createdByPtr = &userID
 	}
 
-	if err = s.versions.RunInTx(ctx, func(tx repository.VersionRepository) error {
+	if err = s.tx.WithTx(ctx, func(txs repository.Stores) error {
+		tx := txs.Version
 		if _, createErr := tx.Create(ctx, repository.AssetVersion{
 			ID:          versionID,
 			AssetID:     asset.ID,

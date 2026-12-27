@@ -46,14 +46,14 @@ func newVersionEnv(t *testing.T) versionEnv {
 func newVersionSvc(t *testing.T) (service.VersionService, versionEnv) {
 	t.Helper()
 	env := newVersionEnv(t)
-	return service.NewVersionService(env.st.Version, audit.NopWriter{}), env
+	return service.NewVersionService(env.st.Version, audit.NopWriter{}, service.VersionServiceDeps{Tx: env.st}), env
 }
 
 func newVersionSvcSpy(t *testing.T) (service.VersionService, versionEnv, *spyWriter) {
 	t.Helper()
 	spy := newSpy()
 	env := newVersionEnv(t)
-	return service.NewVersionService(env.st.Version, spy), env, spy
+	return service.NewVersionService(env.st.Version, spy, service.VersionServiceDeps{Tx: env.st}), env, spy
 }
 
 // ver inserts a version of an asset in ws_1.
@@ -245,6 +245,7 @@ func TestVersionService_UploadNewVersion_DispatchesWorkflowTrigger(t *testing.T)
 		service.NewAssetIngester(
 			reposqlc.NewAssetRepo(database),
 			reposqlc.NewVersionRepo(database),
+			app.NewStores(database),
 			stor,
 			q,
 			ingest.NewRegistry(transform.NewTransformer()),
@@ -275,6 +276,7 @@ func TestVersionService_UploadNewVersion_DispatchesWorkflowTrigger(t *testing.T)
 		audit.NopWriter{},
 		service.VersionServiceDeps{
 			Assets:   reposqlc.NewAssetRepo(database),
+			Tx:       app.NewStores(database),
 			Storage:  stor,
 			Queue:    q,
 			Media:    ingest.NewRegistry(transform.NewTransformer()),
@@ -335,6 +337,7 @@ func TestVersionService_UploadNewVersion_TriggerData_NilProjectAndFolder(t *test
 		service.NewAssetIngester(
 			reposqlc.NewAssetRepo(database),
 			reposqlc.NewVersionRepo(database),
+			app.NewStores(database),
 			stor,
 			q,
 			ingest.NewRegistry(transform.NewTransformer()),
@@ -365,6 +368,7 @@ func TestVersionService_UploadNewVersion_TriggerData_NilProjectAndFolder(t *test
 		audit.NopWriter{},
 		service.VersionServiceDeps{
 			Assets:   reposqlc.NewAssetRepo(database),
+			Tx:       app.NewStores(database),
 			Storage:  stor,
 			Queue:    q,
 			Media:    ingest.NewRegistry(transform.NewTransformer()),
@@ -420,6 +424,7 @@ func TestVersionService_UploadNewVersion_IgnoresDispatchError(t *testing.T) {
 		service.NewAssetIngester(
 			reposqlc.NewAssetRepo(database),
 			reposqlc.NewVersionRepo(database),
+			app.NewStores(database),
 			stor,
 			q,
 			ingest.NewRegistry(transform.NewTransformer()),
@@ -450,6 +455,7 @@ func TestVersionService_UploadNewVersion_IgnoresDispatchError(t *testing.T) {
 		audit.NopWriter{},
 		service.VersionServiceDeps{
 			Assets:   reposqlc.NewAssetRepo(database),
+			Tx:       app.NewStores(database),
 			Storage:  stor,
 			Queue:    q,
 			Media:    ingest.NewRegistry(transform.NewTransformer()),

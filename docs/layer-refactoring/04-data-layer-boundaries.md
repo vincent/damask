@@ -52,7 +52,13 @@ Boundary-rule PRs (steps 3 and 4), one rule per PR:
 - [x] `db-gen-boundary`: depguard rule on `internal/db/gen`. Leaks fixed: `api` (job status via `reposqlc.JobRepo`, asset lookup and response builders via `service.AssetDTO`). Named exceptions (reason in `.golangci.yaml`): `mailserver`, `oauth`, `visualsimilarity`, `service/export.go`, `cmd/server`, `api/router_test_server.go`, `testdb`.
 - [x] `database-sql-boundary`: depguard rule on `database/sql`. `internal/db` re-exports `ErrNoRows` and `NullString` so code that only tests for no-rows no longer imports `database/sql` (`api/demo.go`, `mailserver`, four `jobs` files); `service/variants_actions.go` takes `*db.DB`. Named exceptions (reason in `.golangci.yaml`): `jobs`, `ingress`, `audit/writer.go`, `export`, `service/export.go`, `visualsimilarity`, `demo`, `cmd/server`, `testhelpers`, `testdb`. Moving those onto `*db.DB` means rewiring `jobs.Deps.SQLDB` and ~60 test call sites; left for when those packages are touched.
 
-Steps 1 and 2 (concrete constructors, `InTx`) are not boundary rules and are still open.
+One transaction idiom (step 2): done.
+
+- [x] `db.InTx` is the only transaction implementation; `RunInTx` and `RunRegistrationTx` are gone (count 0). Nested `InTx` on a tx-scoped `*db.DB` joins the outer transaction. `db.DB.W()`/`R()` return the open tx when tx-scoped, so repositories doing raw SQL must use them instead of `d.Writer`/`d.Reader` (the writer pool has one connection; a raw `d.Writer` call inside a tx deadlocks).
+- [x] Deviation from the plan: the `Stores` data struct and the `Transactor` interface (`WithTx(ctx, fn func(tx Stores) error) error`) live in `internal/repository`, not `internal/app`, because `service` cannot import `app`. `app.Stores` embeds `repository.Stores` and implements `Transactor`. Services take a `repository.Transactor`.
+- Not converted: `service/variants_actions.go` (three self-contained transactions, never run inside `WithTx`), `jobs/media_tags.go`, `demo/seeder.go`/`wipe.go`. They still use `BeginTx` directly.
+
+Step 1 (concrete constructors, delete `interfaces.go`) is not a boundary rule and is still open.
 
 ## Gate / Acceptance
 

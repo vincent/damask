@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
 	dbpkg "damask/server/internal/db"
@@ -33,6 +34,7 @@ func newUploadSvcSpy(t *testing.T) (service.UploadService, *spyWriter) {
 	ingester := service.NewAssetIngester(
 		reposqlc.NewAssetRepo(database),
 		reposqlc.NewVersionRepo(database),
+		app.NewStores(database),
 		stor,
 		q,
 		ingest.NewRegistry(transform.NewTransformer()),
@@ -66,6 +68,7 @@ func newUploadSvc(t *testing.T) service.UploadService {
 	ingester := service.NewAssetIngester(
 		reposqlc.NewAssetRepo(database),
 		reposqlc.NewVersionRepo(database),
+		app.NewStores(database),
 		stor,
 		q,
 		ingest.NewRegistry(transform.NewTransformer()),
@@ -145,6 +148,7 @@ func TestUploadService_Ingest_OK(t *testing.T) {
 		service.NewAssetIngester(
 			reposqlc.NewAssetRepo(database),
 			reposqlc.NewVersionRepo(database),
+			app.NewStores(database),
 			stor,
 			q2,
 			ingest.NewRegistry(transform.NewTransformer()),
@@ -213,6 +217,7 @@ func TestUploadService_Ingest_EmitsAuditEvent(t *testing.T) {
 		service.NewAssetIngester(
 			reposqlc.NewAssetRepo(database),
 			reposqlc.NewVersionRepo(database),
+			app.NewStores(database),
 			stor,
 			q,
 			ingest.NewRegistry(transform.NewTransformer()),
@@ -274,6 +279,7 @@ func TestUploadService_Ingest_DispatchesWorkflowTrigger(t *testing.T) {
 		service.NewAssetIngester(
 			reposqlc.NewAssetRepo(database),
 			reposqlc.NewVersionRepo(database),
+			app.NewStores(database),
 			stor,
 			q,
 			ingest.NewRegistry(transform.NewTransformer()),
@@ -341,6 +347,7 @@ func TestUploadService_Ingest_TriggerData_NilProjectAndFolder(t *testing.T) {
 		service.NewAssetIngester(
 			reposqlc.NewAssetRepo(database),
 			reposqlc.NewVersionRepo(database),
+			app.NewStores(database),
 			stor,
 			q,
 			ingest.NewRegistry(transform.NewTransformer()),

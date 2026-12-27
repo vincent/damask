@@ -11,23 +11,18 @@ import (
 	"damask/server/internal/repository"
 )
 
-type userDB interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
 type userRepo struct {
 	d *db.DB
 	// writerDB/readerDB carry the raw-SQL handles used by getOne (reads) and
-	// the hand-rolled UPDATE/DELETE statements (writes). Both point at tx
-	// inside RunInTx, since a transaction must stay on one connection.
-	writerDB userDB
-	readerDB userDB
+	// the hand-rolled UPDATE/DELETE statements (writes). Both are the open
+	// transaction when d is tx-scoped (see db.DB.W and db.DB.R).
+	writerDB rawDB
+	readerDB rawDB
 }
 
 // NewUserRepo returns a repository.UserRepository backed by sqlc-generated queries.
 func NewUserRepo(d *db.DB) repository.UserRepository {
-	return &userRepo{d: d, writerDB: d.Writer, readerDB: d.Reader}
+	return &userRepo{d: d, writerDB: d.W(), readerDB: d.R()}
 }
 
 func (r *userRepo) GetByID(ctx context.Context, id string) (repository.User, error) {
@@ -328,18 +323,6 @@ func (r *userRepo) ListWorkspaceIDs(ctx context.Context, userID string) ([]strin
 		ids[i] = w.ID
 	}
 	return ids, nil
-}
-
-func (r *userRepo) RunInTx(ctx context.Context, fn func(repository.UserRepository) error) error {
-	tx, err := r.d.Writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // Rollback is best-effort after read-only queries or commit.
-	if err = fn(&userRepo{d: r.d.WithTx(tx), writerDB: tx, readerDB: tx}); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 func (r *userRepo) getOne(ctx context.Context, query string, args ...any) (repository.User, error) {

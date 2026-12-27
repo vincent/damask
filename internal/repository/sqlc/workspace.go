@@ -347,38 +347,6 @@ func (r *workspaceRepo) Create(ctx context.Context, w repository.Workspace) (rep
 	return toWorkspace(row), nil
 }
 
-func (r *workspaceRepo) RunInTx(ctx context.Context, fn func(repository.WorkspaceRepository) error) error {
-	tx, err := r.d.Writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // Rollback is best-effort after read-only queries or commit.
-	if err = fn(&workspaceRepo{d: r.d.WithTx(tx)}); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// RunRegistrationTx opens a single DB transaction and provides tx-scoped
-// UserRepository and WorkspaceRepository to fn. Used only by UserService.Register.
-func (r *workspaceRepo) RunRegistrationTx(
-	ctx context.Context,
-	fn func(context.Context, repository.UserRepository, repository.WorkspaceRepository) error,
-) error {
-	tx, err := r.d.Writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // Rollback is best-effort after read-only queries or commit.
-	txDB := r.d.WithTx(tx)
-	txUsers := &userRepo{d: txDB, writerDB: tx, readerDB: tx}
-	txWorkspaces := &workspaceRepo{d: txDB}
-	if err = fn(ctx, txUsers, txWorkspaces); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 func toInvite(i dbgen.WorkspaceInvite) repository.Invite {
 	return repository.Invite{
 		ID:          i.ID,
