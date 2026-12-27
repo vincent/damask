@@ -3,19 +3,15 @@ package reposqlc_test
 import (
 	"testing"
 
-	"damask/server/internal/db"
 	"damask/server/internal/repository"
 	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb"
 )
 
 func TestListSearch(t *testing.T) {
-	d, err := db.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
+	d := testdb.New(t)
 
-	_, err = d.Writer.ExecContext(t.Context(), `
+	_, err := d.Writer.ExecContext(t.Context(), `
 		INSERT INTO workspaces (id, name) VALUES ('w', 'Test'), ('other', 'Other');
 		INSERT INTO assets (id, workspace_id, original_filename, storage_key, mime_type, size) VALUES
 			('1', 'w', 'poster-wide-v2.1.jpg', 'a', 'image/jpeg', 42),

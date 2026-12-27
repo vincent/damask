@@ -487,6 +487,9 @@ linters:
       - path: internal/testutil
         linters:
           - mnd
+      - path: internal/testdb
+        linters:
+          - mnd
       - path: cmd/server/web/node_modules
         linters:
           - exhaustive

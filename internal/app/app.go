@@ -106,58 +106,58 @@ func Build(
 
 	media := ingest.NewRegistry(trf)
 	auditWriter := audit.New(database.Writer)
-	r := buildRepos(database)
+	r := NewStores(database)
 
 	// --- cross-cutting infra ---
-	keyResolver := ai.NewKeyResolver(r.workspace, *cfg)
-	triggerDispatcher := workflow.NewTriggerDispatcher(r.workflow, r.workflowRun, q)
-	storageSvc := service.NewStorageService(r.storageStats)
+	keyResolver := ai.NewKeyResolver(r.Workspace, *cfg)
+	triggerDispatcher := workflow.NewTriggerDispatcher(r.Workflow, r.WorkflowRun, q)
+	storageSvc := service.NewStorageService(r.StorageStats)
 
 	// --- single TagService instance, real dispatcher wired in. ---
 	// Both API-driven tag mutations and workflow "set tag" actions go
 	// through this instance; workflow.TriggerDispatcher's depth guard
 	// (workflow.WithTriggerDepth / TriggerDepthFrom) prevents a workflow's
 	// own tag mutation from re-triggering itself.
-	tagSvc := service.NewTagService(r.tag, auditWriter, service.TagServiceDeps{
-		Assets:   r.asset,
+	tagSvc := service.NewTagService(r.Tag, auditWriter, service.TagServiceDeps{
+		Assets:   r.Asset,
 		Triggers: triggerDispatcher,
 	})
 
-	autoTagSvc := service.NewAutoTagService(r.asset, r.workspace, r.autoTagSug, q, tagSvc, keyResolver)
-	duplicateSvc := service.NewDuplicateService(r.version, r.asset, r.workspace, stor)
-	ingester := service.NewAssetIngester(r.asset, r.version, stor, q, media, autoTagSvc, duplicateSvc)
+	autoTagSvc := service.NewAutoTagService(r.Asset, r.Workspace, r.AutoTagSug, q, tagSvc, keyResolver)
+	duplicateSvc := service.NewDuplicateService(r.Version, r.Asset, r.Workspace, stor)
+	ingester := service.NewAssetIngester(r.Asset, r.Version, stor, q, media, autoTagSvc, duplicateSvc)
 
 	// variantSvc always carries Workflows + Invalidate: previously main.go's
 	// job-server copy omitted them, so background-job variant operations
 	// skipped storage-size invalidation and workflow lookups performed by
 	// API-driven ones. The single instance here converges both call paths.
 	variantSvc := service.NewVariantServiceWithDeps(
-		r.variant,
-		r.asset,
+		r.Variant,
+		r.Asset,
 		tagSvc,
 		auditWriter,
 		service.VariantServiceDeps{
 			Actions:    service.NewSQLVariantActionsStore(database.Writer),
 			Queue:      q,
 			Storage:    stor,
-			Workflows:  r.workflow,
+			Workflows:  r.Workflow,
 			Invalidate: storageSvc,
 		},
 	)
 
-	fieldSvc := service.NewFieldService(r.field)
+	fieldSvc := service.NewFieldService(r.Field)
 	assetSvc := service.NewAssetService(
-		r.asset, r.version, r.tag, r.field, stor, auditWriter, q, storageSvc,
+		r.Asset, r.Version, r.Tag, r.Field, stor, auditWriter, q, storageSvc,
 	)
-	assetFieldSvc := service.NewAssetFieldService(r.asset, r.field, r.assetField, auditWriter)
-	shareSvc := service.NewShareService(r.share, auditWriter)
-	workspaceSvc := service.NewWorkspaceService(r.workspace, r.user, cfg.AppSecret, keyResolver)
-	exportSvc := service.NewExportService(database, stor, cfg.AppSecret, q, r.project)
-	exifSvc := service.NewExifService(r.workspace, r.asset, r.field, r.assetField, stor)
-	textTrackSvc := service.NewTextTrackService(r.textTrack, q, stor)
+	assetFieldSvc := service.NewAssetFieldService(r.Asset, r.Field, r.AssetField, auditWriter)
+	shareSvc := service.NewShareService(r.Share, auditWriter)
+	workspaceSvc := service.NewWorkspaceService(r.Workspace, r.User, cfg.AppSecret, keyResolver)
+	exportSvc := service.NewExportService(database, stor, cfg.AppSecret, q, r.Project)
+	exifSvc := service.NewExifService(r.Workspace, r.Asset, r.Field, r.AssetField, stor)
+	textTrackSvc := service.NewTextTrackService(r.TextTrack, q, stor)
 
-	versionSvc := service.NewVersionService(r.version, auditWriter, service.VersionServiceDeps{
-		Assets:     r.asset,
+	versionSvc := service.NewVersionService(r.Version, auditWriter, service.VersionServiceDeps{
+		Assets:     r.Asset,
 		Storage:    stor,
 		Queue:      q,
 		Media:      media,
@@ -170,8 +170,8 @@ func Build(
 	// Built after the services it wraps so its adapters close over the same
 	// single instances used everywhere else in the graph.
 	workflowExec := workflow.NewExecutor(workflow.Deps{
-		Workflows:   r.workflow,
-		Runs:        r.workflowRun,
+		Workflows:   r.Workflow,
+		Runs:        r.WorkflowRun,
 		Queue:       q,
 		Storage:     stor,
 		Mailer:      mailer,
@@ -179,7 +179,7 @@ func Build(
 		Audit:       auditWriter,
 		Assets:      newAssetManager(assetSvc),
 		Variants:    newVariantManager(variantSvc),
-		Versions:    newVersionManager(r.version),
+		Versions:    newVersionManager(r.Version),
 		Shares:      newShareManager(shareSvc),
 		Tags:        newTagManager(tagSvc),
 		AssetFields: newAssetFieldManager(assetFieldSvc),
@@ -206,25 +206,25 @@ func Build(
 		WorkflowExec:      workflowExec,
 
 		Assets:        assetSvc,
-		Projects:      service.NewProjectService(r.project, auditWriter),
-		Folders:       service.NewFolderService(r.folder),
+		Projects:      service.NewProjectService(r.Project, auditWriter),
+		Folders:       service.NewFolderService(r.Folder),
 		Tags:          tagSvc,
-		Collections:   service.NewCollectionService(r.collection, r.asset),
+		Collections:   service.NewCollectionService(r.Collection, r.Asset),
 		Shares:        shareSvc,
-		SharePublic:   service.NewSharePublicService(r.share, r.user, r.variant, mailer),
+		SharePublic:   service.NewSharePublicService(r.Share, r.User, r.Variant, mailer),
 		Fields:        fieldSvc,
 		Integrations:  service.NewIntegrationService(reposqlc.NewOAuthRepo(database)),
 		AssetFields:   assetFieldSvc,
-		ProjectFields: service.NewProjectFieldService(r.project, r.field, r.projectField, auditWriter),
+		ProjectFields: service.NewProjectFieldService(r.Project, r.Field, r.ProjectField, auditWriter),
 		Versions:      versionSvc,
 		Variants:      variantSvc,
 		TextTracks:    textTrackSvc,
-		AuditLog:      service.NewAuditLogService(r.auditLog),
+		AuditLog:      service.NewAuditLogService(r.AuditLog),
 		Workspace:     workspaceSvc,
-		Users:         service.NewUserService(r.user, r.workspace, stor),
-		Ingress:       service.NewIngressService(r.ingress, r.user, cfg.AppSecret, q, mailer),
+		Users:         service.NewUserService(r.User, r.Workspace, stor),
+		Ingress:       service.NewIngressService(r.Ingress, r.User, cfg.AppSecret, q, mailer),
 		Exports:       exportSvc,
-		Stack:         service.NewStackService(r.asset, r.version, r.variant, stor, q),
+		Stack:         service.NewStackService(r.Asset, r.Version, r.Variant, stor, q),
 		Upload: service.NewUploadService(
 			ingester,
 			auditWriter,
@@ -232,21 +232,21 @@ func Build(
 			triggerDispatcher,
 		),
 		Workflows: service.NewWorkflowService(
-			r.workflow,
-			r.workflowRun,
-			r.workflowWebhook,
+			r.Workflow,
+			r.WorkflowRun,
+			r.WorkflowWebhook,
 			q,
-			service.WorkflowServiceDeps{Assets: r.asset, Variants: r.variant, Versions: r.version},
+			service.WorkflowServiceDeps{Assets: r.Asset, Variants: r.Variant, Versions: r.Version},
 		),
 		StorageSvc: storageSvc,
 		AutoTag:    autoTagSvc,
 		EmbedTokens: service.NewEmbedTokenService(
-			r.embedToken, r.asset, r.version, r.variant, cfg.BaseURL.String(),
+			r.EmbedToken, r.Asset, r.Version, r.Variant, cfg.BaseURL.String(),
 		),
-		APITokens: service.NewAPITokenService(r.apiToken, r.workspace),
+		APITokens: service.NewAPITokenService(r.APIToken, r.Workspace),
 		Publish:   newPublishService(r, stor, q, cfg.AppSecret),
 		Recipes: service.NewRecipeService(
-			r.recipe, auditWriter, service.NewAIRecipeModel(keyResolver, ai.NewProvider),
+			r.Recipe, auditWriter, service.NewAIRecipeModel(keyResolver, ai.NewProvider),
 		),
 		VisualSimilarity: visualsimilarity.NewService(database.WQ, database.Writer),
 		Exif:             exifSvc,
@@ -255,12 +255,12 @@ func Build(
 }
 
 // newPublishService wires the publish service with every supported CMS connector.
-func newPublishService(r repos, stor storage.Storage, q queue.JobQueue, appSecret string) service.PublishService {
+func newPublishService(r Stores, stor storage.Storage, q queue.JobQueue, appSecret string) service.PublishService {
 	return service.NewPublishService(service.PublishServiceDeps{
-		Repo:        r.publish,
-		Projects:    r.project,
-		Folders:     r.folder,
-		Collections: r.collection,
+		Repo:        r.Publish,
+		Projects:    r.Project,
+		Folders:     r.Folder,
+		Collections: r.Collection,
 		Storage:     stor,
 		Queue:       q,
 		Registry:    publish.Registry{wordpress.TargetType: wordpress.Factory{}},

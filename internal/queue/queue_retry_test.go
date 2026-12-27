@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	dbpkg "damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
 )
 
 func getJob(t *testing.T, q *Queue, id string) dbgen.Job {
@@ -43,21 +44,11 @@ func clearRunAfter(t *testing.T, db *sql.DB, id string) {
 
 func newRetryQueue(t *testing.T) (*Queue, *sql.DB) {
 	t.Helper()
-	sqlDB, err := sql.Open("sqlite", ":memory:?_foreign_keys=ON")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	// A single conn: the in-memory DB vanishes per-connection otherwise, and
-	// it serializes concurrent worker access like the real single-writer DB.
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err = dbpkg.RunMigrations(sqlDB); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
-	if _, err = sqlDB.Exec(`INSERT INTO workspaces (id, name) VALUES ('ws_1', 'Test')`); err != nil {
-		t.Fatalf("insert workspace: %v", err)
-	}
-	return New(dbgen.New(sqlDB), 4), sqlDB
+	// The writer pool has a single connection, which serializes concurrent
+	// worker access like production.
+	d := testdb.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1", Name: "Test"})
+	return New(d.WQ, 4), d.Writer
 }
 
 func TestRetry_TransientFailureRequeuesWithBackoff(t *testing.T) {
