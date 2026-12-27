@@ -480,8 +480,15 @@ type moveAssetsIn struct {
 	FolderID  string   `json:"folder_id,omitempty" jsonschema:"target folder ID, or root for no folder; omit to keep the folder"`
 }
 
+type moveFailure struct {
+	AssetID string `json:"asset_id"`
+	Error   string `json:"error"`
+}
+
 type moveAssetsOut struct {
-	Moved int `json:"moved"`
+	Moved          int           `json:"moved" jsonschema:"assets whose move completed"`
+	ProjectUpdated bool          `json:"project_updated" jsonschema:"true once the project change was applied to every asset"`
+	Failed         []moveFailure `json:"failed,omitempty" jsonschema:"assets whose folder move failed; the rest were still moved"`
 }
 
 func (s *Server) moveAssets(ctx context.Context, _ *sdk.CallToolRequest, in moveAssetsIn) (
@@ -507,7 +514,6 @@ func (s *Server) moveAssets(ctx context.Context, _ *sdk.CallToolRequest, in move
 		projectID = &in.ProjectID
 	}
 	var folderID *string
-	var folderProject string
 	if in.FolderID != "" && in.FolderID != folderRootToken {
 		f, fErr := s.d.Folders.Get(ctx, ws, in.FolderID)
 		if fErr != nil {
@@ -516,32 +522,72 @@ func (s *Server) moveAssets(ctx context.Context, _ *sdk.CallToolRequest, in move
 		if projectID != nil && f.ProjectID != *projectID {
 			return nil, moveAssetsOut{}, errors.New("folder_id does not belong to project_id")
 		}
-		folderID, folderProject = &in.FolderID, f.ProjectID
+		folderID = &in.FolderID
+		if in.ProjectID == "" {
+			// Without a project change every asset must already be in the folder's project.
+			if err = s.checkAssetsInProject(ctx, ws, in.AssetIDs, f.ProjectID); err != nil {
+				return nil, moveAssetsOut{}, err
+			}
+		}
+	}
+	if err = s.checkAssetsExist(ctx, ws, in.AssetIDs); err != nil {
+		return nil, moveAssetsOut{}, err
 	}
 
+	// Everything is validated; from here on only service errors can fail a step.
+	var out moveAssetsOut
 	if in.ProjectID != "" {
 		if err = s.d.Assets.BulkMoveProject(ctx, ws, in.AssetIDs, projectID); err != nil {
-			return nil, moveAssetsOut{}, toolErr(err)
+			return nil, out, toolErr(err)
+		}
+		out.ProjectUpdated = true
+	}
+	if in.FolderID == "" {
+		out.Moved = len(in.AssetIDs)
+		return nil, out, nil
+	}
+	for _, id := range in.AssetIDs {
+		if _, mErr := s.d.Assets.Move(ctx, ws, id, service.MoveAssetParams{FolderID: folderID}); mErr != nil {
+			out.Failed = append(out.Failed, moveFailure{AssetID: id, Error: errorMessage(mErr)})
+			continue
+		}
+		out.Moved++
+	}
+	if len(out.Failed) > 0 {
+		res := textResult(out)
+		res.StructuredContent = out
+		res.IsError = true
+		return res, out, nil
+	}
+	return nil, out, nil
+}
+
+func (s *Server) checkAssetsExist(ctx context.Context, ws string, ids []string) error {
+	unique := map[string]struct{}{}
+	for _, id := range ids {
+		unique[id] = struct{}{}
+	}
+	n, err := s.d.Assets.CountByIDs(ctx, ws, ids)
+	if err != nil {
+		return toolErr(err)
+	}
+	if int(n) != len(unique) {
+		return errors.New("not found: one or more assets do not exist in this workspace; nothing was moved")
+	}
+	return nil
+}
+
+func (s *Server) checkAssetsInProject(ctx context.Context, ws string, ids []string, projectID string) error {
+	for _, id := range ids {
+		a, err := s.d.Assets.Get(ctx, ws, id)
+		if err != nil {
+			return toolErr(err)
+		}
+		if a.ProjectID == nil || *a.ProjectID != projectID {
+			return userErr("asset %s is not in the folder's project; pass project_id as well. Nothing was moved", id)
 		}
 	}
-	if in.FolderID != "" {
-		for _, id := range in.AssetIDs {
-			if folderID != nil && in.ProjectID == "" {
-				a, gErr := s.d.Assets.Get(ctx, ws, id)
-				if gErr != nil {
-					return nil, moveAssetsOut{}, toolErr(gErr)
-				}
-				if a.ProjectID == nil || *a.ProjectID != folderProject {
-					return nil, moveAssetsOut{}, userErr(
-						"asset %s is not in the folder's project; pass project_id as well", id)
-				}
-			}
-			if _, err = s.d.Assets.Move(ctx, ws, id, service.MoveAssetParams{FolderID: folderID}); err != nil {
-				return nil, moveAssetsOut{}, toolErr(err)
-			}
-		}
-	}
-	return nil, moveAssetsOut{Moved: len(in.AssetIDs)}, nil
+	return nil
 }
 
 // ---- rename_asset ----

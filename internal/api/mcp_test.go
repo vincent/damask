@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -304,5 +305,86 @@ func TestMCP_CreateVariantAttributesResultByVariantID(t *testing.T) {
 	wg.Wait()
 	if results[0] == results[1] {
 		t.Fatalf("both calls returned the same variant %q", results[0])
+	}
+}
+
+func moveEnv(t *testing.T) (*testutil.TestEnv, string) {
+	t.Helper()
+	env, token := mcpEnabledEnv(t)
+	env.Folders.GetFn = func(_ context.Context, _, id string) (*service.FolderDTO, error) {
+		return &service.FolderDTO{ID: id, ProjectID: "prj_1"}, nil
+	}
+	env.Assets.CountByIDsFn = func(_ context.Context, _ string, ids []string) (int64, error) {
+		return int64(len(ids)), nil
+	}
+	return env, token
+}
+
+func TestMCP_MoveAssets_ReportsPerAssetResultsOnPartialFailure(t *testing.T) {
+	env, token := moveEnv(t)
+	prj := "prj_1"
+	env.Assets.GetFn = func(_ context.Context, _, id string) (*service.AssetDTO, error) {
+		return &service.AssetDTO{ID: id, ProjectID: &prj}, nil
+	}
+	var moved []string
+	env.Assets.MoveFn = func(_ context.Context, _, id string, _ service.MoveAssetParams) (*service.AssetDTO, error) {
+		if id == "a2" {
+			return nil, errors.New("disk on fire")
+		}
+		moved = append(moved, id)
+		return &service.AssetDTO{ID: id}, nil
+	}
+
+	_, body := mcpCall(t, env, token, callToolBody("move_assets", `{"asset_ids":["a1","a2","a3"],"folder_id":"fld_1"}`))
+	var rpc struct {
+		Result struct {
+			IsError           bool `json:"isError"`
+			StructuredContent struct {
+				Moved  int `json:"moved"`
+				Failed []struct {
+					AssetID string `json:"asset_id"`
+					Error   string `json:"error"`
+				} `json:"failed"`
+			} `json:"structuredContent"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(body, &rpc); err != nil {
+		t.Fatalf("decode %s: %v", body, err)
+	}
+	sc := rpc.Result.StructuredContent
+	if !rpc.Result.IsError || sc.Moved != 2 || len(sc.Failed) != 1 || sc.Failed[0].AssetID != "a2" {
+		t.Fatalf("unexpected result: %s", body)
+	}
+	if !slices.Equal(moved, []string{"a1", "a3"}) {
+		t.Fatalf("moved = %v; the loop must continue past a failure", moved)
+	}
+}
+
+func TestMCP_MoveAssets_ValidatesBeforeMovingAnything(t *testing.T) {
+	env, token := moveEnv(t)
+	other := "prj_other"
+	env.Assets.GetFn = func(_ context.Context, _, id string) (*service.AssetDTO, error) {
+		p := "prj_1"
+		if id == "a2" {
+			p = other
+		}
+		return &service.AssetDTO{ID: id, ProjectID: &p}, nil
+	}
+	touched := false
+	env.Assets.MoveFn = func(context.Context, string, string, service.MoveAssetParams) (*service.AssetDTO, error) {
+		touched = true
+		return &service.AssetDTO{}, nil
+	}
+	env.Assets.BulkMoveProjectFn = func(context.Context, string, []string, *string) error {
+		touched = true
+		return nil
+	}
+
+	_, body := mcpCall(t, env, token, callToolBody("move_assets", `{"asset_ids":["a1","a2"],"folder_id":"fld_1"}`))
+	if !strings.Contains(string(body), `"isError":true`) || !strings.Contains(string(body), "Nothing was moved") {
+		t.Fatalf("expected validation error, got %s", body)
+	}
+	if touched {
+		t.Fatal("no asset may be modified when validation fails")
 	}
 }
