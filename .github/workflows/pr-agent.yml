@@ -22,7 +22,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Z.AI (GLM) via LiteLLM; no OPENAI_KEY needed.
-          config.model: "zai/glm-5.2"
+          config.model: "zai/glm-5.3"
+          config.reasoning_effort: "high"
           config.fallback_models: '[]'
           ZAI.KEY: ${{ secrets.ZAI_API_KEY }}
           github_action_config.auto_review: "true"
