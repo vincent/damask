@@ -1,22 +1,27 @@
-//go:build integration
-
 package api_test
 
 import (
-	"damask/server/internal/api"
-	"damask/server/internal/auth"
-	th "damask/server/internal/testhelpers"
 	"encoding/json"
 	"net/http"
 	"testing"
 	"time"
+
+	"damask/server/internal/api"
+	"damask/server/internal/auth"
+	th "damask/server/internal/testhelpers"
 
 	"github.com/gofiber/fiber/v3"
 )
 
 // -- helpers -----------------------------------------------------------------
 
-func createFieldDef(t *testing.T, env *th.TestEnv, cookie *http.Cookie, scope, name, key, fieldType string, options *string) api.FieldDefinitionResponse {
+func createFieldDef(
+	t *testing.T,
+	env *th.TestEnv,
+	cookie *http.Cookie,
+	scope, name, key, fieldType string,
+	options *string,
+) api.FieldDefinitionResponse {
 	t.Helper()
 	req := api.CreateFieldDefinitionRequest{
 		Scope:     scope,
@@ -33,7 +38,7 @@ func createFieldDef(t *testing.T, env *th.TestEnv, cookie *http.Cookie, scope, n
 		t.Fatalf("create field def: expected 201, got %d", resp.StatusCode)
 	}
 	var result api.FieldDefinitionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode field def: %v", err)
 	}
 	return result
@@ -266,7 +271,7 @@ func TestFieldDefinitions_Stats_Asset(t *testing.T) {
 		t.Fatalf("stats: expected 200, got %d", resp.StatusCode)
 	}
 	var stats api.FieldDefinitionStatsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&stats); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&stats); err != nil {
 		t.Fatalf("decode stats: %v", err)
 	}
 	if stats.AssetCount != 1 {
@@ -344,8 +349,14 @@ func TestFieldDefinitions_Auth(t *testing.T) {
 	}
 
 	// Viewer cannot create, update, or delete.
-	resp, _ := env.App.Test(th.BearerRequest(http.MethodPost, "/api/v1/field-definitions",
-		th.JSONBody(api.CreateFieldDefinitionRequest{Scope: "asset", Name: "Y", Key: "y", FieldType: "text"}), viewerToken))
+	resp, _ := env.App.Test(th.BearerRequest(
+		http.MethodPost,
+		"/api/v1/field-definitions",
+		th.JSONBody(
+			api.CreateFieldDefinitionRequest{Scope: "asset", Name: "Y", Key: "y", FieldType: "text"},
+		),
+		viewerToken,
+	))
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer create: expected 403, got %d", resp.StatusCode)
 	}
@@ -367,7 +378,9 @@ func TestFieldDefinitions_Stats_NotFound(t *testing.T) {
 	env := th.SetupTestApp(t)
 	u := th.Register(t, env, "Alice", "alice@example.com", "password123")
 
-	resp, _ := env.App.Test(th.AuthRequest(http.MethodGet, "/api/v1/field-definitions/nonexistent-id/stats", nil, u.Cookie))
+	resp, _ := env.App.Test(
+		th.AuthRequest(http.MethodGet, "/api/v1/field-definitions/nonexistent-id/stats", nil, u.Cookie),
+	)
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("stats 404: expected 404, got %d", resp.StatusCode)
 	}
@@ -396,7 +409,7 @@ func TestAssetFieldValues_GetPatch(t *testing.T) {
 		t.Fatalf("get fields: expected 200, got %d", resp.StatusCode)
 	}
 	var result api.GetAssetFieldsResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode fields: %v", err)
 	}
 	if len(result.Fields) != 0 {
@@ -412,7 +425,7 @@ func TestAssetFieldValues_GetPatch(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("patch fields: expected 200, got %d", resp.StatusCode)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode patched fields: %v", err)
 	}
 	if len(result.Fields) != 1 {
@@ -431,7 +444,7 @@ func TestAssetFieldValues_GetPatch(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("clear field: expected 200, got %d", resp.StatusCode)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode cleared fields: %v", err)
 	}
 	if len(result.Fields) != 0 {
@@ -471,7 +484,7 @@ func TestAssetFieldValues_TypeValidation(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var val interface{}
+			var val any
 			_ = json.Unmarshal([]byte(tc.value), &val)
 			req := api.PatchAssetFieldsRequest{
 				Values: []api.FieldValueInput{{FieldID: tc.fieldID, Value: val}},
@@ -562,9 +575,9 @@ func TestAssetFieldValues_BulkPatch(t *testing.T) {
 
 	// Verify values were set
 	for _, id := range []string{"bulk-asset-1", "bulk-asset-2"} {
-		resp, _ := env.App.Test(th.AuthRequest(http.MethodGet, "/api/v1/assets/"+id+"/fields", nil, u.Cookie))
+		fieldsResp, _ := env.App.Test(th.AuthRequest(http.MethodGet, "/api/v1/assets/"+id+"/fields", nil, u.Cookie))
 		var r api.GetAssetFieldsResponse
-		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
+		if err := json.NewDecoder(fieldsResp.Body).Decode(&r); err != nil {
 			t.Fatalf("decode asset fields for %s: %v", id, err)
 		}
 		if len(r.Fields) != 1 || r.Fields[0].Value != "Nike" {

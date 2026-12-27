@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -28,7 +26,7 @@ func TestGetSimilarAssets_NotImage(t *testing.T) {
 		t.Fatalf("upload: expected 201, got %d: %s", resp.StatusCode, body)
 	}
 	var asset api.AssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&asset); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&asset); err != nil {
 		t.Fatalf("decode asset: %v", err)
 	}
 
@@ -72,7 +70,7 @@ func TestGetSimilarAssets_ImageNoSimilar(t *testing.T) {
 		t.Fatalf("upload: expected 201, got %d: %s", resp.StatusCode, body)
 	}
 	var asset api.AssetResponse
-	if err := json.NewDecoder(resp.Body).Decode(&asset); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&asset); err != nil {
 		t.Fatalf("decode asset: %v", err)
 	}
 
@@ -90,7 +88,7 @@ func TestGetSimilarAssets_ImageNoSimilar(t *testing.T) {
 	var body struct {
 		Results []api.VisualSimilarResult `json:"results"`
 	}
-	if err := json.NewDecoder(resp2.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp2.Body).Decode(&body); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
 	if len(body.Results) != 0 {
@@ -103,7 +101,12 @@ func TestGetSimilarAssets_BackfillEndpoint_NonOwnerForbidden(t *testing.T) {
 
 	editorToken := th.MintEditorToken(t, env, owner.WorkspaceID, "editor")
 
-	req := th.BearerRequest(http.MethodPost, "/api/v1/workspace/jobs/visual-similarity-backfill/trigger", nil, editorToken)
+	req := th.BearerRequest(
+		http.MethodPost,
+		"/api/v1/workspace/jobs/visual-similarity-backfill/trigger",
+		nil,
+		editorToken,
+	)
 	resp, err := env.App.Test(req)
 	if err != nil {
 		t.Fatalf("request: %v", err)

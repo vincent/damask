@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -117,7 +115,10 @@ func TestRegister_InvalidBody(t *testing.T) {
 func TestLogin_Success(t *testing.T) {
 	env := testutil.NewTestEnv(t)
 	env.Users.LoginFn = func(_ context.Context, _ service.LoginUserParams) (*service.LoginUserResult, error) {
-		return &service.LoginUserResult{User: fixedUser("usr_1", "alice@example.com", "Alice"), WorkspaceID: "ws_1"}, nil
+		return &service.LoginUserResult{
+			User:        fixedUser("usr_1", "alice@example.com", "Alice"),
+			WorkspaceID: "ws_1",
+		}, nil
 	}
 	env.Workspace.GetFn = func(_ context.Context, _ string) (*service.WorkspaceDTO, error) {
 		return fixedWorkspace("ws_1"), nil

@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -28,7 +26,7 @@ func createIngressSource(t *testing.T, env *th.TestEnv, cookie *http.Cookie, bod
 		t.Fatalf("createIngressSource: expected 201, got %d", resp.StatusCode)
 	}
 	var out map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		t.Fatalf("decode createIngressSource response: %v", err)
 	}
 	return out
@@ -535,7 +533,7 @@ func TestRetryIngressLogEntry_ErrorEntryRequeued(t *testing.T) {
 		t.Fatalf("expected 202, got %d", resp.StatusCode)
 	}
 	var body map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
 	if body["job_id"] == nil || body["job_id"] == "" {
@@ -704,7 +702,7 @@ func TestRedactConfig(t *testing.T) {
 
 // --- Rules CRUD
 
-// createRule is a test helper: POST /api/v1/ingress/sources/:id/rules
+// createRule is a test helper: POST /api/v1/ingress/sources/:id/rules.
 func createRule(t *testing.T, env *th.TestEnv, cookie *http.Cookie, sourceID, body string) map[string]any {
 	t.Helper()
 	req := th.AuthRequest(http.MethodPost, "/api/v1/ingress/sources/"+sourceID+"/rules", th.JSONStr(body), cookie)
@@ -716,7 +714,7 @@ func createRule(t *testing.T, env *th.TestEnv, cookie *http.Cookie, sourceID, bo
 		t.Fatalf("createRule: expected 201, got %d", resp.StatusCode)
 	}
 	var out map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		t.Fatalf("decode createRule response: %v", err)
 	}
 	return out
@@ -1001,7 +999,8 @@ func TestCreateIngressSource_EmailAPI_GeneratesIngestToken(t *testing.T) {
 	// Verify the token was actually stored (non-empty) by reading from the DB.
 	srcID := src["id"].(string)
 	var encryptedConfig string
-	if err := env.Database.QueryRow("SELECT config FROM ingress_sources WHERE id = ?", srcID).Scan(&encryptedConfig); err != nil {
+	if err := env.Database.QueryRow("SELECT config FROM ingress_sources WHERE id = ?", srcID).
+		Scan(&encryptedConfig); err != nil {
 		t.Fatalf("query ingress_sources: %v", err)
 	}
 	configJSON, err := ingress.DecryptConfig("test-app-secret-for-tests!!", encryptedConfig)
@@ -1009,7 +1008,7 @@ func TestCreateIngressSource_EmailAPI_GeneratesIngestToken(t *testing.T) {
 		t.Fatalf("decrypt config: %v", err)
 	}
 	var stored map[string]any
-	if err := json.Unmarshal(configJSON, &stored); err != nil {
+	if err = json.Unmarshal(configJSON, &stored); err != nil {
 		t.Fatalf("unmarshal config: %v", err)
 	}
 	token, _ := stored["ingest_token"].(string)
@@ -1023,11 +1022,17 @@ func TestCreateIngressSource_EmailAPI_TokenIsServerGenerated(t *testing.T) {
 	user := th.Register(t, env, "Alice", "alice@example.com", "password123")
 
 	// User attempts to supply their own ingest_token — it must be overwritten.
-	src := createIngressSource(t, env, user.Cookie, `{"type":"email_api","label":"Email Inbox","config":{"ingest_token":"user-supplied"}}`)
+	src := createIngressSource(
+		t,
+		env,
+		user.Cookie,
+		`{"type":"email_api","label":"Email Inbox","config":{"ingest_token":"user-supplied"}}`,
+	)
 
 	srcID := src["id"].(string)
 	var encryptedConfig string
-	if err := env.Database.QueryRow("SELECT config FROM ingress_sources WHERE id = ?", srcID).Scan(&encryptedConfig); err != nil {
+	if err := env.Database.QueryRow("SELECT config FROM ingress_sources WHERE id = ?", srcID).
+		Scan(&encryptedConfig); err != nil {
 		t.Fatalf("query ingress_sources: %v", err)
 	}
 	configJSON, err := ingress.DecryptConfig("test-app-secret-for-tests!!", encryptedConfig)
@@ -1035,7 +1040,7 @@ func TestCreateIngressSource_EmailAPI_TokenIsServerGenerated(t *testing.T) {
 		t.Fatalf("decrypt config: %v", err)
 	}
 	var stored map[string]any
-	if err := json.Unmarshal(configJSON, &stored); err != nil {
+	if err = json.Unmarshal(configJSON, &stored); err != nil {
 		t.Fatalf("unmarshal config: %v", err)
 	}
 	token, _ := stored["ingest_token"].(string)

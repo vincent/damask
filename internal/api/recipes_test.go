@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -175,7 +173,15 @@ func TestRecipes_ChangesAppearInActivityFeed(t *testing.T) {
 		map[string]any{"name": "Thumbnail"}, c, nil); status != http.StatusOK {
 		t.Fatalf("update: %d", status)
 	}
-	if status := doJSON(t, env, http.MethodDelete, "/api/v1/recipes/"+created.ID, nil, c, nil); status != http.StatusNoContent {
+	if status := doJSON(
+		t,
+		env,
+		http.MethodDelete,
+		"/api/v1/recipes/"+created.ID,
+		nil,
+		c,
+		nil,
+	); status != http.StatusNoContent {
 		t.Fatalf("delete: %d", status)
 	}
 

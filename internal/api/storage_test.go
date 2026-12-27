@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -30,8 +28,8 @@ func TestGetWorkspaceStorage_NoLimit(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", resp.StatusCode, b)
 	}
 
-	var body map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	var body map[string]any
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 
@@ -72,8 +70,8 @@ func TestGetWorkspaceStorage_WithLimit(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", resp.StatusCode, b)
 	}
 
-	var body map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	var body map[string]any
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 
@@ -104,7 +102,7 @@ func TestGetProjectFolderStorage_OK(t *testing.T) {
 		b, _ := io.ReadAll(projResp.Body)
 		t.Fatalf("expected 201, got %d: %s", projResp.StatusCode, b)
 	}
-	var proj map[string]interface{}
+	var proj map[string]any
 	_ = json.NewDecoder(projResp.Body).Decode(&proj)
 	projectID := proj["id"].(string)
 
@@ -121,8 +119,8 @@ func TestGetProjectFolderStorage_OK(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", resp.StatusCode, b)
 	}
 
-	var body map[string]interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	var body map[string]any
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if body["project_id"] != projectID {
@@ -158,7 +156,7 @@ func TestUploadAsset_StorageLimitReached(t *testing.T) {
 		t.Fatalf("expected 507, got %d: %s", resp.StatusCode, b)
 	}
 
-	var body map[string]interface{}
+	var body map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&body)
 	if body["error"] != "storage_limit_reached" {
 		t.Errorf("want error=storage_limit_reached, got %v", body["error"])

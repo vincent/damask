@@ -470,11 +470,6 @@ linters:
       - internal/docs
     # Excluding configuration per-path, per-linter, per-text and per-source.
     rules:
-      - path: internal/repository/memory
-        linters:
-          - mnd
-          - errcheck
-          - funlen
       - path: internal/admin
         linters:
           - mnd

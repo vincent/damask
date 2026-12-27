@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -28,7 +26,8 @@ func TestPostAsset_AudioMime_EnqueuesExtractMediaTags(t *testing.T) {
 	}
 
 	var count int
-	if err := env.Database.QueryRow(`SELECT COUNT(*) FROM jobs WHERE workspace_id = ? AND type = 'extract_media_tags'`, owner.WorkspaceID).Scan(&count); err != nil {
+	if err = env.Database.QueryRow(`SELECT COUNT(*) FROM jobs WHERE workspace_id = ? AND type = 'extract_media_tags'`, owner.WorkspaceID).
+		Scan(&count); err != nil {
 		t.Fatalf("count jobs: %v", err)
 	}
 	if count == 0 {
@@ -53,7 +52,8 @@ func TestPostAsset_VideoMime_EnqueuesExtractMediaTags(t *testing.T) {
 	}
 
 	var count int
-	if err := env.Database.QueryRow(`SELECT COUNT(*) FROM jobs WHERE workspace_id = ? AND type = 'extract_media_tags'`, owner.WorkspaceID).Scan(&count); err != nil {
+	if err = env.Database.QueryRow(`SELECT COUNT(*) FROM jobs WHERE workspace_id = ? AND type = 'extract_media_tags'`, owner.WorkspaceID).
+		Scan(&count); err != nil {
 		t.Fatalf("count jobs: %v", err)
 	}
 	if count == 0 {
@@ -73,7 +73,8 @@ func TestPostAsset_ImageMime_DoesNotEnqueueExtractMediaTags(t *testing.T) {
 	}
 
 	var count int
-	if err := env.Database.QueryRow(`SELECT COUNT(*) FROM jobs WHERE workspace_id = ? AND type = 'extract_media_tags'`, owner.WorkspaceID).Scan(&count); err != nil {
+	if err = env.Database.QueryRow(`SELECT COUNT(*) FROM jobs WHERE workspace_id = ? AND type = 'extract_media_tags'`, owner.WorkspaceID).
+		Scan(&count); err != nil {
 		t.Fatalf("count jobs: %v", err)
 	}
 	if count != 0 {

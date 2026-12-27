@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -50,7 +48,10 @@ func shareEnv(t *testing.T) (*testutil.TestEnv, *service.ShareDTO) {
 			s.PasswordHash = &hash
 		}
 		if p.ExpiresInDays != nil {
-			future := time.Now().Add(time.Duration(*p.ExpiresInDays) * 24 * time.Hour).UTC().Format("2006-01-02T15:04:05Z")
+			future := time.Now().
+				Add(time.Duration(*p.ExpiresInDays) * 24 * time.Hour).
+				UTC().
+				Format("2006-01-02T15:04:05Z")
 			s.ExpiresAt = &future
 		}
 		s.AllowComments = p.AllowComments
@@ -156,8 +157,14 @@ func TestCreateShare_WithPassword(t *testing.T) {
 	cookie := env.MintCookie(t, "usr_1", "ws_1")
 	password := "hunter2"
 
-	req := testutil.AuthRequest(http.MethodPost, "/api/v1/shares",
-		testutil.JSONBody(api.CreateShareRequest{TargetType: "project", TargetID: "prj_1", Password: &password}), cookie)
+	req := testutil.AuthRequest(
+		http.MethodPost,
+		"/api/v1/shares",
+		testutil.JSONBody(
+			api.CreateShareRequest{TargetType: "project", TargetID: "prj_1", Password: &password},
+		),
+		cookie,
+	)
 	resp, _ := env.App.Test(req)
 	testutil.AssertStatus(t, resp, http.StatusCreated)
 
@@ -173,8 +180,14 @@ func TestCreateShare_WithExpiry(t *testing.T) {
 	cookie := env.MintCookie(t, "usr_1", "ws_1")
 	expiresInDays := 14
 
-	req := testutil.AuthRequest(http.MethodPost, "/api/v1/shares",
-		testutil.JSONBody(api.CreateShareRequest{TargetType: "project", TargetID: "prj_1", ExpiresInDays: &expiresInDays}), cookie)
+	req := testutil.AuthRequest(
+		http.MethodPost,
+		"/api/v1/shares",
+		testutil.JSONBody(
+			api.CreateShareRequest{TargetType: "project", TargetID: "prj_1", ExpiresInDays: &expiresInDays},
+		),
+		cookie,
+	)
 	resp, _ := env.App.Test(req)
 	testutil.AssertStatus(t, resp, http.StatusCreated)
 
@@ -289,7 +302,7 @@ func TestUpdateShare_Label(t *testing.T) {
 	env, _ := shareEnv(t)
 	// Create the share first so it exists in the mock store
 	cookie := env.MintCookie(t, "usr_1", "ws_1")
-	env.App.Test(testutil.AuthRequest(http.MethodPost, "/api/v1/shares", //nolint:errcheck
+	env.App.Test(testutil.AuthRequest(http.MethodPost, "/api/v1/shares",
 		testutil.JSONBody(api.CreateShareRequest{TargetType: "project", TargetID: "prj_1"}), cookie))
 
 	label := "New Label"
@@ -307,7 +320,7 @@ func TestUpdateShare_Label(t *testing.T) {
 func TestUpdateShare_SetAndClearPassword(t *testing.T) {
 	env, _ := shareEnv(t)
 	cookie := env.MintCookie(t, "usr_1", "ws_1")
-	env.App.Test(testutil.AuthRequest(http.MethodPost, "/api/v1/shares", //nolint:errcheck
+	env.App.Test(testutil.AuthRequest(http.MethodPost, "/api/v1/shares",
 		testutil.JSONBody(api.CreateShareRequest{TargetType: "project", TargetID: "prj_1"}), cookie))
 
 	password := "s3cr3t"
@@ -334,7 +347,7 @@ func TestUpdateShare_SetAndClearPassword(t *testing.T) {
 func TestUpdateShare_AllowComments(t *testing.T) {
 	env, sh := shareEnv(t)
 	cookie := env.MintCookie(t, "usr_1", "ws_1")
-	env.App.Test(testutil.AuthRequest(http.MethodPost, "/api/v1/shares", //nolint:errcheck
+	env.App.Test(testutil.AuthRequest(http.MethodPost, "/api/v1/shares",
 		testutil.JSONBody(api.CreateShareRequest{TargetType: "project", TargetID: "prj_1"}), cookie))
 
 	if sh.AllowComments {
@@ -370,7 +383,7 @@ func TestRevokeShare_Success(t *testing.T) {
 	env, sh := shareEnv(t)
 	cookie := env.MintCookie(t, "usr_1", "ws_1")
 	// Populate the share in the mock store
-	env.App.Test(testutil.AuthRequest(http.MethodPost, "/api/v1/shares", //nolint:errcheck
+	env.App.Test(testutil.AuthRequest(http.MethodPost, "/api/v1/shares",
 		testutil.JSONBody(api.CreateShareRequest{TargetType: "project", TargetID: "prj_1"}), cookie))
 
 	resp, _ := env.App.Test(testutil.AuthRequest(http.MethodDelete, "/api/v1/shares/"+sh.ID, nil, cookie))

@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -105,6 +103,7 @@ func TestCollections_Get(t *testing.T) {
 
 	var detail struct {
 		api.CollectionResponse
+
 		Assets []api.AssetResponse `json:"assets"`
 	}
 	testutil.DecodeJSON(t, resp, &detail)

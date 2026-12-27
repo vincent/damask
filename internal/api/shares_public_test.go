@@ -1,10 +1,6 @@
-//go:build integration
-
 package api_test
 
 import (
-	"damask/server/internal/api"
-	th "damask/server/internal/testhelpers"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"damask/server/internal/api"
+	th "damask/server/internal/testhelpers"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -38,7 +37,7 @@ func accessShare(t *testing.T, env *th.TestEnv, shareID, password string) string
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 	var res api.ShareAccessResponse
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		t.Fatalf("decode access response: %v", err)
 	}
 	return res.Token
@@ -104,7 +103,11 @@ func TestShareAccess_WrongPassword(t *testing.T) {
 		Password:   &password,
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/shared/"+sh.ID+"/access", th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: "password"}))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/shared/"+sh.ID+"/access",
+		th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: "password"}),
+	)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ := env.App.Test(req)
 	if resp.StatusCode != http.StatusUnauthorized {
@@ -123,7 +126,11 @@ func TestShareAccess_MissingPassword(t *testing.T) {
 		Password:   &password,
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/shared/"+sh.ID+"/access", th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: ""}))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/shared/"+sh.ID+"/access",
+		th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: ""}),
+	)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ := env.App.Test(req)
 	if resp.StatusCode != http.StatusUnauthorized {
@@ -133,7 +140,11 @@ func TestShareAccess_MissingPassword(t *testing.T) {
 
 func TestShareAccess_NotFound(t *testing.T) {
 	env := th.SetupTestApp(t)
-	req := httptest.NewRequest(http.MethodPost, "/shared/nonexistent/access", th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: ""}))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/shared/nonexistent/access",
+		th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: ""}),
+	)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ := env.App.Test(req)
 	if resp.StatusCode != http.StatusNotFound {
@@ -152,9 +163,13 @@ func TestShareAccess_Revoked(t *testing.T) {
 
 	// Revoke the share
 	req := th.AuthRequest(http.MethodDelete, "/api/v1/shares/"+sh.ID, nil, owner.Cookie)
-	env.App.Test(req) //nolint:errcheck
+	env.App.Test(req)
 
-	req2 := httptest.NewRequest(http.MethodPost, "/shared/"+sh.ID+"/access", th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: ""}))
+	req2 := httptest.NewRequest(
+		http.MethodPost,
+		"/shared/"+sh.ID+"/access",
+		th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: ""}),
+	)
 	req2.Header.Set("Content-Type", "application/json")
 	resp, _ := env.App.Test(req2)
 	if resp.StatusCode != http.StatusNotFound {
@@ -183,7 +198,7 @@ func TestShareInfo_NoPassword(t *testing.T) {
 		t.Errorf("expected 200, got %d", resp.StatusCode)
 	}
 	var info api.ShareInfoResponse
-	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&info); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if info.HasPassword {
@@ -240,9 +255,13 @@ func TestShareAccess_Expired(t *testing.T) {
 	})
 
 	// Force expiry
-	env.Database.Exec(`UPDATE shares SET expires_at = datetime('now', '-1 day') WHERE id = ?`, sh.ID) //nolint:errcheck
+	env.Database.Exec(`UPDATE shares SET expires_at = datetime('now', '-1 day') WHERE id = ?`, sh.ID)
 
-	req := httptest.NewRequest(http.MethodPost, "/shared/"+sh.ID+"/access", th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: ""}))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/shared/"+sh.ID+"/access",
+		th.JSONBody(api.ShareAccessRequest{VisitorName: "Visitor", Password: ""}),
+	)
 	req.Header.Set("Content-Type", "application/json")
 	resp, _ := env.App.Test(req)
 	if resp.StatusCode != http.StatusGone {
@@ -509,7 +528,7 @@ func TestShareContentRecheck_RevokedMidSession(t *testing.T) {
 
 	// Owner revokes the share
 	revokeReq := th.AuthRequest(http.MethodDelete, "/api/v1/shares/"+sh.ID, nil, owner.Cookie)
-	env.App.Test(revokeReq) //nolint:errcheck
+	env.App.Test(revokeReq)
 
 	// Subsequent content request should be rejected
 	req := shareRequest(http.MethodGet, "/shared/"+sh.ID+"/assets", "", token)
@@ -637,7 +656,7 @@ func TestShareListComments_Grouped(t *testing.T) {
 		t.Helper()
 		b := fmt.Sprintf(`{"asset_id":%q,"author_name":%q,"body":%q}`, assetID, author, body)
 		req := shareRequest(http.MethodPost, "/shared/"+sh.ID+"/comments", b, token)
-		env.App.Test(req) //nolint:errcheck
+		env.App.Test(req)
 	}
 	postComment(a1, "Alice", "Nice!")
 	postComment(a2, "Bob", "Cool")
@@ -672,10 +691,10 @@ func TestShareListAssetComments(t *testing.T) {
 	token := accessShare(t, env, sh.ID, "")
 
 	// Post two comments
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		body := fmt.Sprintf(`{"asset_id":%q,"author_name":"User%d","body":"Comment %d"}`, assetID, i, i)
 		req := shareRequest(http.MethodPost, "/shared/"+sh.ID+"/comments", body, token)
-		env.App.Test(req) //nolint:errcheck
+		env.App.Test(req)
 	}
 
 	req := shareRequest(http.MethodGet, "/shared/"+sh.ID+"/assets/"+assetID+"/comments", "", token)
@@ -706,7 +725,7 @@ func TestOwnerListComments_Success(t *testing.T) {
 
 	body := fmt.Sprintf(`{"asset_id":%q,"author_name":"Client","body":"Feedback"}`, assetID)
 	req := shareRequest(http.MethodPost, "/shared/"+sh.ID+"/comments", body, token)
-	env.App.Test(req) //nolint:errcheck
+	env.App.Test(req)
 
 	req2 := th.AuthRequest(http.MethodGet, "/api/v1/shares/"+sh.ID+"/comments", nil, owner.Cookie)
 	resp, _ := env.App.Test(req2)

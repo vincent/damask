@@ -1,5 +1,3 @@
-//go:build integration
-
 package api_test
 
 import (
@@ -37,7 +35,7 @@ func TestListVersions_InitiallyOneVersion(t *testing.T) {
 	}
 
 	var versions []api.VersionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&versions); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&versions); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(versions) != 1 {
@@ -97,7 +95,7 @@ func TestUploadVersion_Success(t *testing.T) {
 		Version api.VersionResponse `json:"version"`
 		Asset   api.AssetResponse   `json:"asset"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if result.Version.VersionNum != 2 {
@@ -325,7 +323,7 @@ func TestDeleteVersion_Success(t *testing.T) {
 
 	// First restore v1 to make v2 non-current.
 	restoreURL := fmt.Sprintf("/api/v1/assets/%s/versions/%s/restore", asset.ID, v1ID)
-	env.App.Test(th.AuthRequest(http.MethodPost, restoreURL, nil, owner.Cookie)) //nolint:errcheck
+	env.App.Test(th.AuthRequest(http.MethodPost, restoreURL, nil, owner.Cookie))
 
 	// Now delete v2 (non-current).
 	deleteURL := fmt.Sprintf("/api/v1/assets/%s/versions/%s", asset.ID, v2ID)
@@ -339,7 +337,9 @@ func TestDeleteVersion_Success(t *testing.T) {
 	}
 
 	// Deleted version should not appear in active list.
-	listResp2, _ := env.App.Test(th.AuthRequest(http.MethodGet, fmt.Sprintf("/api/v1/assets/%s/versions", asset.ID), nil, owner.Cookie))
+	listResp2, _ := env.App.Test(
+		th.AuthRequest(http.MethodGet, fmt.Sprintf("/api/v1/assets/%s/versions", asset.ID), nil, owner.Cookie),
+	)
 	var versions2 []api.VersionResponse
 	_ = json.NewDecoder(listResp2.Body).Decode(&versions2)
 	for _, v := range versions2 {
@@ -580,7 +580,7 @@ func TestListVersions_InitialVersionHasThumbnailURL(t *testing.T) {
 	}
 
 	var versions []api.VersionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&versions); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&versions); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(versions) != 1 {

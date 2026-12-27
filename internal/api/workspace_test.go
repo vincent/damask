@@ -1,17 +1,16 @@
-//go:build integration
-
 package api_test
 
 import (
-	"damask/server/internal/api"
-	"damask/server/internal/auth"
-	th "damask/server/internal/testhelpers"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"damask/server/internal/api"
+	"damask/server/internal/auth"
+	th "damask/server/internal/testhelpers"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -34,7 +33,7 @@ func TestCreateWorkspace_Success(t *testing.T) {
 	}
 
 	var body api.AuthResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if body.Workspace == nil {
@@ -95,7 +94,7 @@ func TestWorkspaceMe_Authenticated(t *testing.T) {
 	}
 
 	var body api.WorkspaceMeResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if body.User.Email != "alice@example.com" {
@@ -166,7 +165,7 @@ func TestCreateInvite_AsOwner(t *testing.T) {
 	}
 
 	var body api.InviteResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if body.InviteToken == "" {
@@ -226,7 +225,7 @@ func TestAcceptInvite_Success(t *testing.T) {
 	}
 
 	var invite api.InviteResponse
-	if err := json.NewDecoder(invResp.Body).Decode(&invite); err != nil {
+	if err = json.NewDecoder(invResp.Body).Decode(&invite); err != nil {
 		t.Fatalf("decode invite: %v", err)
 	}
 
@@ -279,7 +278,7 @@ func TestListWorkspaces_SingleWorkspace(t *testing.T) {
 	}
 
 	var body []api.WorkspaceWithRoleResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(body) != 1 {
@@ -318,7 +317,7 @@ func TestListWorkspaces_MultipleWorkspaces(t *testing.T) {
 	}
 
 	var body []api.WorkspaceWithRoleResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(body) != 2 {
@@ -351,7 +350,7 @@ func TestSwitchWorkspace_Success(t *testing.T) {
 		t.Fatalf("create workspace request: %v", err)
 	}
 	var created api.AuthResponse
-	if err := json.NewDecoder(createResp.Body).Decode(&created); err != nil {
+	if err = json.NewDecoder(createResp.Body).Decode(&created); err != nil {
 		t.Fatalf("decode create: %v", err)
 	}
 	secondID := created.Workspace.ID
@@ -368,7 +367,7 @@ func TestSwitchWorkspace_Success(t *testing.T) {
 	}
 
 	var switchBody api.SwitchWorkspaceResponse
-	if err := json.NewDecoder(switchResp.Body).Decode(&switchBody); err != nil {
+	if err = json.NewDecoder(switchResp.Body).Decode(&switchBody); err != nil {
 		t.Fatalf("decode switch: %v", err)
 	}
 	if switchBody.Workspace.ID != secondID {
@@ -389,7 +388,7 @@ func TestSwitchWorkspace_Success(t *testing.T) {
 		t.Fatalf("me request: %v", err)
 	}
 	var meBody api.WorkspaceMeResponse
-	if err := json.NewDecoder(meResp.Body).Decode(&meBody); err != nil {
+	if err = json.NewDecoder(meResp.Body).Decode(&meBody); err != nil {
 		t.Fatalf("decode me: %v", err)
 	}
 	if meBody.Workspace.ID != secondID {
@@ -463,7 +462,7 @@ func TestAcceptInvite_ExpiredInvite(t *testing.T) {
 		t.Fatalf("create invite request: %v", err)
 	}
 	var invite api.InviteResponse
-	if err := json.NewDecoder(invResp.Body).Decode(&invite); err != nil {
+	if err = json.NewDecoder(invResp.Body).Decode(&invite); err != nil {
 		t.Fatalf("decode invite: %v", err)
 	}
 
@@ -513,7 +512,7 @@ func TestUpdateWorkspaceSettings_ExifKeep(t *testing.T) {
 		ExifKeep    bool `json:"exif_keep"`
 		ExifKeepGps bool `json:"exif_keep_gps"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&ws); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&ws); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if !ws.ExifKeep {
@@ -571,7 +570,7 @@ func TestTriggerWorkspaceJob_ExtractExif_NoAssets(t *testing.T) {
 	var body struct {
 		Enqueued int `json:"enqueued"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if body.Enqueued != 0 {
@@ -600,7 +599,7 @@ func TestTriggerWorkspaceJob_ExtractExif_WithAssets(t *testing.T) {
 	var body struct {
 		Enqueued int `json:"enqueued"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if body.Enqueued != 2 {
@@ -639,7 +638,7 @@ func TestListMembers_Owner(t *testing.T) {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 	var members []api.MemberResponse
-	if err := json.NewDecoder(resp.Body).Decode(&members); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&members); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(members) != 2 {
@@ -669,7 +668,10 @@ func TestRemoveMember_Success(t *testing.T) {
 
 	// Find the editor's user ID
 	var editorUserID string
-	row := env.Database.QueryRow(`SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role = 'editor'`, result.WorkspaceID)
+	row := env.Database.QueryRow(
+		`SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role = 'editor'`,
+		result.WorkspaceID,
+	)
 	if err := row.Scan(&editorUserID); err != nil {
 		t.Fatalf("find editor: %v", err)
 	}
@@ -719,7 +721,10 @@ func TestUpdateMemberRole_Success(t *testing.T) {
 	th.MintEditorToken(t, env, result.WorkspaceID, auth.Editor)
 
 	var editorUserID string
-	row := env.Database.QueryRow(`SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role = 'editor'`, result.WorkspaceID)
+	row := env.Database.QueryRow(
+		`SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role = 'editor'`,
+		result.WorkspaceID,
+	)
 	if err := row.Scan(&editorUserID); err != nil {
 		t.Fatalf("find editor: %v", err)
 	}
@@ -741,7 +746,10 @@ func TestUpdateMemberRole_InvalidRole(t *testing.T) {
 	th.MintEditorToken(t, env, result.WorkspaceID, auth.Editor)
 
 	var editorUserID string
-	row := env.Database.QueryRow(`SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role = 'editor'`, result.WorkspaceID)
+	row := env.Database.QueryRow(
+		`SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role = 'editor'`,
+		result.WorkspaceID,
+	)
 	if err := row.Scan(&editorUserID); err != nil {
 		t.Fatalf("find editor: %v", err)
 	}
@@ -795,7 +803,7 @@ func TestListInvites_Owner(t *testing.T) {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 	var invites []api.InviteResponse
-	if err := json.NewDecoder(resp.Body).Decode(&invites); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&invites); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	if len(invites) != 1 {
@@ -817,7 +825,7 @@ func TestDeleteInvite_Success(t *testing.T) {
 		t.Fatalf("create invite: %v / %d", err, invResp.StatusCode)
 	}
 	var invite api.InviteResponse
-	if err := json.NewDecoder(invResp.Body).Decode(&invite); err != nil {
+	if err = json.NewDecoder(invResp.Body).Decode(&invite); err != nil {
 		t.Fatalf("decode invite: %v", err)
 	}
 
