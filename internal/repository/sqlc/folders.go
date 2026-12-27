@@ -36,7 +36,7 @@ func (r *folderRepo) GetByID(ctx context.Context, workspaceID, id string) (repos
 }
 
 func (r *folderRepo) ListByProject(ctx context.Context, workspaceID, projectID string) ([]repository.Folder, error) {
-	sqlRows, err := r.d.Reader.QueryContext(ctx,
+	sqlRows, err := r.d.R().QueryContext(ctx,
 		`SELECT id, workspace_id, project_id, parent_id, name, slug, position, created_at
 		 FROM folders WHERE workspace_id = ? AND project_id = ? ORDER BY position, name`,
 		workspaceID, projectID,
@@ -128,7 +128,7 @@ func (r *folderRepo) NullifyAssets(ctx context.Context, workspaceID, folderID st
 }
 
 func (r *folderRepo) ListTree(ctx context.Context, workspaceID, projectID string) ([]repository.FolderTree, error) {
-	rows, err := r.d.Reader.QueryContext(ctx, `
+	rows, err := r.d.R().QueryContext(ctx, `
 		WITH RECURSIVE tree AS (
 			SELECT *, 0 AS depth FROM folders
 			WHERE project_id = ? AND parent_id IS NULL AND workspace_id = ?

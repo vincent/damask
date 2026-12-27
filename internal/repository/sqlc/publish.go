@@ -249,50 +249,49 @@ func (r *publishRepo) FailStaleRuns(
 	runningFor, pendingFor time.Duration,
 	msg string,
 ) (int64, error) {
-	tx, err := r.d.Writer.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("fail stale publish runs: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op after Commit
-	qtx := r.d.WQ.WithTx(tx)
-
-	running, err := qtx.FailStaleRunningPublishRuns(ctx, dbgen.FailStaleRunningPublishRunsParams{
-		Error: &msg, Datetime: sqliteAgo(runningFor),
+	var reapedCount int64
+	err := r.d.InTx(ctx, func(tx *db.DB) error {
+		qtx := tx.WQ
+		running, err := qtx.FailStaleRunningPublishRuns(ctx, dbgen.FailStaleRunningPublishRunsParams{
+			Error: &msg, Datetime: sqliteAgo(runningFor),
+		})
+		if err != nil {
+			return fmt.Errorf("fail stale running publish runs: %w", err)
+		}
+		pending, err := qtx.FailStalePendingPublishRuns(ctx, dbgen.FailStalePendingPublishRunsParams{
+			Error: &msg, Datetime: sqliteAgo(pendingFor),
+		})
+		if err != nil {
+			return fmt.Errorf("fail stale pending publish runs: %w", err)
+		}
+		reaped := make([]dbgen.FailStaleRunningPublishRunsRow, 0, len(running)+len(pending))
+		reaped = append(reaped, running...)
+		for _, p := range pending {
+			reaped = append(reaped, dbgen.FailStaleRunningPublishRunsRow(p))
+		}
+		// The target still shows the reaped run as in progress (or the outcome
+		// before it); record the failure unless a newer run has taken over.
+		for _, run := range reaped {
+			newer, countErr := qtx.CountNewerPublishRuns(ctx, run.ID)
+			if countErr != nil {
+				return fmt.Errorf("check newer runs: %w", countErr)
+			}
+			if newer > 0 {
+				continue
+			}
+			if updErr := qtx.FailPublishTargetForStaleRun(ctx, dbgen.FailPublishTargetForStaleRunParams{
+				LastError: &msg, ID: run.PublishTargetID,
+			}); updErr != nil {
+				return fmt.Errorf("update target: %w", updErr)
+			}
+		}
+		reapedCount = int64(len(reaped))
+		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf("fail stale running publish runs: %w", err)
+		return 0, fmt.Errorf("fail stale publish runs: %w", err)
 	}
-	pending, err := qtx.FailStalePendingPublishRuns(ctx, dbgen.FailStalePendingPublishRunsParams{
-		Error: &msg, Datetime: sqliteAgo(pendingFor),
-	})
-	if err != nil {
-		return 0, fmt.Errorf("fail stale pending publish runs: %w", err)
-	}
-	reaped := make([]dbgen.FailStaleRunningPublishRunsRow, 0, len(running)+len(pending))
-	reaped = append(reaped, running...)
-	for _, p := range pending {
-		reaped = append(reaped, dbgen.FailStaleRunningPublishRunsRow(p))
-	}
-	// The target still shows the reaped run as in progress (or the outcome
-	// before it); record the failure unless a newer run has taken over.
-	for _, run := range reaped {
-		newer, countErr := qtx.CountNewerPublishRuns(ctx, run.ID)
-		if countErr != nil {
-			return 0, fmt.Errorf("fail stale publish runs: check newer runs: %w", countErr)
-		}
-		if newer > 0 {
-			continue
-		}
-		if updErr := qtx.FailPublishTargetForStaleRun(ctx, dbgen.FailPublishTargetForStaleRunParams{
-			LastError: &msg, ID: run.PublishTargetID,
-		}); updErr != nil {
-			return 0, fmt.Errorf("fail stale publish runs: update target: %w", updErr)
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		return 0, fmt.Errorf("fail stale publish runs: commit: %w", err)
-	}
-	return int64(len(reaped)), nil
+	return reapedCount, nil
 }
 
 func (r *publishRepo) UpdateRunProgress(ctx context.Context, id string, c repository.PublishCounts) error {
@@ -364,22 +363,19 @@ func upsertItemParams(it repository.PublishItem) dbgen.UpsertPublishItemParams {
 }
 
 func (r *publishRepo) ReplaceItem(ctx context.Context, it repository.PublishItem, previousRemoteID string) error {
-	tx, err := r.d.Writer.BeginTx(ctx, nil)
+	err := r.d.InTx(ctx, func(tx *db.DB) error {
+		if err := tx.WQ.AddPublishPendingDelete(ctx, dbgen.AddPublishPendingDeleteParams{
+			PublishTargetID: it.PublishTargetID, RemoteID: previousRemoteID,
+		}); err != nil {
+			return fmt.Errorf("queue delete: %w", err)
+		}
+		if err := tx.WQ.UpsertPublishItem(ctx, upsertItemParams(it)); err != nil {
+			return fmt.Errorf("upsert: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("replace publish item: begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op after Commit
-	qtx := r.d.WQ.WithTx(tx)
-	if err = qtx.AddPublishPendingDelete(ctx, dbgen.AddPublishPendingDeleteParams{
-		PublishTargetID: it.PublishTargetID, RemoteID: previousRemoteID,
-	}); err != nil {
-		return fmt.Errorf("replace publish item: queue delete: %w", err)
-	}
-	if err = qtx.UpsertPublishItem(ctx, upsertItemParams(it)); err != nil {
-		return fmt.Errorf("replace publish item: upsert: %w", err)
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("replace publish item: commit: %w", err)
+		return fmt.Errorf("replace publish item: %w", err)
 	}
 	return nil
 }
@@ -452,7 +448,7 @@ func (r *publishRepo) ListCandidates(
 		args = append(args, sel.Value)
 	}
 	// filter comes from the fixed candidateFilters map, never from input.
-	rows, err := r.d.Reader.QueryContext(ctx, `
+	rows, err := r.d.R().QueryContext(ctx, `
 		SELECT a.id, a.original_filename, v.id, v.storage_key, v.content_hash, v.mime_type, v.size
 		FROM assets a
 		JOIN asset_versions v ON v.id = a.current_version_id
@@ -502,7 +498,7 @@ func (r *publishRepo) attachVariants(
 	index map[string]int,
 	byVersion map[string]string,
 ) error {
-	rows, err := r.d.Reader.QueryContext(ctx, `
+	rows, err := r.d.R().QueryContext(ctx, `
 		SELECT vr.id, vr.workspace_id, vr.asset_version_id, vr.type, vr.storage_key, vr.transform_params, vr.size,
 		       vr.status, vr.thumbnail_key, vr.thumbnail_content_type, vr.title, vr.is_shared, vr.content_hash,
 		       vr.created_at
@@ -537,7 +533,7 @@ func (r *publishRepo) attachFields(
 	out []repository.PublishCandidate,
 	index map[string]int,
 ) error {
-	rows, err := r.d.Reader.QueryContext(ctx, `
+	rows, err := r.d.R().QueryContext(ctx, `
 		SELECT afv.asset_id, fd.key, afv.value_text, afv.value_number, afv.value_date, afv.value_boolean
 		FROM asset_field_values afv
 		JOIN field_definitions fd ON fd.id = afv.field_id

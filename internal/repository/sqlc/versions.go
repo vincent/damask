@@ -14,16 +14,11 @@ import (
 
 type versionRepo struct {
 	d *db.DB
-	// writer is nil on the tx-scoped clone produced by RunInTx, which signals
-	// SetCurrent to run its statements on the existing tx instead of opening
-	// a nested one (SQLite's writer pool only allows a single connection, so
-	// a nested BeginTx on it would deadlock waiting for a connection to free up).
-	writer *sql.DB
 }
 
 // NewVersionRepo returns a repository.VersionRepository backed by sqlc-generated queries.
 func NewVersionRepo(d *db.DB) repository.VersionRepository {
-	return &versionRepo{d: d, writer: d.Writer}
+	return &versionRepo{d: d}
 }
 
 func (r *versionRepo) GetByID(ctx context.Context, id string) (repository.AssetVersion, error) {
@@ -150,7 +145,7 @@ func (r *versionRepo) GetByHash(ctx context.Context, assetID, contentHash string
 
 func (r *versionRepo) NextVersionNum(ctx context.Context, assetID string) (int64, error) {
 	var maxNum sql.NullInt64
-	err := r.d.Reader.QueryRowContext(ctx,
+	err := r.d.R().QueryRowContext(ctx,
 		`SELECT MAX(version_num) FROM asset_versions WHERE asset_id = ?`, assetID,
 	).Scan(&maxNum)
 	if err != nil {
@@ -160,21 +155,10 @@ func (r *versionRepo) NextVersionNum(ctx context.Context, assetID string) (int64
 }
 
 func (r *versionRepo) SetCurrent(ctx context.Context, assetID, versionID string) error {
-	if r.writer == nil {
-		// Already running inside RunInTx's transaction — reuse it instead of
-		// nesting a BeginTx on the (single-connection) writer pool.
-		return setCurrentVersion(ctx, r.d.WQ, assetID, versionID)
-	}
-
-	tx, err := r.writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // Rollback is best-effort after read-only queries or commit.
-	if err = setCurrentVersion(ctx, r.d.WQ.WithTx(tx), assetID, versionID); err != nil {
-		return err
-	}
-	return tx.Commit()
+	// InTx joins the caller's transaction when r is tx-scoped.
+	return r.d.InTx(ctx, func(tx *db.DB) error {
+		return setCurrentVersion(ctx, tx.WQ, assetID, versionID)
+	})
 }
 
 func setCurrentVersion(ctx context.Context, q *dbgen.Queries, assetID, versionID string) error {
@@ -188,19 +172,6 @@ func setCurrentVersion(ctx context.Context, q *dbgen.Queries, assetID, versionID
 		CurrentVersionID: &versionID,
 		ID:               assetID,
 	})
-}
-
-func (r *versionRepo) RunInTx(ctx context.Context, fn func(tx repository.VersionRepository) error) error {
-	tx, err := r.writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // Rollback is best-effort after read-only queries or commit.
-	txRepo := &versionRepo{d: r.d.WithTx(tx), writer: nil}
-	if err = fn(txRepo); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 func (r *versionRepo) SetAssetThumbnail(ctx context.Context, assetID string, key *string) error {

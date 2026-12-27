@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,6 +17,16 @@ import (
 	"github.com/google/uuid"
 )
 
+// versionTx is a minimal repository.Transactor for this internal test: the
+// real one lives in package app, which imports service.
+type versionTx struct{ d *dbpkg.DB }
+
+func (v versionTx) WithTx(ctx context.Context, fn func(repository.Stores) error) error {
+	return v.d.InTx(ctx, func(tx *dbpkg.DB) error {
+		return fn(repository.Stores{Version: reposqlc.NewVersionRepo(tx), Asset: reposqlc.NewAssetRepo(tx)})
+	})
+}
+
 func newTestIngesterImpl(t *testing.T) (*ingesterImpl, *sql.DB) {
 	t.Helper()
 	database, err := dbpkg.Open(":memory:")
@@ -26,6 +37,7 @@ func newTestIngesterImpl(t *testing.T) (*ingesterImpl, *sql.DB) {
 	impl := &ingesterImpl{
 		assets:   reposqlc.NewAssetRepo(database),
 		versions: reposqlc.NewVersionRepo(database),
+		tx:       versionTx{d: database},
 		media:    ingest.NewRegistry(transform.NewTransformer()),
 	}
 	return impl, database.Writer
@@ -164,5 +176,12 @@ func TestCreateInitialVersionWithUser(t *testing.T) {
 		t.Error("expected created_by to not be NULL")
 	} else if *createdBy != userID {
 		t.Errorf("expected created_by to be %q, got %q", userID, *createdBy)
+	}
+}
+
+func TestWithTx_NilTransactorFailsFast(t *testing.T) {
+	err := withTx(context.Background(), nil, func(repository.Stores) error { return nil })
+	if !errors.Is(err, errNoTransactor) {
+		t.Fatalf("got %v, want errNoTransactor", err)
 	}
 }

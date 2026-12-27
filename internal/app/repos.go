@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+
 	"damask/server/internal/db"
 	"damask/server/internal/repository"
 	reposqlc "damask/server/internal/repository/sqlc"
@@ -9,38 +11,29 @@ import (
 // Stores groups every production repository constructed over one database.
 // Splitting this out of Build keeps Build focused on wiring services together,
 // and lets tests build the same repositories production does (see
-// internal/testdb).
+// internal/testdb). It is also the production [repository.Transactor].
 type Stores struct {
-	Workspace       repository.WorkspaceRepository
-	Asset           repository.AssetRepository
-	Tag             repository.TagRepository
-	Field           repository.FieldRepository
-	User            repository.UserRepository
-	Version         repository.VersionRepository
-	Variant         repository.VariantRepository
-	AssetField      repository.AssetFieldRepository
-	Workflow        repository.WorkflowRepository
-	WorkflowRun     repository.WorkflowRunRepository
-	WorkflowWebhook repository.WorkflowWebhookRepository
-	Project         repository.ProjectRepository
-	Folder          repository.FolderRepository
-	Collection      repository.CollectionRepository
-	Share           repository.ShareRepository
-	ProjectField    repository.ProjectFieldRepository
-	EmbedToken      repository.EmbedTokenRepository
-	APIToken        repository.APITokenRepository
-	Publish         repository.PublishRepository
-	Recipe          repository.RecipeRepository
-	Ingress         repository.IngressRepository
-	TextTrack       repository.TextTrackRepository
-	AuditLog        repository.AuditLogRepository
-	AutoTagSug      repository.AutoTagSuggestionRepository
-	StorageStats    repository.StorageStatsRepository
+	repository.Stores
+
+	db *db.DB
 }
 
 // NewStores constructs every production repository over database.
 func NewStores(database *db.DB) Stores {
-	return Stores{
+	return Stores{Stores: newRepositories(database), db: database}
+}
+
+// WithTx runs fn in one database transaction. The repositories passed to fn
+// are built over that transaction (db.DB.InTx), so reads inside fn see its own
+// writes and a returned error rolls everything back.
+func (s Stores) WithTx(ctx context.Context, fn func(tx repository.Stores) error) error {
+	return s.db.InTx(ctx, func(tx *db.DB) error {
+		return fn(newRepositories(tx))
+	})
+}
+
+func newRepositories(database *db.DB) repository.Stores {
+	return repository.Stores{
 		Workspace:       reposqlc.NewWorkspaceRepo(database),
 		Asset:           reposqlc.NewAssetRepo(database),
 		Tag:             reposqlc.NewTagRepo(database),

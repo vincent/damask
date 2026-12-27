@@ -152,11 +152,11 @@ func (r *tagRepo) BatchTagsForAssets(ctx context.Context, assetIDs []string) (ma
 		placeholders[i] = "?"
 		args[i] = id
 	}
-	q := fmt.Sprintf( //nolint:gosec // query is built with validated inputs and parameter placeholders
+	q := fmt.Sprintf(
 		`SELECT at.asset_id, t.name FROM asset_tags at JOIN tags t ON t.id = at.tag_id WHERE at.asset_id IN (%s)`,
 		strings.Join(placeholders, ","),
 	)
-	rows, err := r.d.Reader.QueryContext(ctx, q, args...)
+	rows, err := r.d.R().QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -241,19 +241,6 @@ func (r *tagRepo) FindAssetBySystemTagInWorkspace(
 		return repository.Asset{}, err
 	}
 	return toAsset(row), nil
-}
-
-func (r *tagRepo) RunInTx(ctx context.Context, fn func(tx repository.TagRepository) error) error {
-	tx, err := r.d.Writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // Rollback is best-effort after read-only queries or commit.
-	txRepo := &tagRepo{d: r.d.WithTx(tx)}
-	if err = fn(txRepo); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 func toTag(t dbgen.Tag) repository.Tag {

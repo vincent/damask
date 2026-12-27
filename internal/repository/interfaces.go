@@ -103,8 +103,6 @@ type TagRepository interface {
 	FindAssetBySystemTagInFolder(ctx context.Context, workspaceID, tagName, folderID string) (Asset, error)
 	FindAssetBySystemTagInProject(ctx context.Context, workspaceID, tagName, projectID string) (Asset, error)
 	FindAssetBySystemTagInWorkspace(ctx context.Context, workspaceID, tagName string) (Asset, error)
-	// RunInTx executes fn inside a single database transaction.
-	RunInTx(ctx context.Context, fn func(tx TagRepository) error) error
 }
 
 // CollectionRepository handles persistence for Collection records.
@@ -174,8 +172,6 @@ type VersionRepository interface {
 	NextVersionNum(ctx context.Context, assetID string) (int64, error)
 	// SetCurrent atomically promotes versionID to current for assetID.
 	SetCurrent(ctx context.Context, assetID, versionID string) error
-	// RunInTx runs fn within a single DB transaction, giving fn a repository bound to that tx.
-	RunInTx(ctx context.Context, fn func(tx VersionRepository) error) error
 	// SetAssetThumbnail updates assets.thumbnail_key for the given asset.
 	SetAssetThumbnail(ctx context.Context, assetID string, key *string) error
 	// ListWithVariantCount returns versions with per-version variant counts.
@@ -232,14 +228,17 @@ type EnsureSystemFieldParams struct {
 }
 
 // AssetFieldRepository handles persistence for asset field values.
+//
+//nolint:iface // asset and project values are separate domains that happen to share a shape.
 type AssetFieldRepository interface {
 	GetValues(ctx context.Context, assetID string) ([]FieldValue, error)
 	DeleteValue(ctx context.Context, assetID, fieldID string) error
 	UpsertValue(ctx context.Context, assetID string, p SetFieldValueParams) error
-	RunInTx(ctx context.Context, fn func(tx AssetFieldRepository) error) error
 }
 
 // ProjectFieldRepository handles persistence for project field values.
+//
+//nolint:iface // asset and project values are separate domains that happen to share a shape.
 type ProjectFieldRepository interface {
 	GetValues(ctx context.Context, projectID string) ([]FieldValue, error)
 	DeleteValue(ctx context.Context, projectID, fieldID string) error
@@ -291,15 +290,6 @@ type WorkspaceRepository interface {
 	AcceptInvite(ctx context.Context, inviteID string) error
 	// Workspace list for user
 	ListByUserID(ctx context.Context, userID string) ([]WorkspaceWithRole, error)
-	// RunInTx executes fn inside a single database transaction.
-	// The WorkspaceRepository passed to fn is scoped to that transaction.
-	RunInTx(ctx context.Context, fn func(tx WorkspaceRepository) error) error
-	// RunRegistrationTx executes fn with tx-scoped UserRepository and WorkspaceRepository
-	// sharing the same underlying database transaction. Used only by UserService.Register.
-	RunRegistrationTx(
-		ctx context.Context,
-		fn func(ctx context.Context, txUsers UserRepository, txWorkspaces WorkspaceRepository) error,
-	) error
 }
 
 // UserRepository handles persistence for User records.
@@ -345,8 +335,6 @@ type UserRepository interface {
 	UnlinkCanva(ctx context.Context, u User) (User, error)
 	// ListWorkspaceIDs returns the workspace IDs the user belongs to (ordered by join date).
 	ListWorkspaceIDs(ctx context.Context, userID string) ([]string, error)
-	// RunInTx executes fn inside a single database transaction.
-	RunInTx(ctx context.Context, fn func(tx UserRepository) error) error
 }
 
 // OAuthConnectionRepository handles persistence for oauth_connections rows.
@@ -383,7 +371,6 @@ type WorkflowRepository interface {
 	SetEnabled(ctx context.Context, workspaceID, id string, enabled bool) error
 	Delete(ctx context.Context, workspaceID, id string) error
 	TouchLastRunAt(ctx context.Context, id string) error
-	RunInTx(ctx context.Context, fn func(WorkflowRepository) error) error
 }
 
 // ErrRunAlreadyFinal is returned by WorkflowRunRepository.SetFinal when a

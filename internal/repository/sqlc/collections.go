@@ -147,7 +147,7 @@ func (r *collectionRepo) ListForAsset(
 }
 
 func (r *collectionRepo) CountAssets(ctx context.Context, collectionID string) (int64, error) {
-	row := r.d.Reader.QueryRowContext(ctx,
+	row := r.d.R().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM collection_assets WHERE collection_id = ?`,
 		collectionID,
 	)

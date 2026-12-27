@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/assetio"
 	"damask/server/internal/audit"
 	dbpkg "damask/server/internal/db"
@@ -59,7 +60,7 @@ func newDuplicateTestUploadSvc(
 		dupSvc = service.NewDuplicateService(versions, assets, workspaces, stor)
 	}
 	ingester := service.NewAssetIngester(
-		assets, versions, stor, q,
+		assets, versions, app.NewStores(database), stor, q,
 		ingest.NewRegistry(transform.NewTransformer()),
 		service.NewAutoTagService(assets, workspaces, reposqlc.NewAutoTagSuggestionRepo(database), q, nil, nil),
 		dupSvc,

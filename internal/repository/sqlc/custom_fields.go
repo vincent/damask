@@ -309,19 +309,6 @@ func stringValue(s *string) string {
 	return *s
 }
 
-func (r *assetFieldRepo) RunInTx(ctx context.Context, fn func(tx repository.AssetFieldRepository) error) error {
-	tx, err := r.d.Writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // Rollback is best-effort after read-only queries or commit.
-	txRepo := &assetFieldRepo{d: r.d.WithTx(tx)}
-	if err = fn(txRepo); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 // -- ProjectFieldRepository ---------------------------------------------------
 
 type projectFieldRepo struct {
@@ -376,26 +363,21 @@ func (r *fieldRepo) PurgeExpired(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
-	tx, err := r.d.Writer.BeginTx(ctx, nil)
+	err = r.d.InTx(ctx, func(tx *db.DB) error {
+		for _, id := range ids {
+			if delErr := tx.WQ.DeleteAssetFieldValuesByField(ctx, id); delErr != nil {
+				return delErr
+			}
+			if delErr := tx.WQ.DeleteProjectFieldValuesByField(ctx, id); delErr != nil {
+				return delErr
+			}
+			if delErr := tx.WQ.HardDeleteFieldDefinition(ctx, id); delErr != nil {
+				return delErr
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort
-
-	qtx := r.d.WQ.WithTx(tx)
-	for _, id := range ids {
-		if err = qtx.DeleteAssetFieldValuesByField(ctx, id); err != nil {
-			return 0, err
-		}
-		if err = qtx.DeleteProjectFieldValuesByField(ctx, id); err != nil {
-			return 0, err
-		}
-		if err = qtx.HardDeleteFieldDefinition(ctx, id); err != nil {
-			return 0, err
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
 		return 0, err
 	}
 	return len(ids), nil

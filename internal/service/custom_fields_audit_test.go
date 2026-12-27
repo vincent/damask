@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/audit"
 	dbpkg "damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
@@ -27,6 +28,7 @@ func newAssetFieldSvcSpy(t *testing.T) (service.AssetFieldService, *dbgen.Querie
 		reposqlc.NewFieldRepo(database),
 		reposqlc.NewAssetFieldRepo(database),
 		spy,
+		app.NewStores(database),
 	)
 	return svc, queries, spy
 }

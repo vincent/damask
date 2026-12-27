@@ -2,6 +2,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
@@ -41,6 +42,40 @@ type DB struct {
 	WQ *db.Queries
 	// RQ is a Queries instance bound to Reader.
 	RQ *db.Queries
+
+	// tx is set on the clone returned by [DB.WithTx] / handed to [DB.InTx]
+	// callbacks; W and R route raw SQL through it.
+	tx *sql.Tx
+}
+
+// Querier is the raw-SQL surface shared by [sql.DB] and [sql.Tx].
+type Querier interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// W returns the handle for raw SQL writes: the writer pool, or the open
+// transaction on a tx-scoped DB. Repositories must use W and R (and WQ/RQ)
+// instead of the Writer and Reader fields so that they stay inside a
+// transaction when built over a tx-scoped DB; the writer pool has a single
+// connection, so going around the transaction would deadlock, not just break
+// atomicity.
+func (d *DB) W() Querier {
+	if d.tx != nil {
+		return d.tx
+	}
+	return d.Writer
+}
+
+// R returns the handle for raw SQL reads: the reader pool, or the open
+// transaction on a tx-scoped DB (reads inside a transaction must see its own
+// uncommitted writes).
+func (d *DB) R() Querier {
+	if d.tx != nil {
+		return d.tx
+	}
+	return d.Reader
 }
 
 // Open opens the SQLite database, runs migrations, and returns a split
@@ -106,7 +141,30 @@ func Open(dbPath string) (*DB, error) {
 // outside the transacted dbgen.Queries calls.
 func (d *DB) WithTx(tx *sql.Tx) *DB {
 	q := db.New(tx)
-	return &DB{Writer: d.Writer, Reader: d.Reader, WQ: q, RQ: q}
+	return &DB{Writer: d.Writer, Reader: d.Reader, WQ: q, RQ: q, tx: tx}
+}
+
+// InTx runs fn inside one transaction on the writer and commits when fn
+// returns nil; any error (or panic) rolls it back and fn's error is returned.
+// The *DB passed to fn is tx-scoped: WQ, RQ, W and R all run on the
+// transaction, so reads see fn's own uncommitted writes.
+//
+// Called on an already tx-scoped DB, InTx just runs fn on it: SQLite has no
+// nested transactions and a second BeginTx on the single writer connection
+// would wait forever. The outer transaction decides commit and rollback.
+func (d *DB) InTx(ctx context.Context, fn func(tx *DB) error) error {
+	if d.tx != nil {
+		return fn(d)
+	}
+	tx, err := d.Writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // Rollback after Commit is a harmless no-op; this covers errors and panics.
+	if err = fn(d.WithTx(tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Close closes both the writer and reader pools.

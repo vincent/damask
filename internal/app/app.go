@@ -121,11 +121,12 @@ func Build(
 	tagSvc := service.NewTagService(r.Tag, auditWriter, service.TagServiceDeps{
 		Assets:   r.Asset,
 		Triggers: triggerDispatcher,
+		Tx:       r,
 	})
 
 	autoTagSvc := service.NewAutoTagService(r.Asset, r.Workspace, r.AutoTagSug, q, tagSvc, keyResolver)
 	duplicateSvc := service.NewDuplicateService(r.Version, r.Asset, r.Workspace, stor)
-	ingester := service.NewAssetIngester(r.Asset, r.Version, stor, q, media, autoTagSvc, duplicateSvc)
+	ingester := service.NewAssetIngester(r.Asset, r.Version, r, stor, q, media, autoTagSvc, duplicateSvc)
 
 	// variantSvc always carries Workflows + Invalidate: previously main.go's
 	// job-server copy omitted them, so background-job variant operations
@@ -149,7 +150,7 @@ func Build(
 	assetSvc := service.NewAssetService(
 		r.Asset, r.Version, r.Tag, r.Field, stor, auditWriter, q, storageSvc,
 	)
-	assetFieldSvc := service.NewAssetFieldService(r.Asset, r.Field, r.AssetField, auditWriter)
+	assetFieldSvc := service.NewAssetFieldService(r.Asset, r.Field, r.AssetField, auditWriter, r)
 	shareSvc := service.NewShareService(r.Share, auditWriter)
 	workspaceSvc := service.NewWorkspaceService(r.Workspace, r.User, cfg.AppSecret, keyResolver)
 	exportSvc := service.NewExportService(database, stor, cfg.AppSecret, q, r.Project)
@@ -158,6 +159,7 @@ func Build(
 
 	versionSvc := service.NewVersionService(r.Version, auditWriter, service.VersionServiceDeps{
 		Assets:     r.Asset,
+		Tx:         r,
 		Storage:    stor,
 		Queue:      q,
 		Media:      media,
@@ -221,7 +223,7 @@ func Build(
 		TextTracks:    textTrackSvc,
 		AuditLog:      service.NewAuditLogService(r.AuditLog),
 		Workspace:     workspaceSvc,
-		Users:         service.NewUserService(r.User, r.Workspace, stor),
+		Users:         service.NewUserService(r.User, r.Workspace, stor, r),
 		Ingress:       service.NewIngressService(r.Ingress, r.User, cfg.AppSecret, q, mailer),
 		Exports:       exportSvc,
 		Stack:         service.NewStackService(r.Asset, r.Version, r.Variant, stor, q),

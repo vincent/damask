@@ -73,7 +73,7 @@ func (r *assetRepo) List(ctx context.Context, p repository.ListAssetsParams) ([]
 	if len(joins) > 0 {
 		joinSQL = " " + strings.Join(joins, " ")
 	}
-	query := fmt.Sprintf( //nolint:gosec // query is built with validated inputs and parameter placeholders
+	query := fmt.Sprintf(
 		`SELECT a.id, a.workspace_id, a.project_id, a.folder_id, a.derived_from_asset_id, a.original_filename, a.storage_key,
 		        a.mime_type, a.size, a.width, a.height, a.thumbnail_key, a.metadata,
 		        a.current_version_id, a.created_at, a.updated_at
@@ -87,7 +87,7 @@ func (r *assetRepo) List(ctx context.Context, p repository.ListAssetsParams) ([]
 		orderBy,
 	)
 
-	rows, err := r.d.Reader.QueryContext(ctx, query, args...)
+	rows, err := r.d.R().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +406,7 @@ func (r *assetRepo) CountByIDs(ctx context.Context, workspaceID string, ids []st
 	if err != nil {
 		return 0, err
 	}
-	row := r.d.Reader.QueryRowContext(ctx,
+	row := r.d.R().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM assets WHERE workspace_id = ? AND id IN (SELECT value FROM json_each(?))`,
 		workspaceID, string(idsJSON),
 	)
@@ -416,12 +416,12 @@ func (r *assetRepo) CountByIDs(ctx context.Context, workspaceID string, ids []st
 
 func (r *assetRepo) RefreshFTS(ctx context.Context, assetID string) error {
 	var originalFilename string
-	row := r.d.Writer.QueryRowContext(ctx, `SELECT original_filename FROM assets WHERE id = ?`, assetID)
+	row := r.d.W().QueryRowContext(ctx, `SELECT original_filename FROM assets WHERE id = ?`, assetID)
 	if err := row.Scan(&originalFilename); err != nil {
 		return nil // asset not found — no-op
 	}
 
-	rows, err := r.d.Writer.QueryContext(ctx, `
+	rows, err := r.d.W().QueryContext(ctx, `
 		SELECT v.value_text
 		FROM asset_field_values v
 		JOIN field_definitions f ON f.id = v.field_id
@@ -444,14 +444,14 @@ func (r *assetRepo) RefreshFTS(ctx context.Context, assetID string) error {
 	}
 
 	combined := strings.Join(parts, " ")
-	if _, err = r.d.Writer.ExecContext(ctx, `
+	if _, err = r.d.W().ExecContext(ctx, `
 		INSERT INTO assets_fts(assets_fts, rowid, original_filename)
 		SELECT 'delete', rowid, original_filename FROM assets WHERE id = ?
 	`, assetID); err != nil {
 		slog.ErrorContext(ctx, "fts refresh delete", "asset_id", assetID, "error", err)
 		return err
 	}
-	if _, err = r.d.Writer.ExecContext(ctx, `
+	if _, err = r.d.W().ExecContext(ctx, `
 		INSERT INTO assets_fts(rowid, original_filename)
 		SELECT rowid, ? FROM assets WHERE id = ?
 	`, combined, assetID); err != nil {
@@ -505,7 +505,7 @@ func (r *assetRepo) ListByFields(
 		filterClauses = "AND " + strings.Join(whereFilters, " AND ")
 	}
 
-	query := fmt.Sprintf( //nolint:gosec // query is built with validated inputs and parameter placeholders
+	query := fmt.Sprintf(
 		`SELECT a.id, a.workspace_id, a.project_id, a.folder_id, a.original_filename, a.storage_key,
 		       a.mime_type, a.size, a.width, a.height, a.thumbnail_key, a.metadata,
 		       a.created_at, a.updated_at
@@ -518,7 +518,7 @@ func (r *assetRepo) ListByFields(
 		LIMIT ?
 	`, strings.Join(joins, "\n"), filterClauses, cursorClause)
 
-	rows, err := r.d.Reader.QueryContext(ctx, query, args...)
+	rows, err := r.d.R().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("ListByFields: %w", err)
 	}
@@ -680,7 +680,7 @@ func (r *assetRepo) CollectStorageKeys(
 		}
 		out.VersionKeys = append(out.VersionKeys, vk)
 	}
-	textTrackRows, err := r.d.Reader.QueryContext(
+	textTrackRows, err := r.d.R().QueryContext(
 		ctx,
 		`SELECT storage_key FROM asset_text_tracks WHERE asset_id = ? AND workspace_id = ? AND storage_key IS NOT NULL`,
 		assetID,
@@ -714,7 +714,7 @@ func (r *assetRepo) CountVersionsByAsset(ctx context.Context, assetID string) (i
 
 func (r *assetRepo) CountVariantsByCurrentVersion(ctx context.Context, assetID string) (int64, error) {
 	var currentVersionID string
-	err := r.d.Reader.QueryRowContext(ctx,
+	err := r.d.R().QueryRowContext(ctx,
 		`SELECT COALESCE(current_version_id, '') FROM assets WHERE id = ?`, assetID,
 	).Scan(&currentVersionID)
 	if err != nil || currentVersionID == "" {
@@ -725,7 +725,7 @@ func (r *assetRepo) CountVariantsByCurrentVersion(ctx context.Context, assetID s
 
 func (r *assetRepo) IsRebuildingVariants(ctx context.Context, versionID string) (bool, error) {
 	var count int64
-	err := r.d.Reader.QueryRowContext(ctx,
+	err := r.d.R().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM jobs
 		 WHERE type = 'rebuild_variants'
 		   AND JSON_EXTRACT(payload, '$.new_version_id') = ?
@@ -856,7 +856,7 @@ func (r *assetRepo) batchCounts(ctx context.Context, assetIDs []string, query st
 	for i, id := range assetIDs {
 		args[i] = id
 	}
-	rows, err := r.d.Reader.QueryContext(ctx, query, args...)
+	rows, err := r.d.R().QueryContext(ctx, query, args...)
 	if err != nil {
 		return counts, err
 	}

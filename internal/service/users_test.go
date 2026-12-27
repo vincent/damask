@@ -26,7 +26,7 @@ func newUserSvc(t *testing.T) (service.UserService, *db.DB, app.Stores, storage.
 	if err != nil {
 		t.Fatal(err)
 	}
-	return service.NewUserService(st.User, st.Workspace, stor), d, st, stor
+	return service.NewUserService(st.User, st.Workspace, stor, st), d, st, stor
 }
 
 func hashPassword(t *testing.T, plain string) string {

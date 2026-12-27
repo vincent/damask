@@ -100,6 +100,7 @@ type userService struct {
 	users      repository.UserRepository
 	workspaces repository.WorkspaceRepository
 	stor       storage.Storage
+	tx         repository.Transactor
 }
 
 // NewUserService returns a UserService.
@@ -107,20 +108,23 @@ func NewUserService(
 	users repository.UserRepository,
 	workspaces repository.WorkspaceRepository,
 	stor storage.Storage,
+	tx repository.Transactor,
 ) UserService {
-	return &userService{users: users, workspaces: workspaces, stor: stor}
+	return &userService{users: users, workspaces: workspaces, stor: stor, tx: tx}
 }
 
 // Register creates a new user and a default workspace atomically.
-// It uses WorkspaceRepository.RunRegistrationTx so that user row, workspace row, and
-// member row all land in a single DB transaction without leaking *[sql.DB] into the service.
+// It uses Transactor.WithTx so that user row, workspace row, and
+// member row all land in a single DB transaction.
 func (s *userService) Register(ctx context.Context, p RegisterUserParams) (*RegisterUserResult, error) {
 	workspaceID := uuid.New().String()
 	var result RegisterUserResult
 
-	err := s.workspaces.RunRegistrationTx(
+	err := withTx(
 		ctx,
-		func(ctx context.Context, txUsers repository.UserRepository, txWorkspaces repository.WorkspaceRepository) error {
+		s.tx,
+		func(tx repository.Stores) error {
+			txUsers, txWorkspaces := tx.User, tx.Workspace
 			u, createErr := txUsers.Create(ctx, repository.User{
 				ID:           p.UserID,
 				Email:        p.Email,
@@ -457,9 +461,11 @@ func (s *userService) DeleteAccount(ctx context.Context, userID, password string
 		return err
 	}
 
-	return s.workspaces.RunRegistrationTx(
+	return withTx(
 		ctx,
-		func(ctx context.Context, txUsers repository.UserRepository, txWorkspaces repository.WorkspaceRepository) error {
+		s.tx,
+		func(tx repository.Stores) error {
+			txUsers, txWorkspaces := tx.User, tx.Workspace
 			if !hardDelete {
 				if softErr := txUsers.SoftDelete(ctx, userID); softErr != nil {
 					return softErr
@@ -506,7 +512,8 @@ func (s *userService) checkSoleOwnerWorkspaces(ctx context.Context, workspaces [
 func (s *userService) CreateWorkspace(ctx context.Context, userID, name string) (*WorkspaceDTO, error) {
 	workspaceID := uuid.New().String()
 
-	err := s.workspaces.RunInTx(ctx, func(txWS repository.WorkspaceRepository) error {
+	err := withTx(ctx, s.tx, func(tx repository.Stores) error {
+		txWS := tx.Workspace
 		ws, err := txWS.Create(ctx, repository.Workspace{
 			ID:   workspaceID,
 			Name: name,
@@ -667,9 +674,11 @@ func (s *userService) createOAuthUser(
 	prov.applyID(&newUser)
 
 	var created repository.User
-	err := s.workspaces.RunRegistrationTx(
+	err := withTx(
 		ctx,
-		func(ctx context.Context, txUsers repository.UserRepository, txWorkspaces repository.WorkspaceRepository) error {
+		s.tx,
+		func(tx repository.Stores) error {
+			txUsers, txWorkspaces := tx.User, tx.Workspace
 			var uErr error
 			created, uErr = prov.createUser(ctx, txUsers, newUser)
 			if uErr != nil {

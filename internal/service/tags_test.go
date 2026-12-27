@@ -38,14 +38,14 @@ func newTagEnv(t *testing.T) app.Stores {
 func newTagSvc(t *testing.T) (service.TagService, repository.TagRepository) {
 	t.Helper()
 	st := newTagEnv(t)
-	return service.NewTagService(st.Tag, audit.NopWriter{}), st.Tag
+	return service.NewTagService(st.Tag, audit.NopWriter{}, service.TagServiceDeps{Tx: st}), st.Tag
 }
 
 func newTagSvcSpy(t *testing.T) (service.TagService, *spyWriter) {
 	t.Helper()
 	spy := newSpy()
 	st := newTagEnv(t)
-	return service.NewTagService(st.Tag, spy), spy
+	return service.NewTagService(st.Tag, spy, service.TagServiceDeps{Tx: st}), spy
 }
 
 // --- Create ---
@@ -166,6 +166,7 @@ func TestTagService_AddToAsset_DispatchesWorkflowTrigger(t *testing.T) {
 	triggers := &triggerSpy{}
 	svc := service.NewTagService(st.Tag, audit.NopWriter{}, service.TagServiceDeps{
 		Assets:   st.Asset,
+		Tx:       st,
 		Triggers: triggers,
 	})
 

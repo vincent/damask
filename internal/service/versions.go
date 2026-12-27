@@ -62,6 +62,7 @@ type versionService struct {
 	triggers   WorkflowTriggerPublisher
 	invalidate StorageInvalidator
 	autoTag    AutoTagService
+	tx         repository.Transactor
 }
 
 type VersionServiceDeps struct {
@@ -74,6 +75,8 @@ type VersionServiceDeps struct {
 	// AutoTag, when set, is used to dismiss stale tag suggestions and
 	// re-trigger auto-tagging when a new version is uploaded for an asset.
 	AutoTag AutoTagService
+	// Tx makes "create version + promote to current" atomic; required for uploads.
+	Tx repository.Transactor
 }
 
 // NewVersionService returns a VersionService.
@@ -96,6 +99,7 @@ func NewVersionService(
 		triggers:   workflowTriggerPublisherOrNop(cfg.Triggers),
 		invalidate: cfg.Invalidate,
 		autoTag:    cfg.AutoTag,
+		tx:         cfg.Tx,
 	}
 }
 
@@ -299,7 +303,8 @@ func (s *versionService) createAndPromoteVersion(
 	newVersionID := uuid.NewString()
 
 	var created repository.AssetVersion
-	txErr := s.versions.RunInTx(ctx, func(tx repository.VersionRepository) error {
+	txErr := withTx(ctx, s.tx, func(txs repository.Stores) error {
+		tx := txs.Version
 		var createErr error
 		created, createErr = tx.Create(ctx, repository.AssetVersion{
 			ID:          newVersionID,

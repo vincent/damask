@@ -13,13 +13,12 @@ import (
 )
 
 type workflowRepo struct {
-	writer   *sql.DB // kept for BeginTx; nil on the tx-scoped clone
 	writerDB rawDB
 	readerDB rawDB
 }
 
 func NewWorkflowRepo(d *db.DB) repository.WorkflowRepository {
-	return &workflowRepo{writer: d.Writer, writerDB: d.Writer, readerDB: d.Reader}
+	return &workflowRepo{writerDB: d.W(), readerDB: d.R()}
 }
 
 func (r *workflowRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Workflow, error) {
@@ -220,26 +219,13 @@ func (r *workflowRepo) TouchLastRunAt(ctx context.Context, id string) error {
 	return requireRowsAffected(res)
 }
 
-func (r *workflowRepo) RunInTx(ctx context.Context, fn func(repository.WorkflowRepository) error) error {
-	tx, err := r.writer.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	txRepo := &workflowRepo{writerDB: tx, readerDB: tx}
-	if err = fn(txRepo); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	return tx.Commit()
-}
-
 type workflowRunRepo struct {
 	writerDB rawDB
 	readerDB rawDB
 }
 
 func NewWorkflowRunRepo(d *db.DB) repository.WorkflowRunRepository {
-	return &workflowRunRepo{writerDB: d.Writer, readerDB: d.Reader}
+	return &workflowRunRepo{writerDB: d.W(), readerDB: d.R()}
 }
 
 func (r *workflowRunRepo) GetByID(ctx context.Context, id string) (repository.WorkflowRun, error) {
@@ -478,7 +464,7 @@ type workflowWebhookRepo struct {
 }
 
 func NewWorkflowWebhookRepo(d *db.DB) repository.WorkflowWebhookRepository {
-	return &workflowWebhookRepo{writerDB: d.Writer, readerDB: d.Reader}
+	return &workflowWebhookRepo{writerDB: d.W(), readerDB: d.R()}
 }
 
 func (r *workflowWebhookRepo) GetTokenHash(ctx context.Context, workflowID string) (string, error) {
