@@ -8,7 +8,6 @@ import (
 	"damask/server/internal/ai"
 	"damask/server/internal/apperr"
 	"damask/server/internal/ingress"
-	"damask/server/internal/repository"
 	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/testdb"
 	"damask/server/internal/testdb/fx"
@@ -17,7 +16,7 @@ import (
 func newWorkspaceServiceForImageRouterTests(
 	t *testing.T,
 	envKey string,
-) (*workspaceService, repository.WorkspaceRepository) {
+) (*workspaceService, *reposqlc.WorkspaceRepo) {
 	t.Helper()
 	// package service cannot import testdb/stores (it imports app, which
 	// imports service), so build just the repositories this test needs.

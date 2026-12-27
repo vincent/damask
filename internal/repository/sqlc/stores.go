@@ -9,7 +9,7 @@ import (
 // pool; the value handed to a service.Transactor callback is built over the
 // open transaction, so every repository in it shares that transaction.
 type Stores struct {
-	Workspace       repository.WorkspaceRepository
+	Workspace       *WorkspaceRepo
 	Asset           repository.AssetRepository
 	Tag             *TagRepo
 	Field           *FieldRepo

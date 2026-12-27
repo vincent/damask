@@ -42,7 +42,7 @@ const (
 
 type autoTagService struct {
 	assets           repository.AssetRepository
-	workspaces       repository.WorkspaceRepository
+	workspaces       *reposqlc.WorkspaceRepo
 	suggestions      *reposqlc.AutoTagSuggestionRepo
 	queue            queue.JobQueue
 	tags             TagService
@@ -52,7 +52,7 @@ type autoTagService struct {
 // NewAutoTagService returns an AutoTagService.
 func NewAutoTagService(
 	assets repository.AssetRepository,
-	workspaces repository.WorkspaceRepository,
+	workspaces *reposqlc.WorkspaceRepo,
 	suggestions *reposqlc.AutoTagSuggestionRepo,
 	q queue.JobQueue,
 	tags TagService,
