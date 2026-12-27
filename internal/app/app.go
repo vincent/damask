@@ -137,7 +137,7 @@ func Build(
 		tagSvc,
 		auditWriter,
 		service.VariantServiceDeps{
-			Actions:    service.NewSQLVariantActionsStore(database.Writer),
+			Actions:    service.NewSQLVariantActionsStore(database),
 			Queue:      q,
 			Storage:    stor,
 			Workflows:  r.Workflow,

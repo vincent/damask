@@ -3,8 +3,9 @@
 package api
 
 import (
-	"database/sql"
 	"time"
+
+	"damask/server/internal/db"
 
 	"github.com/gofiber/fiber/v3"
 )
@@ -69,7 +70,7 @@ func (s *Server) handleDemoSession(c fiber.Ctx) error {
 
 	userID, workspaceID, err := s.demo.GetDemoUser(c.Context())
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if err == db.ErrNoRows {
 			// Workspace doesn't exist — mid-reset
 			c.Set("Retry-After", "10")
 			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{

@@ -1,12 +1,11 @@
 package api
 
 import (
-	"database/sql"
 	"errors"
 	"strings"
 
+	"damask/server/internal/apperr"
 	"damask/server/internal/auth"
-	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/telemetry"
 
 	"github.com/gofiber/fiber/v3"
@@ -41,12 +40,9 @@ func (s *Server) handleGetSimilarAssets(c fiber.Ctx) error {
 	claims := auth.GetClaims(c)
 	id := c.Params("id")
 
-	asset, err := s.readQueries.GetAssetByID(c.Context(), dbgen.GetAssetByIDParams{
-		ID:          id,
-		WorkspaceID: claims.WorkspaceID,
-	})
+	asset, err := s.assets.Get(c.Context(), claims.WorkspaceID, id)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, apperr.ErrNotFound) {
 			return errRes(c, fiber.StatusNotFound, "asset not found")
 		}
 		return errRes(c, fiber.StatusInternalServerError, "could not fetch asset")

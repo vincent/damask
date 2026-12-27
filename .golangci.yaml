@@ -225,6 +225,70 @@ linters:
           deny:
             - pkg: log$
               desc: Use log/slog instead, see https://go.dev/blog/slog
+        # Data-layer boundary (docs/layer-refactoring/04-data-layer-boundaries.md):
+        # sqlc-generated queries are reachable only through internal/repository.
+        # Packages below are allowed, each for the reason given. Do not widen
+        # this list silently; add a repository method instead.
+        "db-gen-boundary":
+          files:
+            - "!$test"
+            # The data layer itself.
+            - "!**/internal/db/**"
+            - "!**/internal/repository/**"
+            # Job handlers, ingress pollers and the queue run from a job row that
+            # already carries the workspace, so workspace scoping is in the query
+            # input (accepted in phase 4, step 5).
+            - "!**/internal/jobs/**"
+            - "!**/internal/ingress/**"
+            - "!**/internal/queue/**"
+            # The export builder streams a project through bespoke queries and
+            # takes *dbgen.Queries; internal/service/export.go only hands it over.
+            - "!**/internal/export/**"
+            - "!**/internal/service/export.go"
+            # Entry points of the same kind as ingress: SMTP delivery resolves
+            # the ingress source by token, OAuth refresh and visual-similarity
+            # hashing run from job-supplied IDs.
+            - "!**/internal/mailserver/**"
+            - "!**/internal/oauth/**"
+            - "!**/internal/visualsimilarity/**"
+            # Wiring: the composition root passes *db.DB's queries to the above.
+            - "!**/cmd/server/**"
+            # Test support compiled into non-test files.
+            - "!**/internal/api/router_test_server.go"
+            - "!**/internal/testdb/**"
+          deny:
+            - pkg: damask/server/internal/db/gen
+              desc: Access the database through internal/repository (see docs/layer-refactoring/04-data-layer-boundaries.md).
+        # Same boundary for the raw database/sql handles. Use internal/db
+        # (db.ErrNoRows, db.NullString, *db.DB) or internal/repository instead.
+        "database-sql-boundary":
+          files:
+            - "!$test"
+            # The data layer itself, the queue and the admin CLI.
+            - "!**/internal/db/**"
+            - "!**/internal/repository/**"
+            - "!**/internal/queue/**"
+            - "!**/internal/admin/**"
+            # Job handlers and ingress pollers receive the raw handle through
+            # their Deps (jobs.Deps.SQLDB); same acceptance as db/gen above.
+            - "!**/internal/jobs/**"
+            - "!**/internal/ingress/**"
+            # Audit writer: shared by jobs and ingress, which only hold *sql.DB.
+            - "!**/internal/audit/writer.go"
+            # Export builder and the export service that hands it the handle.
+            - "!**/internal/export/**"
+            - "!**/internal/service/export.go"
+            # Visual-similarity search runs hand-written KNN SQL on the handle.
+            - "!**/internal/visualsimilarity/**"
+            # Demo seeding and wiping insert fixture rows in bulk transactions.
+            - "!**/internal/demo/**"
+            # Wiring and test support.
+            - "!**/cmd/server/**"
+            - "!**/internal/testhelpers/**"
+            - "!**/internal/testdb/**"
+          deny:
+            - pkg: database/sql$
+              desc: Use internal/db or internal/repository (see docs/layer-refactoring/04-data-layer-boundaries.md).
 
     embeddedstructfieldcheck:
       # Checks that sync.Mutex and sync.RWMutex are not used as embedded fields.
