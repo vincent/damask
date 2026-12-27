@@ -105,7 +105,7 @@ INSERT INTO ingress_sources (
     id, workspace_id, created_by, type, label, config, public_token,
     dest_folder_id, dest_project_id, enabled, poll_interval_min
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, workspace_id, created_by, type, label, config, public_token, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, error_count, created_at, updated_at
+RETURNING id, workspace_id, created_by, type, label, config, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, created_at, updated_at, public_token, error_count
 `
 
 type CreateIngressSourceParams struct {
@@ -147,16 +147,16 @@ func (q *Queries) CreateIngressSource(ctx context.Context, arg CreateIngressSour
 		&i.Type,
 		&i.Label,
 		&i.Config,
-		&i.PublicToken,
 		&i.DestFolderID,
 		&i.DestProjectID,
 		&i.Enabled,
 		&i.PollIntervalMin,
 		&i.LastPolledAt,
 		&i.LastError,
-		&i.ErrorCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PublicToken,
+		&i.ErrorCount,
 	)
 	return i, err
 }
@@ -326,7 +326,7 @@ func (q *Queries) GetIngressRuleForWorkspace(ctx context.Context, arg GetIngress
 }
 
 const getIngressSource = `-- name: GetIngressSource :one
-SELECT id, workspace_id, created_by, type, label, config, public_token, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, error_count, created_at, updated_at FROM ingress_sources
+SELECT id, workspace_id, created_by, type, label, config, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, created_at, updated_at, public_token, error_count FROM ingress_sources
 WHERE id = ? AND workspace_id = ?
 `
 
@@ -345,22 +345,22 @@ func (q *Queries) GetIngressSource(ctx context.Context, arg GetIngressSourcePara
 		&i.Type,
 		&i.Label,
 		&i.Config,
-		&i.PublicToken,
 		&i.DestFolderID,
 		&i.DestProjectID,
 		&i.Enabled,
 		&i.PollIntervalMin,
 		&i.LastPolledAt,
 		&i.LastError,
-		&i.ErrorCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PublicToken,
+		&i.ErrorCount,
 	)
 	return i, err
 }
 
 const getIngressSourceByPublicToken = `-- name: GetIngressSourceByPublicToken :one
-SELECT id, workspace_id, created_by, type, label, config, public_token, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, error_count, created_at, updated_at FROM ingress_sources WHERE public_token = ?
+SELECT id, workspace_id, created_by, type, label, config, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, created_at, updated_at, public_token, error_count FROM ingress_sources WHERE public_token = ?
 `
 
 func (q *Queries) GetIngressSourceByPublicToken(ctx context.Context, publicToken string) (IngressSource, error) {
@@ -373,22 +373,22 @@ func (q *Queries) GetIngressSourceByPublicToken(ctx context.Context, publicToken
 		&i.Type,
 		&i.Label,
 		&i.Config,
-		&i.PublicToken,
 		&i.DestFolderID,
 		&i.DestProjectID,
 		&i.Enabled,
 		&i.PollIntervalMin,
 		&i.LastPolledAt,
 		&i.LastError,
-		&i.ErrorCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PublicToken,
+		&i.ErrorCount,
 	)
 	return i, err
 }
 
 const getWorkspaceByIngestToken = `-- name: GetWorkspaceByIngestToken :one
-SELECT id, name, ingest_token, imagerouter_api_key_enc, openrouter_api_key_enc, version_retention_count, event_log_retention_days, download_log_retention_days, icon_asset_id, icon_version_id, exif_keep, exif_keep_gps, locked_taxonomy, storage_limit_bytes, auto_tag_enabled, mcp_enabled, auto_tag_mode, duplicate_detection_mode, created_at, updated_at FROM workspaces WHERE ingest_token = ?
+SELECT id, name, created_at, updated_at, ingest_token, version_retention_count, icon_asset_id, icon_version_id, event_log_retention_days, download_log_retention_days, is_demo, exif_keep, exif_keep_gps, locked_taxonomy, imagerouter_api_key_enc, storage_limit_bytes, openrouter_api_key_enc, auto_tag_enabled, auto_tag_mode, duplicate_detection_mode, mcp_enabled FROM workspaces WHERE ingest_token = ?
 `
 
 func (q *Queries) GetWorkspaceByIngestToken(ctx context.Context, ingestToken *string) (Workspace, error) {
@@ -397,24 +397,25 @@ func (q *Queries) GetWorkspaceByIngestToken(ctx context.Context, ingestToken *st
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 		&i.IngestToken,
-		&i.ImagerouterApiKeyEnc,
-		&i.OpenrouterApiKeyEnc,
 		&i.VersionRetentionCount,
-		&i.EventLogRetentionDays,
-		&i.DownloadLogRetentionDays,
 		&i.IconAssetID,
 		&i.IconVersionID,
+		&i.EventLogRetentionDays,
+		&i.DownloadLogRetentionDays,
+		&i.IsDemo,
 		&i.ExifKeep,
 		&i.ExifKeepGps,
 		&i.LockedTaxonomy,
+		&i.ImagerouterApiKeyEnc,
 		&i.StorageLimitBytes,
+		&i.OpenrouterApiKeyEnc,
 		&i.AutoTagEnabled,
-		&i.McpEnabled,
 		&i.AutoTagMode,
 		&i.DuplicateDetectionMode,
-		&i.CreatedAt,
-		&i.UpdatedAt,
+		&i.McpEnabled,
 	)
 	return i, err
 }
@@ -459,7 +460,7 @@ func (q *Queries) InsertIngressLogEntry(ctx context.Context, arg InsertIngressLo
 }
 
 const listDueIngressSources = `-- name: ListDueIngressSources :many
-SELECT id, workspace_id, created_by, type, label, config, public_token, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, error_count, created_at, updated_at FROM ingress_sources
+SELECT id, workspace_id, created_by, type, label, config, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, created_at, updated_at, public_token, error_count FROM ingress_sources
 WHERE enabled = 1
   AND error_count <= 5
   AND (
@@ -486,16 +487,16 @@ func (q *Queries) ListDueIngressSources(ctx context.Context) ([]IngressSource, e
 			&i.Type,
 			&i.Label,
 			&i.Config,
-			&i.PublicToken,
 			&i.DestFolderID,
 			&i.DestProjectID,
 			&i.Enabled,
 			&i.PollIntervalMin,
 			&i.LastPolledAt,
 			&i.LastError,
-			&i.ErrorCount,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PublicToken,
+			&i.ErrorCount,
 		); err != nil {
 			return nil, err
 		}
@@ -693,7 +694,7 @@ func (q *Queries) ListIngressSourceLogForWorkspace(ctx context.Context, arg List
 }
 
 const listIngressSources = `-- name: ListIngressSources :many
-SELECT id, workspace_id, created_by, type, label, config, public_token, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, error_count, created_at, updated_at FROM ingress_sources
+SELECT id, workspace_id, created_by, type, label, config, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, created_at, updated_at, public_token, error_count FROM ingress_sources
 WHERE workspace_id = ?
 ORDER BY created_at DESC
 `
@@ -714,16 +715,16 @@ func (q *Queries) ListIngressSources(ctx context.Context, workspaceID string) ([
 			&i.Type,
 			&i.Label,
 			&i.Config,
-			&i.PublicToken,
 			&i.DestFolderID,
 			&i.DestProjectID,
 			&i.Enabled,
 			&i.PollIntervalMin,
 			&i.LastPolledAt,
 			&i.LastError,
-			&i.ErrorCount,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PublicToken,
+			&i.ErrorCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1001,7 +1002,7 @@ UPDATE ingress_sources SET
     error_count       = 0,
     updated_at        = datetime('now')
 WHERE id = ? AND workspace_id = ?
-RETURNING id, workspace_id, created_by, type, label, config, public_token, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, error_count, created_at, updated_at
+RETURNING id, workspace_id, created_by, type, label, config, dest_folder_id, dest_project_id, enabled, poll_interval_min, last_polled_at, last_error, created_at, updated_at, public_token, error_count
 `
 
 type UpdateIngressSourceParams struct {
@@ -1034,16 +1035,16 @@ func (q *Queries) UpdateIngressSource(ctx context.Context, arg UpdateIngressSour
 		&i.Type,
 		&i.Label,
 		&i.Config,
-		&i.PublicToken,
 		&i.DestFolderID,
 		&i.DestProjectID,
 		&i.Enabled,
 		&i.PollIntervalMin,
 		&i.LastPolledAt,
 		&i.LastError,
-		&i.ErrorCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PublicToken,
+		&i.ErrorCount,
 	)
 	return i, err
 }

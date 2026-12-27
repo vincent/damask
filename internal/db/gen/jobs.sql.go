@@ -22,7 +22,7 @@ WHERE id = (
       AND instr(CAST(?1 AS TEXT), ',' || type || ',') = 0
     ORDER BY created_at ASC LIMIT 1
 )
-RETURNING id, workspace_id, type, payload, status, attempts, error, result, run_after, created_at, updated_at
+RETURNING id, workspace_id, type, payload, status, attempts, error, created_at, updated_at, result, run_after
 `
 
 func (q *Queries) ClaimNextJob(ctx context.Context, excludedTypes string) (Job, error) {
@@ -36,10 +36,10 @@ func (q *Queries) ClaimNextJob(ctx context.Context, excludedTypes string) (Job, 
 		&i.Status,
 		&i.Attempts,
 		&i.Error,
-		&i.Result,
-		&i.RunAfter,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Result,
+		&i.RunAfter,
 	)
 	return i, err
 }
@@ -52,7 +52,7 @@ WHERE id = (
     WHERE status = 'pending'
     ORDER BY created_at ASC LIMIT 1
 )
-RETURNING id, workspace_id, type, payload, status, attempts, error, result, run_after, created_at, updated_at
+RETURNING id, workspace_id, type, payload, status, attempts, error, created_at, updated_at, result, run_after
 `
 
 // Test-only: like ClaimNextJob but ignores run_after so test drains also run
@@ -68,10 +68,10 @@ func (q *Queries) ClaimNextJobIgnoreRunAfter(ctx context.Context) (Job, error) {
 		&i.Status,
 		&i.Attempts,
 		&i.Error,
-		&i.Result,
-		&i.RunAfter,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Result,
+		&i.RunAfter,
 	)
 	return i, err
 }
@@ -126,7 +126,7 @@ func (q *Queries) CountPendingJobs(ctx context.Context) (int64, error) {
 const createJob = `-- name: CreateJob :one
 INSERT INTO jobs (id, workspace_id, type, payload, status)
 VALUES (?, ?, ?, ?, 'pending')
-RETURNING id, workspace_id, type, payload, status, attempts, error, result, run_after, created_at, updated_at
+RETURNING id, workspace_id, type, payload, status, attempts, error, created_at, updated_at, result, run_after
 `
 
 type CreateJobParams struct {
@@ -152,10 +152,10 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 		&i.Status,
 		&i.Attempts,
 		&i.Error,
-		&i.Result,
-		&i.RunAfter,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Result,
+		&i.RunAfter,
 	)
 	return i, err
 }
@@ -163,7 +163,7 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (Job, erro
 const createJobForWorkspace = `-- name: CreateJobForWorkspace :one
 INSERT INTO jobs (id, workspace_id, type, payload, status)
 VALUES (?, ?, ?, ?, 'pending')
-RETURNING id, workspace_id, type, payload, status, attempts, error, result, run_after, created_at, updated_at
+RETURNING id, workspace_id, type, payload, status, attempts, error, created_at, updated_at, result, run_after
 `
 
 type CreateJobForWorkspaceParams struct {
@@ -189,10 +189,10 @@ func (q *Queries) CreateJobForWorkspace(ctx context.Context, arg CreateJobForWor
 		&i.Status,
 		&i.Attempts,
 		&i.Error,
-		&i.Result,
-		&i.RunAfter,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Result,
+		&i.RunAfter,
 	)
 	return i, err
 }
@@ -283,7 +283,7 @@ func (q *Queries) FailStalledJobsOfTypes(ctx context.Context, arg FailStalledJob
 }
 
 const getJobByID = `-- name: GetJobByID :one
-SELECT id, workspace_id, type, payload, status, attempts, error, result, run_after, created_at, updated_at FROM jobs WHERE id = ?
+SELECT id, workspace_id, type, payload, status, attempts, error, created_at, updated_at, result, run_after FROM jobs WHERE id = ?
 `
 
 func (q *Queries) GetJobByID(ctx context.Context, id string) (Job, error) {
@@ -297,10 +297,10 @@ func (q *Queries) GetJobByID(ctx context.Context, id string) (Job, error) {
 		&i.Status,
 		&i.Attempts,
 		&i.Error,
-		&i.Result,
-		&i.RunAfter,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Result,
+		&i.RunAfter,
 	)
 	return i, err
 }

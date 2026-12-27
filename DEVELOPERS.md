@@ -95,12 +95,14 @@ make i18n
 
 | Tool          | Input                                                  | Output                                    | When to re-run                                          |
 | ------------- | ------------------------------------------------------ | ----------------------------------------- | ------------------------------------------------------- |
-| **sqlc**      | `internal/db/schema.sql` + `internal/db/queries/*.sql` | `internal/db/gen/*.go`                    | After editing SQL schema or queries                     |
+| **sqlc**      | `internal/db/migrations/*.up.sql` + `internal/db/queries/*.sql` | `internal/db/gen/*.go`                    | After adding a migration or editing queries             |
 | **swag**      | Go source Swagger annotations                          | `internal/docs/{docs,swagger.yaml}`       | After adding/changing API handler annotations           |
 | **openapi**   | `internal/docs/swagger.json`                           | `cmd/server/web/src/lib/api/types.gen.ts` | Runs automatically after swag (part of `make generate`) |
 | **paraglide** | `cmd/server/web/messages/*.json`                       | `cmd/server/web/src/lib/paraglide/`       | After editing translation files                         |
 
 Never edit generated files directly — they are overwritten on the next `make generate` / `make i18n` run.
+
+The migrations are the only hand-edited schema source; sqlc reads them directly. CI (`check-sqlc-gen`) pins sqlc to v1.30.0 and fails if `internal/db/gen` is stale, so install the same version locally: `go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0`.
 
 ## Structure
 

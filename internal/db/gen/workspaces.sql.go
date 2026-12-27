@@ -27,7 +27,7 @@ INSERT INTO workspaces
   (id, name, created_at, updated_at)
 VALUES
   (?, ?, datetime('now'), datetime('now'))
-RETURNING id, name, ingest_token, imagerouter_api_key_enc, openrouter_api_key_enc, version_retention_count, event_log_retention_days, download_log_retention_days, icon_asset_id, icon_version_id, exif_keep, exif_keep_gps, locked_taxonomy, storage_limit_bytes, auto_tag_enabled, mcp_enabled, auto_tag_mode, duplicate_detection_mode, created_at, updated_at
+RETURNING id, name, created_at, updated_at, ingest_token, version_retention_count, icon_asset_id, icon_version_id, event_log_retention_days, download_log_retention_days, is_demo, exif_keep, exif_keep_gps, locked_taxonomy, imagerouter_api_key_enc, storage_limit_bytes, openrouter_api_key_enc, auto_tag_enabled, auto_tag_mode, duplicate_detection_mode, mcp_enabled
 `
 
 type CreateWorkspaceParams struct {
@@ -41,24 +41,25 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 		&i.IngestToken,
-		&i.ImagerouterApiKeyEnc,
-		&i.OpenrouterApiKeyEnc,
 		&i.VersionRetentionCount,
-		&i.EventLogRetentionDays,
-		&i.DownloadLogRetentionDays,
 		&i.IconAssetID,
 		&i.IconVersionID,
+		&i.EventLogRetentionDays,
+		&i.DownloadLogRetentionDays,
+		&i.IsDemo,
 		&i.ExifKeep,
 		&i.ExifKeepGps,
 		&i.LockedTaxonomy,
+		&i.ImagerouterApiKeyEnc,
 		&i.StorageLimitBytes,
+		&i.OpenrouterApiKeyEnc,
 		&i.AutoTagEnabled,
-		&i.McpEnabled,
 		&i.AutoTagMode,
 		&i.DuplicateDetectionMode,
-		&i.CreatedAt,
-		&i.UpdatedAt,
+		&i.McpEnabled,
 	)
 	return i, err
 }
@@ -251,7 +252,7 @@ func (q *Queries) GetWorkspaceAIProviderKey(ctx context.Context, arg GetWorkspac
 }
 
 const getWorkspaceByID = `-- name: GetWorkspaceByID :one
-SELECT id, name, ingest_token, imagerouter_api_key_enc, openrouter_api_key_enc, version_retention_count, event_log_retention_days, download_log_retention_days, icon_asset_id, icon_version_id, exif_keep, exif_keep_gps, locked_taxonomy, storage_limit_bytes, auto_tag_enabled, mcp_enabled, auto_tag_mode, duplicate_detection_mode, created_at, updated_at
+SELECT id, name, created_at, updated_at, ingest_token, version_retention_count, icon_asset_id, icon_version_id, event_log_retention_days, download_log_retention_days, is_demo, exif_keep, exif_keep_gps, locked_taxonomy, imagerouter_api_key_enc, storage_limit_bytes, openrouter_api_key_enc, auto_tag_enabled, auto_tag_mode, duplicate_detection_mode, mcp_enabled
 FROM workspaces
 WHERE id = ? LIMIT 1
 `
@@ -262,30 +263,31 @@ func (q *Queries) GetWorkspaceByID(ctx context.Context, id string) (Workspace, e
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 		&i.IngestToken,
-		&i.ImagerouterApiKeyEnc,
-		&i.OpenrouterApiKeyEnc,
 		&i.VersionRetentionCount,
-		&i.EventLogRetentionDays,
-		&i.DownloadLogRetentionDays,
 		&i.IconAssetID,
 		&i.IconVersionID,
+		&i.EventLogRetentionDays,
+		&i.DownloadLogRetentionDays,
+		&i.IsDemo,
 		&i.ExifKeep,
 		&i.ExifKeepGps,
 		&i.LockedTaxonomy,
+		&i.ImagerouterApiKeyEnc,
 		&i.StorageLimitBytes,
+		&i.OpenrouterApiKeyEnc,
 		&i.AutoTagEnabled,
-		&i.McpEnabled,
 		&i.AutoTagMode,
 		&i.DuplicateDetectionMode,
-		&i.CreatedAt,
-		&i.UpdatedAt,
+		&i.McpEnabled,
 	)
 	return i, err
 }
 
 const getWorkspaceByIconAsset = `-- name: GetWorkspaceByIconAsset :one
-SELECT id, name, ingest_token, imagerouter_api_key_enc, openrouter_api_key_enc, version_retention_count, event_log_retention_days, download_log_retention_days, icon_asset_id, icon_version_id, exif_keep, exif_keep_gps, locked_taxonomy, storage_limit_bytes, auto_tag_enabled, mcp_enabled, auto_tag_mode, duplicate_detection_mode, created_at, updated_at
+SELECT id, name, created_at, updated_at, ingest_token, version_retention_count, icon_asset_id, icon_version_id, event_log_retention_days, download_log_retention_days, is_demo, exif_keep, exif_keep_gps, locked_taxonomy, imagerouter_api_key_enc, storage_limit_bytes, openrouter_api_key_enc, auto_tag_enabled, auto_tag_mode, duplicate_detection_mode, mcp_enabled
 FROM workspaces
 WHERE icon_asset_id = ? AND id = ? LIMIT 1
 `
@@ -301,24 +303,25 @@ func (q *Queries) GetWorkspaceByIconAsset(ctx context.Context, arg GetWorkspaceB
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 		&i.IngestToken,
-		&i.ImagerouterApiKeyEnc,
-		&i.OpenrouterApiKeyEnc,
 		&i.VersionRetentionCount,
-		&i.EventLogRetentionDays,
-		&i.DownloadLogRetentionDays,
 		&i.IconAssetID,
 		&i.IconVersionID,
+		&i.EventLogRetentionDays,
+		&i.DownloadLogRetentionDays,
+		&i.IsDemo,
 		&i.ExifKeep,
 		&i.ExifKeepGps,
 		&i.LockedTaxonomy,
+		&i.ImagerouterApiKeyEnc,
 		&i.StorageLimitBytes,
+		&i.OpenrouterApiKeyEnc,
 		&i.AutoTagEnabled,
-		&i.McpEnabled,
 		&i.AutoTagMode,
 		&i.DuplicateDetectionMode,
-		&i.CreatedAt,
-		&i.UpdatedAt,
+		&i.McpEnabled,
 	)
 	return i, err
 }
@@ -363,7 +366,7 @@ func (q *Queries) GetWorkspaceStorageVersionsBytes(ctx context.Context, workspac
 }
 
 const listWorkspacesWithRetention = `-- name: ListWorkspacesWithRetention :many
-SELECT id, name, ingest_token, imagerouter_api_key_enc, openrouter_api_key_enc, version_retention_count, event_log_retention_days, download_log_retention_days, icon_asset_id, icon_version_id, exif_keep, exif_keep_gps, locked_taxonomy, storage_limit_bytes, auto_tag_enabled, mcp_enabled, auto_tag_mode, duplicate_detection_mode, created_at, updated_at
+SELECT id, name, created_at, updated_at, ingest_token, version_retention_count, icon_asset_id, icon_version_id, event_log_retention_days, download_log_retention_days, is_demo, exif_keep, exif_keep_gps, locked_taxonomy, imagerouter_api_key_enc, storage_limit_bytes, openrouter_api_key_enc, auto_tag_enabled, auto_tag_mode, duplicate_detection_mode, mcp_enabled
 FROM workspaces
 WHERE version_retention_count > 0
 `
@@ -380,24 +383,25 @@ func (q *Queries) ListWorkspacesWithRetention(ctx context.Context) ([]Workspace,
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 			&i.IngestToken,
-			&i.ImagerouterApiKeyEnc,
-			&i.OpenrouterApiKeyEnc,
 			&i.VersionRetentionCount,
-			&i.EventLogRetentionDays,
-			&i.DownloadLogRetentionDays,
 			&i.IconAssetID,
 			&i.IconVersionID,
+			&i.EventLogRetentionDays,
+			&i.DownloadLogRetentionDays,
+			&i.IsDemo,
 			&i.ExifKeep,
 			&i.ExifKeepGps,
 			&i.LockedTaxonomy,
+			&i.ImagerouterApiKeyEnc,
 			&i.StorageLimitBytes,
+			&i.OpenrouterApiKeyEnc,
 			&i.AutoTagEnabled,
-			&i.McpEnabled,
 			&i.AutoTagMode,
 			&i.DuplicateDetectionMode,
-			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.McpEnabled,
 		); err != nil {
 			return nil, err
 		}
