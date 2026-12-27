@@ -11,10 +11,11 @@ import (
 	"io"
 	"testing"
 
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 
 	"github.com/HugoSmits86/nativewebp"
 	"go.opentelemetry.io/otel"
@@ -92,6 +93,10 @@ func makePNG(t *testing.T) []byte {
 
 func installServiceSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
 	t.Helper()
+	// Build the migrated template database before a recording tracer provider
+	// is installed: otelsql dereferences a nil result for the multi-statement
+	// migration Exec calls while a span is recording.
+	testdb.New(t)
 	recorder := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	otel.SetTracerProvider(tp)
@@ -138,8 +143,8 @@ func assertServiceAttrBool(t *testing.T, span sdktrace.ReadOnlySpan, key string,
 
 func TestUserService_UploadAvatar_OK(t *testing.T) {
 	recorder := installServiceSpanRecorder(t)
-	svc, users, _, stor := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
+	svc, d, _, stor := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
 
 	dto, err := svc.UploadAvatar(context.Background(), "u_1", makePNG(t))
 	if err != nil {
@@ -179,8 +184,8 @@ func TestUserService_UploadAvatar_OK(t *testing.T) {
 }
 
 func TestUserService_UploadAvatar_Unsupported(t *testing.T) {
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
 
 	_, err := svc.UploadAvatar(context.Background(), "u_1", []byte("not-an-image"))
 	if !errors.Is(err, service.ErrUnsupportedAvatarType) {
@@ -189,9 +194,9 @@ func TestUserService_UploadAvatar_Unsupported(t *testing.T) {
 }
 
 func TestUserService_UploadAvatar_StorageFailure(t *testing.T) {
-	users := memoryUserRepoWithSeed(t, repository.User{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
-	workspaces := memoryWorkspaceRepo(t, users)
-	svc := service.NewUserService(users, workspaces, &errStorage{putErr: errors.New("boom")})
+	d, st := stores.New(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
+	svc := service.NewUserService(st.User, st.Workspace, &errStorage{putErr: errors.New("boom")})
 
 	_, err := svc.UploadAvatar(context.Background(), "u_1", makePNG(t))
 	if !errors.Is(err, service.ErrAvatarStorage) {
@@ -201,9 +206,9 @@ func TestUserService_UploadAvatar_StorageFailure(t *testing.T) {
 
 func TestUserService_DeleteAvatar_OK(t *testing.T) {
 	recorder := installServiceSpanRecorder(t)
-	svc, users, _, stor := newUserSvc(t)
+	svc, d, st, stor := newUserSvc(t)
 	key := "avatars/u_1.webp"
-	users.Seed(repository.User{ID: "u_1", Email: "avatar@example.com", Name: "Avatar", AvatarStorageKey: &key})
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "avatar@example.com", Name: "Avatar", AvatarStorageKey: &key})
 	if err := stor.Put(t.Context(), key, bytes.NewReader([]byte("avatar"))); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
@@ -212,7 +217,7 @@ func TestUserService_DeleteAvatar_OK(t *testing.T) {
 		t.Fatalf("DeleteAvatar: %v", err)
 	}
 
-	user, err := users.GetByID(context.Background(), "u_1")
+	user, err := st.User.GetByID(context.Background(), "u_1")
 	if err != nil {
 		t.Fatalf("GetByID: %v", err)
 	}
@@ -236,8 +241,8 @@ func TestUserService_DeleteAvatar_OK(t *testing.T) {
 
 func TestUserService_DeleteAvatar_NoAvatar(t *testing.T) {
 	recorder := installServiceSpanRecorder(t)
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "avatar@example.com", Name: "Avatar"})
 
 	if err := svc.DeleteAvatar(context.Background(), "u_1"); err != nil {
 		t.Fatalf("DeleteAvatar: %v", err)
@@ -249,39 +254,22 @@ func TestUserService_DeleteAvatar_NoAvatar(t *testing.T) {
 
 func TestUserService_DeleteAvatar_StorageFailure(t *testing.T) {
 	key := "avatars/u_1.webp"
-	users := memoryUserRepoWithSeed(
-		t,
-		repository.User{ID: "u_1", Email: "avatar@example.com", Name: "Avatar", AvatarStorageKey: &key},
-	)
-	workspaces := memoryWorkspaceRepo(t, users)
-	svc := service.NewUserService(users, workspaces, &errStorage{deleteErr: errors.New("boom")})
+	d, st := stores.New(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "avatar@example.com", Name: "Avatar", AvatarStorageKey: &key})
+	svc := service.NewUserService(st.User, st.Workspace, &errStorage{deleteErr: errors.New("boom")})
 
 	err := svc.DeleteAvatar(context.Background(), "u_1")
 	if !errors.Is(err, service.ErrAvatarStorage) {
 		t.Fatalf("expected ErrAvatarStorage, got %v", err)
 	}
 
-	user, getErr := users.GetByID(context.Background(), "u_1")
+	user, getErr := st.User.GetByID(context.Background(), "u_1")
 	if getErr != nil {
 		t.Fatalf("GetByID: %v", getErr)
 	}
 	if user.AvatarStorageKey == nil || *user.AvatarStorageKey != key {
 		t.Fatalf("AvatarStorageKey = %v, want %q", user.AvatarStorageKey, key)
 	}
-}
-
-func memoryUserRepoWithSeed(t *testing.T, user repository.User) *memory.RealUserRepo {
-	t.Helper()
-	users := memory.NewRealUserRepo()
-	users.Seed(user)
-	return users
-}
-
-func memoryWorkspaceRepo(t *testing.T, users *memory.RealUserRepo) *memory.RealWorkspaceRepo {
-	t.Helper()
-	workspaces := memory.NewRealWorkspaceRepo()
-	workspaces.SetUserRepo(users)
-	return workspaces
 }
 
 var _ storage.Storage = (*errStorage)(nil)

@@ -72,6 +72,12 @@ type UserOpts struct {
 	Email        string // default "<id>@example.com"
 	PasswordHash string // default "x" (not a valid hash; do not log in with it)
 	Name         string // default "Test User"
+
+	// AuthMethods is the JSON auth_methods column; the schema default
+	// (`["password"]`) applies when empty.
+	AuthMethods      string
+	PendingEmail     *string
+	AvatarStorageKey *string
 }
 
 // User inserts a user.
@@ -86,6 +92,21 @@ func User(t testing.TB, d *db.DB, o UserOpts) dbgen.User {
 	})
 	if err != nil {
 		t.Fatalf("fx.User: %v", err)
+	}
+	if o.AuthMethods == "" && o.PendingEmail == nil && o.AvatarStorageKey == nil {
+		return row
+	}
+	// CreateUser only sets the core columns; apply the optional ones directly.
+	_, err = d.Writer.ExecContext(t.Context(),
+		`UPDATE users SET auth_methods = COALESCE(NULLIF(?, ''), auth_methods), pending_email = ?, `+
+			`avatar_storage_key = ? WHERE id = ?`,
+		o.AuthMethods, o.PendingEmail, o.AvatarStorageKey, uid)
+	if err != nil {
+		t.Fatalf("fx.User options: %v", err)
+	}
+	row, err = d.WQ.GetUserByID(t.Context(), uid)
+	if err != nil {
+		t.Fatalf("fx.User reload: %v", err)
 	}
 	return row
 }

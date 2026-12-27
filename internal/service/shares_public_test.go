@@ -8,28 +8,12 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
 // --- stubs ---
-
-// userRepoWithOwner wraps memory.UserRepo but returns a fixed user for GetByID.
-type userRepoWithOwner struct {
-	*memory.UserRepo
-
-	ownerEmail string
-}
-
-func (r *userRepoWithOwner) GetByID(_ context.Context, _ string) (repository.User, error) {
-	return repository.User{ID: "usr_owner", Email: r.ownerEmail}, nil
-}
-
-type stubVariantResolver struct{}
-
-func (s stubVariantResolver) GetSharedByVariantAndAsset(_ context.Context, _, _ string) (repository.Variant, error) {
-	return repository.Variant{}, apperr.ErrNotFound
-}
 
 type spyCommentMailer struct {
 	to string
@@ -40,41 +24,30 @@ func (m *spyCommentMailer) SendCommentPosted(_ context.Context, _, _, ownerEmail
 	return nil
 }
 
-// shareRepoWithAsset wraps memory.ShareRepo and returns a fixed PublicAsset for GetPublicAsset.
-type shareRepoWithAsset struct {
-	*memory.ShareRepo
-
-	asset repository.PublicAsset
+// publicEnv is a SharePublicService over the production repositories on a
+// fresh SQLite database that holds workspace ws_1, its owner user usr_owner
+// (owner@example.com) and the asset ast_1 (photo.jpg).
+type publicEnv struct {
+	shares repository.ShareRepository
+	mailer *spyCommentMailer
 }
 
-func (r *shareRepoWithAsset) GetPublicAsset(_ context.Context, _ string) (repository.PublicAsset, error) {
-	return r.asset, nil
-}
-
-// newPublicSvc builds a SharePublicService wired with real memory share repo.
-func newPublicSvc(t *testing.T) (service.SharePublicService, *memory.ShareRepo) {
+func newPublicSvc(t *testing.T) (service.SharePublicService, *publicEnv) {
 	t.Helper()
-	shares := memory.NewRealShareRepo()
-	users := &userRepoWithOwner{UserRepo: memory.NewUserRepo(), ownerEmail: "owner@example.com"}
-	svc := service.NewSharePublicService(shares, users, stubVariantResolver{}, &spyCommentMailer{})
-	return svc, shares
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1"})
+	fx.User(t, d, fx.UserOpts{ID: "usr_owner", Email: "owner@example.com"})
+	fx.Asset(t, d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"})
+
+	mailer := &spyCommentMailer{}
+	svc := service.NewSharePublicService(st.Share, st.User, st.Variant, mailer)
+	return svc, &publicEnv{shares: st.Share, mailer: mailer}
 }
 
-// newPublicSvcWithAsset builds a service where GetPublicAsset returns a fixed asset.
-func newPublicSvcWithAsset(
-	t *testing.T,
-	ownerEmail string,
-	asset repository.PublicAsset,
-) (service.SharePublicService, *memory.ShareRepo) {
+// seedShare creates a share (default ID sh_1, workspace ws_1, owner usr_owner),
+// revoking it when sh.RevokedAt is set.
+func (e *publicEnv) seedShare(t *testing.T, sh repository.Share) {
 	t.Helper()
-	base := memory.NewRealShareRepo()
-	wrapped := &shareRepoWithAsset{ShareRepo: base, asset: asset}
-	users := &userRepoWithOwner{UserRepo: memory.NewUserRepo(), ownerEmail: ownerEmail}
-	svc := service.NewSharePublicService(wrapped, users, stubVariantResolver{}, &spyCommentMailer{})
-	return svc, base
-}
-
-func seedShare(shares *memory.ShareRepo, sh repository.Share) {
 	if sh.ID == "" {
 		sh.ID = "sh_1"
 	}
@@ -84,7 +57,17 @@ func seedShare(shares *memory.ShareRepo, sh repository.Share) {
 	if sh.CreatedBy == "" {
 		sh.CreatedBy = "usr_owner"
 	}
-	shares.Seed(sh)
+	if sh.TargetType == "" {
+		sh.TargetType, sh.TargetID = "asset", "ast_1"
+	}
+	if _, err := e.shares.Create(t.Context(), sh); err != nil {
+		t.Fatalf("seed share: %v", err)
+	}
+	if sh.RevokedAt != nil {
+		if err := e.shares.Revoke(t.Context(), sh.WorkspaceID, sh.ID); err != nil {
+			t.Fatalf("revoke share: %v", err)
+		}
+	}
 }
 
 func TestIsShareExpiredDomain(t *testing.T) {
@@ -196,8 +179,8 @@ func TestToCommentDTO(t *testing.T) {
 
 func TestSharePublicSvc_GetActive_OK(t *testing.T) {
 	t.Parallel()
-	svc, shares := newPublicSvc(t)
-	seedShare(shares, repository.Share{TargetType: "asset", TargetID: "ast_1"})
+	svc, env := newPublicSvc(t)
+	env.seedShare(t, repository.Share{})
 
 	dto, err := svc.GetActive(context.Background(), "sh_1")
 	if err != nil {
@@ -210,9 +193,9 @@ func TestSharePublicSvc_GetActive_OK(t *testing.T) {
 
 func TestSharePublicSvc_GetActive_Revoked(t *testing.T) {
 	t.Parallel()
-	svc, shares := newPublicSvc(t)
+	svc, env := newPublicSvc(t)
 	now := time.Now().UTC().Format("2006-01-02 15:04:05")
-	seedShare(shares, repository.Share{RevokedAt: &now})
+	env.seedShare(t, repository.Share{RevokedAt: &now})
 
 	_, err := svc.GetActive(context.Background(), "sh_1")
 	if !errors.Is(err, apperr.ErrNotFound) {
@@ -222,9 +205,9 @@ func TestSharePublicSvc_GetActive_Revoked(t *testing.T) {
 
 func TestSharePublicSvc_GetActive_Expired(t *testing.T) {
 	t.Parallel()
-	svc, shares := newPublicSvc(t)
+	svc, env := newPublicSvc(t)
 	past := time.Now().Add(-24 * time.Hour).UTC().Format("2006-01-02T15:04:05Z")
-	seedShare(shares, repository.Share{ExpiresAt: &past})
+	env.seedShare(t, repository.Share{ExpiresAt: &past})
 
 	_, err := svc.GetActive(context.Background(), "sh_1")
 	if !errors.Is(err, service.ErrGone) {
@@ -244,18 +227,25 @@ func TestSharePublicSvc_GetActive_NotFound(t *testing.T) {
 
 func TestSharePublicSvc_IncrementViewCount(t *testing.T) {
 	t.Parallel()
-	svc, shares := newPublicSvc(t)
-	seedShare(shares, repository.Share{})
+	svc, env := newPublicSvc(t)
+	env.seedShare(t, repository.Share{})
 
 	if err := svc.IncrementViewCount(context.Background(), "sh_1"); err != nil {
 		t.Fatalf("IncrementViewCount: %v", err)
+	}
+	sh, err := env.shares.GetPublic(context.Background(), "sh_1")
+	if err != nil {
+		t.Fatalf("GetPublic: %v", err)
+	}
+	if sh.ViewCount != 1 {
+		t.Errorf("ViewCount = %d, want 1", sh.ViewCount)
 	}
 }
 
 func TestSharePublicSvc_GetOwnerShare_OK(t *testing.T) {
 	t.Parallel()
-	svc, shares := newPublicSvc(t)
-	seedShare(shares, repository.Share{})
+	svc, env := newPublicSvc(t)
+	env.seedShare(t, repository.Share{})
 
 	dto, err := svc.GetOwnerShare(context.Background(), "ws_1", "sh_1")
 	if err != nil {
@@ -268,20 +258,19 @@ func TestSharePublicSvc_GetOwnerShare_OK(t *testing.T) {
 
 func TestSharePublicSvc_GetOwnerShare_WrongWorkspace(t *testing.T) {
 	t.Parallel()
-	svc, shares := newPublicSvc(t)
-	seedShare(shares, repository.Share{})
+	svc, env := newPublicSvc(t)
+	env.seedShare(t, repository.Share{})
 
 	_, err := svc.GetOwnerShare(context.Background(), "ws_other", "sh_1")
-	if err == nil {
-		t.Fatal("expected error for wrong workspace")
+	if !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for wrong workspace, got %v", err)
 	}
 }
 
 func TestSharePublicSvc_CreateComment_OK(t *testing.T) {
 	t.Parallel()
-	asset := repository.PublicAsset{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "photo.jpg"}
-	svc, shares := newPublicSvcWithAsset(t, "owner@example.com", asset)
-	seedShare(shares, repository.Share{})
+	svc, env := newPublicSvc(t)
+	env.seedShare(t, repository.Share{})
 
 	dto, err := svc.CreateComment(context.Background(), service.CreateShareCommentParams{
 		ShareID:    "sh_1",
@@ -298,17 +287,50 @@ func TestSharePublicSvc_CreateComment_OK(t *testing.T) {
 	if dto.AuthorName != "Bob" || dto.Body != "Great photo!" {
 		t.Errorf("unexpected dto: %+v", dto)
 	}
+	if env.mailer.to != "owner@example.com" {
+		t.Errorf("notification sent to %q, want owner@example.com", env.mailer.to)
+	}
+}
+
+func TestSharePublicSvc_CreateComment_UnknownAsset(t *testing.T) {
+	t.Parallel()
+	svc, env := newPublicSvc(t)
+	env.seedShare(t, repository.Share{})
+
+	_, err := svc.CreateComment(context.Background(), service.CreateShareCommentParams{
+		ShareID: "sh_1", AssetID: "ast_missing", AuthorName: "Bob", Body: "hi",
+	})
+	if !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for unknown asset, got %v", err)
+	}
+	if env.mailer.to != "" {
+		t.Errorf("no notification expected, sent to %q", env.mailer.to)
+	}
 }
 
 func TestSharePublicSvc_ListCommentsByShare(t *testing.T) {
 	t.Parallel()
-	svc, shares := newPublicSvc(t)
-	seedShare(shares, repository.Share{})
+	svc, env := newPublicSvc(t)
+	env.seedShare(t, repository.Share{})
 
-	// memory repo returns nil — just verify no error
+	empty, err := svc.ListCommentsByShare(context.Background(), "sh_1")
+	if err != nil {
+		t.Fatalf("ListCommentsByShare: %v", err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("expected no comments yet, got %d", len(empty))
+	}
+
+	if _, err = svc.CreateComment(context.Background(), service.CreateShareCommentParams{
+		ShareID: "sh_1", AssetID: "ast_1", AuthorName: "Bob", Body: "Nice",
+	}); err != nil {
+		t.Fatalf("CreateComment: %v", err)
+	}
 	comments, err := svc.ListCommentsByShare(context.Background(), "sh_1")
 	if err != nil {
 		t.Fatalf("ListCommentsByShare: %v", err)
 	}
-	_ = comments
+	if len(comments) != 1 || comments[0].Body != "Nice" {
+		t.Fatalf("unexpected comments: %+v", comments)
+	}
 }

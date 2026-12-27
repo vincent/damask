@@ -5,26 +5,28 @@ import (
 	"errors"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/db"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 
 	"golang.org/x/crypto/bcrypt"
 )
 
-func newUserSvc(t *testing.T) (service.UserService, *memory.RealUserRepo, *memory.RealWorkspaceRepo, storage.Storage) {
+// newUserSvc builds a UserService over the production repositories on a fresh
+// SQLite database. The returned db is for fx fixtures; the stores are for
+// asserting on persisted state.
+func newUserSvc(t *testing.T) (service.UserService, *db.DB, app.Stores, storage.Storage) {
 	t.Helper()
-	users := memory.NewRealUserRepo()
-	workspaces := memory.NewRealWorkspaceRepo()
-	workspaces.SetUserRepo(users)
+	d, st := stores.New(t)
 	stor, err := storage.NewAferoMemoryStorage()
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := service.NewUserService(users, workspaces, stor)
-	return svc, users, workspaces, stor
+	return service.NewUserService(st.User, st.Workspace, stor), d, st, stor
 }
 
 func hashPassword(t *testing.T, plain string) string {
@@ -39,7 +41,7 @@ func hashPassword(t *testing.T, plain string) string {
 // --- Register ---
 
 func TestUserService_Register_OK(t *testing.T) {
-	svc, _, workspaces, _ := newUserSvc(t)
+	svc, _, st, _ := newUserSvc(t)
 
 	result, err := svc.Register(context.Background(), service.RegisterUserParams{
 		UserID:        "u_1",
@@ -59,7 +61,7 @@ func TestUserService_Register_OK(t *testing.T) {
 	}
 
 	// workspace should exist
-	ws, err := workspaces.GetByID(context.Background(), result.WorkspaceID)
+	ws, err := st.Workspace.GetByID(context.Background(), result.WorkspaceID)
 	if err != nil {
 		t.Fatalf("workspace not found after register: %v", err)
 	}
@@ -159,8 +161,8 @@ func TestUserService_Login_UnknownEmail(t *testing.T) {
 // --- GetByID ---
 
 func TestUserService_GetByID_OK(t *testing.T) {
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "x@x.com", Name: "X"})
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "x@x.com", Name: "X"})
 
 	dto, err := svc.GetByID(context.Background(), "u_1")
 	if err != nil {
@@ -183,8 +185,8 @@ func TestUserService_GetByID_NotFound(t *testing.T) {
 
 func TestUserService_GetProfile_OK(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "alice@example.com", Name: "Alice"})
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "alice@example.com", Name: "Alice"})
 
 	dto, err := svc.GetProfile(context.Background(), "u_1")
 	if err != nil {
@@ -208,8 +210,8 @@ func TestUserService_GetProfile_NotFound(t *testing.T) {
 
 func TestUserService_GetProfileByEmail_OK(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "bob@example.com", Name: "Bob"})
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "bob@example.com", Name: "Bob"})
 
 	dto, err := svc.GetProfileByEmail(context.Background(), "bob@example.com")
 	if err != nil {
@@ -233,8 +235,8 @@ func TestUserService_GetProfileByEmail_NotFound(t *testing.T) {
 
 func TestUserService_UpdateProfile_OK(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "carol@example.com", Name: "Carol"})
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "carol@example.com", Name: "Carol"})
 
 	dto, err := svc.UpdateProfile(context.Background(), "u_1", "Caz")
 	if err != nil {
@@ -249,15 +251,15 @@ func TestUserService_UpdateProfile_OK(t *testing.T) {
 
 func TestUserService_ResetPassword_AddsPasswordMethod(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
+	svc, d, st, _ := newUserSvc(t)
 	// User with no auth methods
-	users.Seed(repository.User{ID: "u_1", Email: "x@x.com", Name: "X", AuthMethods: "[]"})
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "x@x.com", Name: "X", AuthMethods: "[]"})
 
 	err := svc.ResetPassword(context.Background(), "u_1", hashPassword(t, "newpass"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	u, _ := users.GetByID(context.Background(), "u_1")
+	u, _ := st.User.GetByID(context.Background(), "u_1")
 	if u.AuthMethods != `["password"]` {
 		t.Errorf("AuthMethods: got %q, want [\"password\"]", u.AuthMethods)
 	}
@@ -265,8 +267,8 @@ func TestUserService_ResetPassword_AddsPasswordMethod(t *testing.T) {
 
 func TestUserService_ResetPassword_AlreadyHasPasswordMethod(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "x@x.com", Name: "X", AuthMethods: `["password"]`})
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "x@x.com", Name: "X", AuthMethods: `["password"]`})
 
 	err := svc.ResetPassword(context.Background(), "u_1", hashPassword(t, "newpass"))
 	if err != nil {
@@ -278,9 +280,9 @@ func TestUserService_ResetPassword_AlreadyHasPasswordMethod(t *testing.T) {
 
 func TestUserService_ChangePassword_OK(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
+	svc, d, _, _ := newUserSvc(t)
 	plain := "oldpass"
-	users.Seed(repository.User{
+	fx.User(t, d, fx.UserOpts{
 		ID:           "u_1",
 		Email:        "x@x.com",
 		Name:         "X",
@@ -296,8 +298,8 @@ func TestUserService_ChangePassword_OK(t *testing.T) {
 
 func TestUserService_ChangePassword_WrongCurrentPassword(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{
 		ID:           "u_1",
 		Email:        "x@x.com",
 		Name:         "X",
@@ -315,14 +317,14 @@ func TestUserService_ChangePassword_WrongCurrentPassword(t *testing.T) {
 
 func TestUserService_RequestEmailChange_OK(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "old@example.com", Name: "X"})
+	svc, d, st, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "old@example.com", Name: "X"})
 
 	err := svc.RequestEmailChange(context.Background(), "u_1", "new@example.com")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	u, _ := users.GetByID(context.Background(), "u_1")
+	u, _ := st.User.GetByID(context.Background(), "u_1")
 	if u.PendingEmail == nil || *u.PendingEmail != "new@example.com" {
 		t.Error("expected PendingEmail to be set")
 	}
@@ -330,8 +332,8 @@ func TestUserService_RequestEmailChange_OK(t *testing.T) {
 
 func TestUserService_RequestEmailChange_SameEmail(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(repository.User{ID: "u_1", Email: "same@example.com", Name: "X"})
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "same@example.com", Name: "X"})
 
 	err := svc.RequestEmailChange(context.Background(), "u_1", "same@example.com")
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -341,11 +343,9 @@ func TestUserService_RequestEmailChange_SameEmail(t *testing.T) {
 
 func TestUserService_RequestEmailChange_EmailTaken(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
-	users.Seed(
-		repository.User{ID: "u_1", Email: "alice@example.com", Name: "Alice"},
-		repository.User{ID: "u_2", Email: "bob@example.com", Name: "Bob"},
-	)
+	svc, d, _, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "alice@example.com", Name: "Alice"})
+	fx.User(t, d, fx.UserOpts{ID: "u_2", Email: "bob@example.com", Name: "Bob"})
 
 	err := svc.RequestEmailChange(context.Background(), "u_1", "bob@example.com")
 	if !errors.Is(err, apperr.ErrConflict) {
@@ -357,15 +357,15 @@ func TestUserService_RequestEmailChange_EmailTaken(t *testing.T) {
 
 func TestUserService_CancelEmailChange_OK(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
+	svc, d, st, _ := newUserSvc(t)
 	pending := "new@example.com"
-	users.Seed(repository.User{ID: "u_1", Email: "old@example.com", Name: "X", PendingEmail: &pending})
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "old@example.com", Name: "X", PendingEmail: &pending})
 
 	err := svc.CancelEmailChange(context.Background(), "u_1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	u, _ := users.GetByID(context.Background(), "u_1")
+	u, _ := st.User.GetByID(context.Background(), "u_1")
 	if u.PendingEmail != nil {
 		t.Errorf("expected PendingEmail to be nil after cancel, got %q", *u.PendingEmail)
 	}
@@ -375,9 +375,9 @@ func TestUserService_CancelEmailChange_OK(t *testing.T) {
 
 func TestUserService_ConfirmEmailChange_OK(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
+	svc, d, _, _ := newUserSvc(t)
 	pending := "new@example.com"
-	users.Seed(repository.User{ID: "u_1", Email: "old@example.com", Name: "X", PendingEmail: &pending})
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "old@example.com", Name: "X", PendingEmail: &pending})
 
 	dto, err := svc.ConfirmEmailChange(context.Background(), "u_1", "new@example.com")
 	if err != nil {
@@ -390,9 +390,9 @@ func TestUserService_ConfirmEmailChange_OK(t *testing.T) {
 
 func TestUserService_ConfirmEmailChange_StalePendingEmail(t *testing.T) {
 	t.Parallel()
-	svc, users, _, _ := newUserSvc(t)
+	svc, d, _, _ := newUserSvc(t)
 	pending := "actual@example.com"
-	users.Seed(repository.User{ID: "u_1", Email: "old@example.com", Name: "X", PendingEmail: &pending})
+	fx.User(t, d, fx.UserOpts{ID: "u_1", Email: "old@example.com", Name: "X", PendingEmail: &pending})
 
 	_, err := svc.ConfirmEmailChange(context.Background(), "u_1", "wrong@example.com")
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -404,35 +404,18 @@ func TestUserService_ConfirmEmailChange_StalePendingEmail(t *testing.T) {
 
 // --- UpdateAvatarKey / ClearAvatar ---
 
-func seedUserForAvatar(t *testing.T, users *memory.RealUserRepo, wsRepo *memory.RealWorkspaceRepo) string {
+func seedUserForAvatar(t *testing.T, d *db.DB) string {
 	t.Helper()
-	uid := "u_avatar_1"
-	_, err := users.Create(context.Background(), repository.User{
-		ID:           uid,
-		Email:        "avatar@example.com",
-		PasswordHash: "hash",
-		AuthMethods:  `["password"]`,
-		Name:         "Avatar User",
-	})
-	if err != nil {
-		t.Fatalf("seed user: %v", err)
-	}
-	ws, wsErr := wsRepo.Create(context.Background(), repository.Workspace{ID: "ws_avatar_1", Name: "WS"})
-	if wsErr != nil {
-		t.Fatalf("seed workspace: %v", wsErr)
-	}
-	if err = wsRepo.CreateMember(context.Background(), repository.Member{
-		WorkspaceID: ws.ID, UserID: uid, Role: "owner",
-	}); err != nil {
-		t.Fatalf("seed member: %v", err)
-	}
-	return uid
+	u := fx.User(t, d, fx.UserOpts{ID: "u_avatar_1", Email: "avatar@example.com", Name: "Avatar User"})
+	ws := fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_avatar_1", Name: "WS"})
+	fx.Member(t, d, fx.MemberOpts{WorkspaceID: ws.ID, UserID: u.ID, Role: "owner"})
+	return u.ID
 }
 
 func TestUserService_UpdateAvatarKey(t *testing.T) {
 	t.Parallel()
-	svc, users, wsRepo, _ := newUserSvc(t)
-	uid := seedUserForAvatar(t, users, wsRepo)
+	svc, d, _, _ := newUserSvc(t)
+	uid := seedUserForAvatar(t, d)
 
 	dto, err := svc.UpdateAvatarKey(context.Background(), uid, "storage/avatar.png")
 	if err != nil {
@@ -445,8 +428,8 @@ func TestUserService_UpdateAvatarKey(t *testing.T) {
 
 func TestUserService_ClearAvatar(t *testing.T) {
 	t.Parallel()
-	svc, users, wsRepo, _ := newUserSvc(t)
-	uid := seedUserForAvatar(t, users, wsRepo)
+	svc, d, _, _ := newUserSvc(t)
+	uid := seedUserForAvatar(t, d)
 
 	if _, err := svc.UpdateAvatarKey(context.Background(), uid, "storage/avatar.png"); err != nil {
 		t.Fatalf("setup UpdateAvatarKey: %v", err)
@@ -463,40 +446,25 @@ func TestUserService_ClearAvatar(t *testing.T) {
 
 // --- DeleteAccount ---
 
-func seedUserForDelete(
-	t *testing.T,
-	users *memory.RealUserRepo,
-	wsRepo *memory.RealWorkspaceRepo,
-	userID, wsID string,
-	role string,
-) {
+// seedUserForDelete adds a user with password "secret" as an owner of an
+// existing workspace.
+func seedUserForDelete(t *testing.T, d *db.DB, userID, wsID string) {
 	t.Helper()
-	hash, _ := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.MinCost)
-	_, err := users.Create(context.Background(), repository.User{
+	fx.User(t, d, fx.UserOpts{
 		ID:           userID,
 		Email:        userID + "@example.com",
-		PasswordHash: string(hash),
+		PasswordHash: hashPassword(t, "secret"),
 		AuthMethods:  `["password"]`,
 		Name:         userID,
 	})
-	if err != nil {
-		t.Fatalf("seed user %s: %v", userID, err)
-	}
-	if _, wsErr := wsRepo.Create(context.Background(), repository.Workspace{ID: wsID, Name: wsID}); wsErr != nil {
-		// workspace may already exist — ignore conflict
-		_ = wsErr
-	}
-	if err = wsRepo.CreateMember(context.Background(), repository.Member{
-		WorkspaceID: wsID, UserID: userID, Role: role,
-	}); err != nil {
-		t.Fatalf("seed member %s/%s: %v", wsID, userID, err)
-	}
+	fx.Member(t, d, fx.MemberOpts{WorkspaceID: wsID, UserID: userID, Role: "owner"})
 }
 
 func TestUserService_DeleteAccount_SoleOwner(t *testing.T) {
 	t.Parallel()
-	svc, users, wsRepo, _ := newUserSvc(t)
-	seedUserForDelete(t, users, wsRepo, "u_sole", "ws_sole", "owner")
+	svc, d, _, _ := newUserSvc(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_sole"})
+	seedUserForDelete(t, d, "u_sole", "ws_sole")
 
 	err := svc.DeleteAccount(context.Background(), "u_sole", "secret", false)
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -506,19 +474,51 @@ func TestUserService_DeleteAccount_SoleOwner(t *testing.T) {
 
 func TestUserService_DeleteAccount_WithSecondOwner(t *testing.T) {
 	t.Parallel()
-	svc, users, wsRepo, _ := newUserSvc(t)
-	seedUserForDelete(t, users, wsRepo, "u_del", "ws_multi", "owner")
-	seedUserForDelete(t, users, wsRepo, "u_other", "ws_multi", "owner")
+	svc, d, st, _ := newUserSvc(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_multi"})
+	seedUserForDelete(t, d, "u_del", "ws_multi")
+	seedUserForDelete(t, d, "u_other", "ws_multi")
 
 	err := svc.DeleteAccount(context.Background(), "u_del", "secret", false)
 	if err != nil {
-		t.Errorf("unexpected error when second owner exists: %v", err)
+		t.Fatalf("unexpected error when second owner exists: %v", err)
+	}
+
+	// Soft delete: the user is hidden from lookups and leaves the workspace;
+	// the other owner is untouched.
+	if _, getErr := st.User.GetByID(context.Background(), "u_del"); !errors.Is(getErr, apperr.ErrNotFound) {
+		t.Errorf("GetByID after soft delete: got %v, want ErrNotFound", getErr)
+	}
+	if _, memErr := st.Workspace.GetMember(context.Background(), "ws_multi", "u_del"); memErr == nil {
+		t.Error("deleted user is still a workspace member")
+	}
+	if _, memErr := st.Workspace.GetMember(context.Background(), "ws_multi", "u_other"); memErr != nil {
+		t.Errorf("other owner lost membership: %v", memErr)
+	}
+}
+
+func TestUserService_DeleteAccount_HardDelete(t *testing.T) {
+	t.Parallel()
+	svc, d, st, _ := newUserSvc(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_multi"})
+	seedUserForDelete(t, d, "u_del", "ws_multi")
+	seedUserForDelete(t, d, "u_other", "ws_multi")
+
+	if err := svc.DeleteAccount(context.Background(), "u_del", "secret", true); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, err := st.User.GetByID(context.Background(), "u_del"); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("GetByID after hard delete: got %v, want ErrNotFound", err)
+	}
+	if _, err := st.Workspace.GetMember(context.Background(), "ws_multi", "u_del"); err == nil {
+		t.Error("deleted user is still a workspace member")
 	}
 }
 
 func TestUserService_CreateWorkspace_OK(t *testing.T) {
 	t.Parallel()
-	svc, _, wsRepo, _ := newUserSvc(t)
+	svc, d, st, _ := newUserSvc(t)
+	fx.User(t, d, fx.UserOpts{ID: "u_1"})
 
 	dto, err := svc.CreateWorkspace(context.Background(), "u_1", "My New Workspace")
 	if err != nil {
@@ -528,7 +528,7 @@ func TestUserService_CreateWorkspace_OK(t *testing.T) {
 		t.Errorf("Name: got %q, want My New Workspace", dto.Name)
 	}
 	// member should exist in the repo
-	m, err := wsRepo.GetMember(context.Background(), dto.ID, "u_1")
+	m, err := st.Workspace.GetMember(context.Background(), dto.ID, "u_1")
 	if err != nil {
 		t.Fatalf("expected member to be created: %v", err)
 	}
