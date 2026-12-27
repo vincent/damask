@@ -13,6 +13,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/auth"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/token"
 
 	"github.com/google/uuid"
@@ -82,14 +83,14 @@ func (p CreateAPITokenParams) Validate(now time.Time) error {
 }
 
 type apiTokenService struct {
-	tokens    repository.APITokenRepository
+	tokens    *reposqlc.APITokenRepo
 	workspace repository.WorkspaceRepository
 	now       func() time.Time
 }
 
 // NewAPITokenService returns an APITokenService.
 func NewAPITokenService(
-	tokens repository.APITokenRepository,
+	tokens *reposqlc.APITokenRepo,
 	workspace repository.WorkspaceRepository,
 ) APITokenService {
 	return &apiTokenService{tokens: tokens, workspace: workspace, now: time.Now}

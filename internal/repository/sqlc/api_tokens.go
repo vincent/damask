@@ -12,16 +12,19 @@ import (
 	"damask/server/internal/repository"
 )
 
-type apiTokenRepo struct {
+// APITokenRepo handles persistence for personal API tokens. Lookups by
+// secret go through the sha256 hash only; the plaintext is never stored.
+type APITokenRepo struct {
 	d *db.DB
 }
 
-// NewAPITokenRepo returns a repository.APITokenRepository backed by sqlc-generated queries.
-func NewAPITokenRepo(d *db.DB) repository.APITokenRepository {
-	return &apiTokenRepo{d: d}
+// NewAPITokenRepo returns an APITokenRepo backed by sqlc-generated queries.
+func NewAPITokenRepo(d *db.DB) *APITokenRepo {
+	return &APITokenRepo{d: d}
 }
 
-func (r *apiTokenRepo) Create(ctx context.Context, p repository.CreateAPITokenParams) (repository.APIToken, error) {
+// Create inserts a token row. Returns apperr.ErrConflict on a hash collision.
+func (r *APITokenRepo) Create(ctx context.Context, p repository.CreateAPITokenParams) (repository.APIToken, error) {
 	row, err := r.d.WQ.CreateAPIToken(ctx, dbgen.CreateAPITokenParams{
 		ID:          p.ID,
 		WorkspaceID: p.WorkspaceID,
@@ -41,7 +44,9 @@ func (r *apiTokenRepo) Create(ctx context.Context, p repository.CreateAPITokenPa
 	return toAPIToken(row), nil
 }
 
-func (r *apiTokenRepo) GetByHash(ctx context.Context, hash string) (repository.APIToken, error) {
+// GetByHash loads a token by sha256(secret) regardless of revocation or
+// expiry. Returns apperr.ErrNotFound if no row matches.
+func (r *APITokenRepo) GetByHash(ctx context.Context, hash string) (repository.APIToken, error) {
 	row, err := r.d.RQ.GetAPITokenByHash(ctx, hash)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -52,7 +57,8 @@ func (r *apiTokenRepo) GetByHash(ctx context.Context, hash string) (repository.A
 	return toAPIToken(row), nil
 }
 
-func (r *apiTokenRepo) ListByUser(ctx context.Context, workspaceID, userID string) ([]repository.APIToken, error) {
+// ListByUser returns every token (including revoked) a user owns in a workspace.
+func (r *APITokenRepo) ListByUser(ctx context.Context, workspaceID, userID string) ([]repository.APIToken, error) {
 	rows, err := r.d.RQ.ListAPITokensByUser(ctx, dbgen.ListAPITokensByUserParams{
 		WorkspaceID: workspaceID,
 		UserID:      userID,
@@ -67,7 +73,9 @@ func (r *apiTokenRepo) ListByUser(ctx context.Context, workspaceID, userID strin
 	return out, nil
 }
 
-func (r *apiTokenRepo) Revoke(ctx context.Context, workspaceID, userID, id string) error {
+// Revoke sets revoked_at on a token owned by userID in workspaceID.
+// Returns apperr.ErrNotFound if no active token matches.
+func (r *APITokenRepo) Revoke(ctx context.Context, workspaceID, userID, id string) error {
 	n, err := r.d.WQ.RevokeAPIToken(ctx, dbgen.RevokeAPITokenParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -82,7 +90,8 @@ func (r *apiTokenRepo) Revoke(ctx context.Context, workspaceID, userID, id strin
 	return nil
 }
 
-func (r *apiTokenRepo) Touch(ctx context.Context, id string) error {
+// Touch records usage. Implementations may throttle writes.
+func (r *APITokenRepo) Touch(ctx context.Context, id string) error {
 	if err := r.d.WQ.TouchAPIToken(ctx, id); err != nil {
 		return fmt.Errorf("touch api token: %w", err)
 	}

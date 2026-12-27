@@ -26,7 +26,7 @@ type Stores struct {
 	Share           repository.ShareRepository
 	ProjectField    *ProjectFieldRepo
 	EmbedToken      *EmbedTokenRepo
-	APIToken        repository.APITokenRepository
+	APIToken        *APITokenRepo
 	Publish         repository.PublishRepository
 	Recipe          repository.RecipeRepository
 	Ingress         repository.IngressRepository
