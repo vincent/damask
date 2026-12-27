@@ -32,7 +32,7 @@ type Stores struct {
 	Ingress         repository.IngressRepository
 	TextTrack       repository.TextTrackRepository
 	AuditLog        repository.AuditLogRepository
-	AutoTagSug      repository.AutoTagSuggestionRepository
+	AutoTagSug      *AutoTagSuggestionRepo
 	StorageStats    *StorageStatsRepo
 }
 

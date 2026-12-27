@@ -11,6 +11,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/transform"
 	"damask/server/internal/workflow"
 )
@@ -42,7 +43,7 @@ const (
 type autoTagService struct {
 	assets           repository.AssetRepository
 	workspaces       repository.WorkspaceRepository
-	suggestions      repository.AutoTagSuggestionRepository
+	suggestions      *reposqlc.AutoTagSuggestionRepo
 	queue            queue.JobQueue
 	tags             TagService
 	aiAPIKeyResolver ai.KeyResolver
@@ -52,7 +53,7 @@ type autoTagService struct {
 func NewAutoTagService(
 	assets repository.AssetRepository,
 	workspaces repository.WorkspaceRepository,
-	suggestions repository.AutoTagSuggestionRepository,
+	suggestions *reposqlc.AutoTagSuggestionRepo,
 	q queue.JobQueue,
 	tags TagService,
 	aiAPIKeyResolver ai.KeyResolver,
