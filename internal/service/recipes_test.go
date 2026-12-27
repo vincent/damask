@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/testdb/fx"
 	"damask/server/internal/testdb/stores"
@@ -23,7 +23,7 @@ const (
 // newRecipeRepo returns the production recipe repository over a fresh
 // database holding the workspaces ws_1 and ws_2 and the users usr_1..usr_3
 // that the recipe tests refer to by ID.
-func newRecipeRepo(t *testing.T) repository.RecipeRepository {
+func newRecipeRepo(t *testing.T) *reposqlc.RecipeRepo {
 	t.Helper()
 	d, st := stores.New(t)
 	for _, id := range []string{"ws_1", "ws_2"} {

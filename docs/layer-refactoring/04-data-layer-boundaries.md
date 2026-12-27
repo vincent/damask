@@ -74,6 +74,7 @@ Concrete constructors (step 1), one repository per PR:
 - [x] `AuditLogRepo`
 - [x] `CollectionRepo`
 - [x] `PublishRepo` (`service.PublishRepository` stays as a consumer-side seam: publish tests wrap it to inject races)
+- [x] `RecipeRepo`
 - [ ] Remaining: every interface still in `internal/repository/interfaces.go`, fewest consumers first. Delete `interfaces.go` with the last one.
 
 ## Gate / Acceptance
