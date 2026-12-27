@@ -14,13 +14,15 @@ import (
 	"damask/server/internal/repository"
 )
 
-type publishRepo struct {
+// PublishRepo handles persistence for publish targets, their runs, the
+// asset → remote item mapping, and candidate selection.
+type PublishRepo struct {
 	d *db.DB
 }
 
-// NewPublishRepo returns a repository.PublishRepository backed by SQLite.
-func NewPublishRepo(d *db.DB) repository.PublishRepository {
-	return &publishRepo{d: d}
+// NewPublishRepo returns a PublishRepo backed by SQLite.
+func NewPublishRepo(d *db.DB) *PublishRepo {
+	return &PublishRepo{d: d}
 }
 
 func publishNotFound(err error, what string) error {
@@ -30,7 +32,7 @@ func publishNotFound(err error, what string) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-func (r *publishRepo) CreateTarget(ctx context.Context, t repository.PublishTarget) (repository.PublishTarget, error) {
+func (r *PublishRepo) CreateTarget(ctx context.Context, t repository.PublishTarget) (repository.PublishTarget, error) {
 	row, err := r.d.WQ.CreatePublishTarget(ctx, dbgen.CreatePublishTargetParams{
 		ID:             t.ID,
 		WorkspaceID:    t.WorkspaceID,
@@ -54,7 +56,8 @@ func (r *publishRepo) CreateTarget(ctx context.Context, t repository.PublishTarg
 	return toPublishTarget(row), nil
 }
 
-func (r *publishRepo) GetTarget(ctx context.Context, workspaceID, id string) (repository.PublishTarget, error) {
+// GetTarget returns apperr.ErrNotFound unless the target exists in workspaceID.
+func (r *PublishRepo) GetTarget(ctx context.Context, workspaceID, id string) (repository.PublishTarget, error) {
 	row, err := r.d.RQ.GetPublishTarget(ctx, dbgen.GetPublishTargetParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		return repository.PublishTarget{}, publishNotFound(err, "get publish target")
@@ -62,7 +65,7 @@ func (r *publishRepo) GetTarget(ctx context.Context, workspaceID, id string) (re
 	return toPublishTarget(row), nil
 }
 
-func (r *publishRepo) ListTargets(ctx context.Context, workspaceID string) ([]repository.PublishTarget, error) {
+func (r *PublishRepo) ListTargets(ctx context.Context, workspaceID string) ([]repository.PublishTarget, error) {
 	rows, err := r.d.RQ.ListPublishTargets(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list publish targets: %w", err)
@@ -74,7 +77,10 @@ func (r *publishRepo) ListTargets(ctx context.Context, workspaceID string) ([]re
 	return out, nil
 }
 
-func (r *publishRepo) UpdateTarget(
+// UpdateTarget saves t only if the stored (encrypted) target config is
+// still readConfig, the value the caller read; otherwise it returns
+// apperr.ErrConflict, so a stale edit cannot restore an old destination.
+func (r *PublishRepo) UpdateTarget(
 	ctx context.Context,
 	t repository.PublishTarget,
 	readConfig string,
@@ -101,7 +107,11 @@ func (r *publishRepo) UpdateTarget(
 	return toPublishTarget(row), nil
 }
 
-func (r *publishRepo) UpdateTargetMovingSite(
+// UpdateTargetMovingSite is UpdateTarget for a change of destination: it
+// also applies only while the target has no mapping, active run or
+// pending delete, checked atomically, and returns apperr.ErrConflict
+// otherwise.
+func (r *PublishRepo) UpdateTargetMovingSite(
 	ctx context.Context,
 	t repository.PublishTarget,
 	readConfig string,
@@ -131,7 +141,7 @@ func (r *publishRepo) UpdateTargetMovingSite(
 
 // updateRefused maps a conditional target update that matched no row to
 // ErrNotFound (the target is gone) or ErrConflict (a guard refused it).
-func (r *publishRepo) updateRefused(ctx context.Context, t repository.PublishTarget, err error, why string) error {
+func (r *PublishRepo) updateRefused(ctx context.Context, t repository.PublishTarget, err error, why string) error {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("update publish target: %w", err)
 	}
@@ -141,7 +151,7 @@ func (r *publishRepo) updateRefused(ctx context.Context, t repository.PublishTar
 	return fmt.Errorf("%s: %w", why, apperr.ErrConflict)
 }
 
-func (r *publishRepo) DeleteTarget(ctx context.Context, workspaceID, id string) error {
+func (r *PublishRepo) DeleteTarget(ctx context.Context, workspaceID, id string) error {
 	n, err := r.d.WQ.DeletePublishTarget(ctx, dbgen.DeletePublishTargetParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		return fmt.Errorf("delete publish target: %w", err)
@@ -152,7 +162,9 @@ func (r *publishRepo) DeleteTarget(ctx context.Context, workspaceID, id string) 
 	return nil
 }
 
-func (r *publishRepo) SetTargetLastRun(ctx context.Context, id, status string, lastError *string) error {
+// SetTargetLastRun records the outcome of a run, stamping last_run_at with
+// the database clock.
+func (r *PublishRepo) SetTargetLastRun(ctx context.Context, id, status string, lastError *string) error {
 	if err := r.d.WQ.SetPublishTargetLastRun(ctx, dbgen.SetPublishTargetLastRunParams{
 		LastRunStatus: &status,
 		LastError:     lastError,
@@ -163,7 +175,10 @@ func (r *publishRepo) SetTargetLastRun(ctx context.Context, id, status string, l
 	return nil
 }
 
-func (r *publishRepo) ListDueTargets(ctx context.Context) ([]repository.PublishTarget, error) {
+// ListDueTargets returns enabled after_quiet targets whose last run is at
+// least quiet_minutes old and whose project had no asset updates in that
+// window, with no active run.
+func (r *PublishRepo) ListDueTargets(ctx context.Context) ([]repository.PublishTarget, error) {
 	rows, err := r.d.RQ.ListDuePublishTargets(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list due publish targets: %w", err)
@@ -175,7 +190,8 @@ func (r *publishRepo) ListDueTargets(ctx context.Context) ([]repository.PublishT
 	return out, nil
 }
 
-func (r *publishRepo) CountActiveRuns(ctx context.Context, targetID string) (int64, error) {
+// CountActiveRuns counts pending or running runs of a target.
+func (r *PublishRepo) CountActiveRuns(ctx context.Context, targetID string) (int64, error) {
 	// Read from the writer so a run created a moment ago is always visible.
 	n, err := r.d.WQ.CountActivePublishRuns(ctx, targetID)
 	if err != nil {
@@ -184,7 +200,9 @@ func (r *publishRepo) CountActiveRuns(ctx context.Context, targetID string) (int
 	return n, nil
 }
 
-func (r *publishRepo) CreateRun(ctx context.Context, run repository.PublishRun) (repository.PublishRun, error) {
+// CreateRun returns apperr.ErrConflict when the target already has a
+// pending or running run (enforced by a unique index).
+func (r *PublishRepo) CreateRun(ctx context.Context, run repository.PublishRun) (repository.PublishRun, error) {
 	row, err := r.d.WQ.CreatePublishRun(ctx, dbgen.CreatePublishRunParams{
 		ID:              run.ID,
 		PublishTargetID: run.PublishTargetID,
@@ -203,7 +221,7 @@ func (r *publishRepo) CreateRun(ctx context.Context, run repository.PublishRun) 
 	return toPublishRun(row), nil
 }
 
-func (r *publishRepo) GetRun(ctx context.Context, workspaceID, id string) (repository.PublishRun, error) {
+func (r *PublishRepo) GetRun(ctx context.Context, workspaceID, id string) (repository.PublishRun, error) {
 	row, err := r.d.WQ.GetPublishRun(ctx, dbgen.GetPublishRunParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		return repository.PublishRun{}, publishNotFound(err, "get publish run")
@@ -211,7 +229,7 @@ func (r *publishRepo) GetRun(ctx context.Context, workspaceID, id string) (repos
 	return toPublishRun(row), nil
 }
 
-func (r *publishRepo) ListRuns(
+func (r *PublishRepo) ListRuns(
 	ctx context.Context,
 	targetID string,
 	limit, offset int,
@@ -231,7 +249,9 @@ func (r *publishRepo) ListRuns(
 	return out, nil
 }
 
-func (r *publishRepo) StartRun(ctx context.Context, id string) (bool, error) {
+// StartRun moves a pending run to running. It reports false, without
+// error, when the run was not pending (already started or finished).
+func (r *PublishRepo) StartRun(ctx context.Context, id string) (bool, error) {
 	n, err := r.d.WQ.StartPublishRun(ctx, id)
 	if err != nil {
 		return false, fmt.Errorf("start publish run: %w", err)
@@ -244,7 +264,11 @@ func sqliteAgo(d time.Duration) string {
 	return "-" + strconv.FormatInt(int64(d/time.Minute), 10) + " minutes"
 }
 
-func (r *publishRepo) FailStaleRuns(
+// FailStaleRuns marks as failed the runs that have been running longer
+// than runningFor, or pending longer than pendingFor, and returns how many.
+// Each reaped run's failure is also recorded on its target, unless the
+// target has a newer run.
+func (r *PublishRepo) FailStaleRuns(
 	ctx context.Context,
 	runningFor, pendingFor time.Duration,
 	msg string,
@@ -294,7 +318,7 @@ func (r *publishRepo) FailStaleRuns(
 	return reapedCount, nil
 }
 
-func (r *publishRepo) UpdateRunProgress(ctx context.Context, id string, c repository.PublishCounts) error {
+func (r *PublishRepo) UpdateRunProgress(ctx context.Context, id string, c repository.PublishCounts) error {
 	if err := r.d.WQ.UpdatePublishRunProgress(ctx, dbgen.UpdatePublishRunProgressParams{
 		ItemsTotal:   c.Total,
 		ItemsCreated: c.Created,
@@ -309,7 +333,7 @@ func (r *publishRepo) UpdateRunProgress(ctx context.Context, id string, c reposi
 	return nil
 }
 
-func (r *publishRepo) FinishRun(
+func (r *PublishRepo) FinishRun(
 	ctx context.Context,
 	id, status string,
 	c repository.PublishCounts,
@@ -331,7 +355,7 @@ func (r *publishRepo) FinishRun(
 	return nil
 }
 
-func (r *publishRepo) ListItems(ctx context.Context, targetID string) ([]repository.PublishItem, error) {
+func (r *PublishRepo) ListItems(ctx context.Context, targetID string) ([]repository.PublishItem, error) {
 	rows, err := r.d.WQ.ListPublishItems(ctx, targetID)
 	if err != nil {
 		return nil, fmt.Errorf("list publish items: %w", err)
@@ -362,7 +386,11 @@ func upsertItemParams(it repository.PublishItem) dbgen.UpsertPublishItemParams {
 	}
 }
 
-func (r *publishRepo) ReplaceItem(ctx context.Context, it repository.PublishItem, previousRemoteID string) error {
+// ReplaceItem moves an asset's mapping to a new remote item and queues
+// the previous remote item for deletion, atomically: either both change
+// or neither does. Pending deletes are remote media whose removal was
+// requested but not yet confirmed by the remote.
+func (r *PublishRepo) ReplaceItem(ctx context.Context, it repository.PublishItem, previousRemoteID string) error {
 	err := r.d.InTx(ctx, func(tx *db.DB) error {
 		if err := tx.WQ.AddPublishPendingDelete(ctx, dbgen.AddPublishPendingDeleteParams{
 			PublishTargetID: it.PublishTargetID, RemoteID: previousRemoteID,
@@ -380,14 +408,14 @@ func (r *publishRepo) ReplaceItem(ctx context.Context, it repository.PublishItem
 	return nil
 }
 
-func (r *publishRepo) UpsertItem(ctx context.Context, it repository.PublishItem) error {
+func (r *PublishRepo) UpsertItem(ctx context.Context, it repository.PublishItem) error {
 	if err := r.d.WQ.UpsertPublishItem(ctx, upsertItemParams(it)); err != nil {
 		return fmt.Errorf("upsert publish item: %w", err)
 	}
 	return nil
 }
 
-func (r *publishRepo) DeleteItem(ctx context.Context, targetID, assetID string) error {
+func (r *PublishRepo) DeleteItem(ctx context.Context, targetID, assetID string) error {
 	if err := r.d.WQ.DeletePublishItem(ctx, dbgen.DeletePublishItemParams{
 		PublishTargetID: targetID,
 		AssetID:         assetID,
@@ -397,7 +425,7 @@ func (r *publishRepo) DeleteItem(ctx context.Context, targetID, assetID string) 
 	return nil
 }
 
-func (r *publishRepo) ListPendingDeletes(ctx context.Context, targetID string) ([]string, error) {
+func (r *PublishRepo) ListPendingDeletes(ctx context.Context, targetID string) ([]string, error) {
 	ids, err := r.d.RQ.ListPublishPendingDeletes(ctx, targetID)
 	if err != nil {
 		return nil, fmt.Errorf("list publish pending deletes: %w", err)
@@ -405,7 +433,7 @@ func (r *publishRepo) ListPendingDeletes(ctx context.Context, targetID string) (
 	return ids, nil
 }
 
-func (r *publishRepo) RemovePendingDelete(ctx context.Context, targetID, remoteID string) error {
+func (r *PublishRepo) RemovePendingDelete(ctx context.Context, targetID, remoteID string) error {
 	if err := r.d.WQ.RemovePublishPendingDelete(ctx, dbgen.RemovePublishPendingDeleteParams{
 		PublishTargetID: targetID, RemoteID: remoteID,
 	}); err != nil {
@@ -434,7 +462,9 @@ var candidateFilters = map[string]string{
 		WHERE t.name = ? AND t.workspace_id = a.workspace_id)`,
 }
 
-func (r *publishRepo) ListCandidates(
+// ListCandidates returns the assets of projectID matching sel, each with
+// its current version, ready variants and asset-scope field values.
+func (r *PublishRepo) ListCandidates(
 	ctx context.Context,
 	workspaceID, projectID string,
 	sel repository.PublishSelection,
@@ -491,7 +521,7 @@ func (r *publishRepo) ListCandidates(
 
 // attachVariants loads ready variants of every current version in the project
 // in one query and attaches those belonging to selected candidates.
-func (r *publishRepo) attachVariants(
+func (r *PublishRepo) attachVariants(
 	ctx context.Context,
 	workspaceID, projectID string,
 	out []repository.PublishCandidate,
@@ -527,7 +557,7 @@ func (r *publishRepo) attachVariants(
 }
 
 // attachFields loads asset-scope custom field values for the project's assets.
-func (r *publishRepo) attachFields(
+func (r *PublishRepo) attachFields(
 	ctx context.Context,
 	workspaceID, projectID string,
 	out []repository.PublishCandidate,
