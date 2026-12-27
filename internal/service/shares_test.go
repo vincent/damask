@@ -13,6 +13,7 @@ import (
 	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/testdb/fx"
 	"damask/server/internal/testdb/stores"
@@ -21,13 +22,13 @@ import (
 // newShareRepo returns the production share repository over a fresh database
 // holding the workspaces ws_1, ws_A and ws_B and the user user_1 that the share
 // tests refer to by ID.
-func newShareRepo(t *testing.T) repository.ShareRepository {
+func newShareRepo(t *testing.T) *reposqlc.ShareRepo {
 	t.Helper()
 	_, repo := newShareEnv(t)
 	return repo
 }
 
-func newShareEnv(t *testing.T) (*db.DB, repository.ShareRepository) {
+func newShareEnv(t *testing.T) (*db.DB, *reposqlc.ShareRepo) {
 	t.Helper()
 	d, st := stores.New(t)
 	for _, id := range []string{"ws_1", "ws_A", "ws_B"} {
