@@ -14,7 +14,7 @@ type Stores struct {
 	Tag             *TagRepo
 	Field           *FieldRepo
 	User            *UserRepo
-	Version         repository.VersionRepository
+	Version         *VersionRepo
 	Variant         *VariantRepo
 	AssetField      *AssetFieldRepo
 	Workflow        *WorkflowRepo

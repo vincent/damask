@@ -36,7 +36,7 @@ type AssetIngester interface {
 
 type ingesterImpl struct {
 	assets     repository.AssetRepository
-	versions   repository.VersionRepository
+	versions   *reposqlc.VersionRepo
 	tx         Transactor
 	stor       storage.Storage
 	q          queue.JobQueue
@@ -48,7 +48,7 @@ type ingesterImpl struct {
 // NewAssetIngester returns an AssetIngester backed by the given dependencies.
 func NewAssetIngester(
 	assets repository.AssetRepository,
-	versions repository.VersionRepository,
+	versions *reposqlc.VersionRepo,
 	tx Transactor,
 	stor storage.Storage,
 	q queue.JobQueue,
@@ -451,7 +451,7 @@ func (s *ingesterImpl) createInitialVersion(
 		}
 
 		// SetCurrent atomically flips the version's is_current flag and the asset's
-		// current_version_id (see repository.VersionRepository.SetCurrent). Wrapping it
+		// current_version_id (see *reposqlc.VersionRepo.SetCurrent). Wrapping it
 		// in the same tx as Create avoids an orphaned version row if this step fails.
 		if setErr := tx.SetCurrent(ctx, asset.ID, versionID); setErr != nil {
 			return fmt.Errorf("set current_version_id: %w", setErr)

@@ -50,43 +50,6 @@ type AssetRepository interface {
 	FindWatermarkInWorkspace(ctx context.Context, workspaceID string) (Asset, error)
 }
 
-// VersionRepository handles persistence for AssetVersion records.
-type VersionRepository interface {
-	GetByID(ctx context.Context, id string) (AssetVersion, error)
-	// GetByIDForWorkspace returns the version only if it belongs to the workspace.
-	GetByIDForWorkspace(ctx context.Context, workspaceID, id string) (AssetVersion, error)
-	// GetCurrentByAsset returns the current (active) version for an asset.
-	GetCurrentByAsset(ctx context.Context, assetID string) (AssetVersion, error)
-	// GetFirstByAsset returns the oldest non-deleted version for an asset.
-	GetFirstByAsset(ctx context.Context, assetID string) (AssetVersion, error)
-	ListByAsset(ctx context.Context, assetID string) ([]AssetVersion, error)
-	Create(ctx context.Context, v AssetVersion) (AssetVersion, error)
-	// SoftDelete marks the version as deleted without removing the storage file.
-	SoftDelete(ctx context.Context, id string) error
-	// Delete hard-deletes the version row (used by retention job).
-	Delete(ctx context.Context, id string) error
-	CountByAsset(ctx context.Context, assetID string) (int64, error)
-	// IsReferencedAsCover returns true when the version is set as a project cover or workspace icon.
-	IsReferencedAsCover(ctx context.Context, versionID string) (bool, error)
-	// GetByHash returns a version matching assetID + contentHash, or ErrNotFound.
-	GetByHash(ctx context.Context, assetID, contentHash string) (AssetVersion, error)
-	// NextVersionNum returns MAX(version_num)+1 for the asset (1 if no versions exist).
-	NextVersionNum(ctx context.Context, assetID string) (int64, error)
-	// SetCurrent atomically promotes versionID to current for assetID.
-	SetCurrent(ctx context.Context, assetID, versionID string) error
-	// SetAssetThumbnail updates assets.thumbnail_key for the given asset.
-	SetAssetThumbnail(ctx context.Context, assetID string, key *string) error
-	// ListWithVariantCount returns versions with per-version variant counts.
-	ListWithVariantCount(ctx context.Context, assetID string) ([]AssetVersionWithCount, error)
-	// FindDuplicateVersions returns every version in the workspace sharing
-	// contentHash, excluding excludeAssetID, INCLUDING soft-deleted versions,
-	// ranked most-actionable-first (live/non-deleted, then most recent).
-	FindDuplicateVersions(
-		ctx context.Context,
-		workspaceID, contentHash, excludeAssetID string,
-	) ([]DuplicateVersionMatch, error)
-}
-
 // EnsureSystemFieldParams is the input for FieldRepository.EnsureSystemField.
 type EnsureSystemFieldParams struct {
 	ID          string

@@ -13,7 +13,6 @@ import (
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/media/ingest"
 	"damask/server/internal/queue"
-	"damask/server/internal/repository"
 	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/storage"
@@ -27,7 +26,7 @@ func newDuplicateTestUploadSvc(
 	t *testing.T,
 	wsID, mode string,
 	dupSvc service.DuplicateService,
-) (service.UploadService, storage.Storage, repository.VersionRepository) {
+) (service.UploadService, storage.Storage, *reposqlc.VersionRepo) {
 	t.Helper()
 	database, err := dbpkg.Open(t.TempDir() + "/dup_test.db")
 	if err != nil {

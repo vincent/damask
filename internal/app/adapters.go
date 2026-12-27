@@ -6,6 +6,7 @@ import (
 
 	"damask/server/internal/ai"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/workflow"
 )
@@ -260,10 +261,10 @@ func (a autoTagAdapter) Enqueue(
 }
 
 type versionManagerAdapter struct {
-	versions repository.VersionRepository
+	versions *reposqlc.VersionRepo
 }
 
-func newVersionManager(versions repository.VersionRepository) workflow.VersionManager {
+func newVersionManager(versions *reposqlc.VersionRepo) workflow.VersionManager {
 	return versionManagerAdapter{versions: versions}
 }
 

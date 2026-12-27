@@ -12,16 +12,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type versionRepo struct {
+// VersionRepo handles persistence for AssetVersion records.
+type VersionRepo struct {
 	d *db.DB
 }
 
-// NewVersionRepo returns a repository.VersionRepository backed by sqlc-generated queries.
-func NewVersionRepo(d *db.DB) repository.VersionRepository {
-	return &versionRepo{d: d}
+// NewVersionRepo returns a VersionRepo backed by sqlc-generated queries.
+func NewVersionRepo(d *db.DB) *VersionRepo {
+	return &VersionRepo{d: d}
 }
 
-func (r *versionRepo) GetByID(ctx context.Context, id string) (repository.AssetVersion, error) {
+func (r *VersionRepo) GetByID(ctx context.Context, id string) (repository.AssetVersion, error) {
 	row, err := r.d.RQ.GetVersionByIDUnchecked(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -32,7 +33,7 @@ func (r *versionRepo) GetByID(ctx context.Context, id string) (repository.AssetV
 	return toVersion(row), nil
 }
 
-func (r *versionRepo) ListByAsset(ctx context.Context, assetID string) ([]repository.AssetVersion, error) {
+func (r *VersionRepo) ListByAsset(ctx context.Context, assetID string) ([]repository.AssetVersion, error) {
 	rows, err := r.d.RQ.ListVersions(ctx, assetID)
 	if err != nil {
 		return nil, err
@@ -44,7 +45,7 @@ func (r *versionRepo) ListByAsset(ctx context.Context, assetID string) ([]reposi
 	return out, nil
 }
 
-func (r *versionRepo) Create(ctx context.Context, v repository.AssetVersion) (repository.AssetVersion, error) {
+func (r *VersionRepo) Create(ctx context.Context, v repository.AssetVersion) (repository.AssetVersion, error) {
 	row, err := r.d.WQ.CreateAssetVersion(ctx, dbgen.CreateAssetVersionParams{
 		ID:           v.ID,
 		AssetID:      v.AssetID,
@@ -67,7 +68,8 @@ func (r *versionRepo) Create(ctx context.Context, v repository.AssetVersion) (re
 	return toVersion(row), nil
 }
 
-func (r *versionRepo) GetCurrentByAsset(ctx context.Context, assetID string) (repository.AssetVersion, error) {
+// GetCurrentByAsset returns the current (active) version for an asset.
+func (r *VersionRepo) GetCurrentByAsset(ctx context.Context, assetID string) (repository.AssetVersion, error) {
 	row, err := r.d.RQ.GetCurrentVersion(ctx, assetID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -78,7 +80,8 @@ func (r *versionRepo) GetCurrentByAsset(ctx context.Context, assetID string) (re
 	return toVersion(row), nil
 }
 
-func (r *versionRepo) GetFirstByAsset(ctx context.Context, assetID string) (repository.AssetVersion, error) {
+// GetFirstByAsset returns the oldest non-deleted version for an asset.
+func (r *VersionRepo) GetFirstByAsset(ctx context.Context, assetID string) (repository.AssetVersion, error) {
 	row, err := r.d.RQ.GetFirstVersion(ctx, assetID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -89,7 +92,8 @@ func (r *versionRepo) GetFirstByAsset(ctx context.Context, assetID string) (repo
 	return toVersion(row), nil
 }
 
-func (r *versionRepo) GetByIDForWorkspace(
+// GetByIDForWorkspace returns the version only if it belongs to the workspace.
+func (r *VersionRepo) GetByIDForWorkspace(
 	ctx context.Context,
 	workspaceID, id string,
 ) (repository.AssetVersion, error) {
@@ -106,15 +110,18 @@ func (r *versionRepo) GetByIDForWorkspace(
 	return toVersion(row), nil
 }
 
-func (r *versionRepo) SoftDelete(ctx context.Context, id string) error {
+// SoftDelete marks the version as deleted without removing the storage file.
+func (r *VersionRepo) SoftDelete(ctx context.Context, id string) error {
 	return r.d.WQ.SoftDeleteVersion(ctx, id)
 }
 
-func (r *versionRepo) Delete(ctx context.Context, id string) error {
+// Delete hard-deletes the version row (used by retention job).
+func (r *VersionRepo) Delete(ctx context.Context, id string) error {
 	return r.d.WQ.HardDeleteVersion(ctx, id)
 }
 
-func (r *versionRepo) IsReferencedAsCover(ctx context.Context, versionID string) (bool, error) {
+// IsReferencedAsCover returns true when the version is set as a project cover or workspace icon.
+func (r *VersionRepo) IsReferencedAsCover(ctx context.Context, versionID string) (bool, error) {
 	count, err := r.d.RQ.IsVersionReferencedAsCover(ctx, dbgen.IsVersionReferencedAsCoverParams{
 		CoverVersionID: &versionID,
 		IconVersionID:  &versionID,
@@ -125,11 +132,12 @@ func (r *versionRepo) IsReferencedAsCover(ctx context.Context, versionID string)
 	return count > 0, nil
 }
 
-func (r *versionRepo) CountByAsset(ctx context.Context, assetID string) (int64, error) {
+func (r *VersionRepo) CountByAsset(ctx context.Context, assetID string) (int64, error) {
 	return r.d.RQ.CountActiveVersions(ctx, assetID)
 }
 
-func (r *versionRepo) GetByHash(ctx context.Context, assetID, contentHash string) (repository.AssetVersion, error) {
+// GetByHash returns a version matching assetID + contentHash, or ErrNotFound.
+func (r *VersionRepo) GetByHash(ctx context.Context, assetID, contentHash string) (repository.AssetVersion, error) {
 	row, err := r.d.RQ.GetVersionByHash(ctx, dbgen.GetVersionByHashParams{
 		AssetID:     assetID,
 		ContentHash: contentHash,
@@ -143,7 +151,8 @@ func (r *versionRepo) GetByHash(ctx context.Context, assetID, contentHash string
 	return toVersion(row), nil
 }
 
-func (r *versionRepo) NextVersionNum(ctx context.Context, assetID string) (int64, error) {
+// NextVersionNum returns MAX(version_num)+1 for the asset (1 if no versions exist).
+func (r *VersionRepo) NextVersionNum(ctx context.Context, assetID string) (int64, error) {
 	var maxNum sql.NullInt64
 	err := r.d.R().QueryRowContext(ctx,
 		`SELECT MAX(version_num) FROM asset_versions WHERE asset_id = ?`, assetID,
@@ -154,7 +163,8 @@ func (r *versionRepo) NextVersionNum(ctx context.Context, assetID string) (int64
 	return maxNum.Int64 + 1, nil
 }
 
-func (r *versionRepo) SetCurrent(ctx context.Context, assetID, versionID string) error {
+// SetCurrent atomically promotes versionID to current for assetID.
+func (r *VersionRepo) SetCurrent(ctx context.Context, assetID, versionID string) error {
 	// InTx joins the caller's transaction when r is tx-scoped.
 	return r.d.InTx(ctx, func(tx *db.DB) error {
 		return setCurrentVersion(ctx, tx.WQ, assetID, versionID)
@@ -174,14 +184,16 @@ func setCurrentVersion(ctx context.Context, q *dbgen.Queries, assetID, versionID
 	})
 }
 
-func (r *versionRepo) SetAssetThumbnail(ctx context.Context, assetID string, key *string) error {
+// SetAssetThumbnail updates assets.thumbnail_key for the given asset.
+func (r *VersionRepo) SetAssetThumbnail(ctx context.Context, assetID string, key *string) error {
 	return r.d.WQ.UpdateAssetThumbnail(ctx, dbgen.UpdateAssetThumbnailParams{
 		ThumbnailKey: key,
 		ID:           assetID,
 	})
 }
 
-func (r *versionRepo) ListWithVariantCount(
+// ListWithVariantCount returns versions with per-version variant counts.
+func (r *VersionRepo) ListWithVariantCount(
 	ctx context.Context,
 	assetID string,
 ) ([]repository.AssetVersionWithCount, error) {
@@ -217,7 +229,10 @@ func (r *versionRepo) ListWithVariantCount(
 	return out, nil
 }
 
-func (r *versionRepo) FindDuplicateVersions(
+// FindDuplicateVersions returns every version in the workspace sharing
+// contentHash, excluding excludeAssetID, INCLUDING soft-deleted versions,
+// ranked most-actionable-first (live/non-deleted, then most recent).
+func (r *VersionRepo) FindDuplicateVersions(
 	ctx context.Context,
 	workspaceID, contentHash, excludeAssetID string,
 ) ([]repository.DuplicateVersionMatch, error) {

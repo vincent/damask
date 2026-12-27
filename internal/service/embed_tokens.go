@@ -81,7 +81,7 @@ type ResolvedEmbed struct {
 type embedTokenService struct {
 	tokens   *reposqlc.EmbedTokenRepo
 	assets   repository.AssetRepository
-	versions repository.VersionRepository
+	versions *reposqlc.VersionRepo
 	variants *reposqlc.VariantRepo
 	baseURL  string
 }
@@ -90,7 +90,7 @@ type embedTokenService struct {
 func NewEmbedTokenService(
 	tokens *reposqlc.EmbedTokenRepo,
 	assets repository.AssetRepository,
-	versions repository.VersionRepository,
+	versions *reposqlc.VersionRepo,
 	variants *reposqlc.VariantRepo,
 	baseURL string,
 ) EmbedTokenService {

@@ -43,7 +43,7 @@ type DuplicateService interface {
 type DuplicateConflictError = assetio.DuplicateConflictError
 
 type duplicateServiceImpl struct {
-	versions   repository.VersionRepository
+	versions   *reposqlc.VersionRepo
 	assets     repository.AssetRepository
 	workspaces *reposqlc.WorkspaceRepo
 	stor       storage.Storage
@@ -51,7 +51,7 @@ type duplicateServiceImpl struct {
 
 // NewDuplicateService returns a DuplicateService backed by the given dependencies.
 func NewDuplicateService(
-	versions repository.VersionRepository,
+	versions *reposqlc.VersionRepo,
 	assets repository.AssetRepository,
 	workspaces *reposqlc.WorkspaceRepo,
 	stor storage.Storage,
