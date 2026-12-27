@@ -128,25 +128,6 @@ type WorkspaceRepository interface {
 	ListByUserID(ctx context.Context, userID string) ([]WorkspaceWithRole, error)
 }
 
-// WorkflowRepository handles persistence for workflow definitions.
-type WorkflowRepository interface {
-	GetByID(ctx context.Context, workspaceID, id string) (Workflow, error)
-	List(ctx context.Context, workspaceID string) ([]Workflow, error)
-	ListByTrigger(ctx context.Context, triggerType string) ([]Workflow, error)
-	// ListEnabledByTrigger returns all enabled workflows in a workspace with the
-	// given trigger_type, ordered by name ASC.
-	ListEnabledByTrigger(ctx context.Context, workspaceID, triggerType string) ([]Workflow, error)
-	Create(ctx context.Context, p CreateWorkflowParams) (Workflow, error)
-	Update(ctx context.Context, p UpdateWorkflowParams) (Workflow, error)
-	FindCoveringWorkflow(
-		ctx context.Context,
-		workspaceID, assetID, assetProjectID, assetFolderID string,
-	) (*CoveringWorkflow, error)
-	SetEnabled(ctx context.Context, workspaceID, id string, enabled bool) error
-	Delete(ctx context.Context, workspaceID, id string) error
-	TouchLastRunAt(ctx context.Context, id string) error
-}
-
 // ErrRunAlreadyFinal is returned by WorkflowRunRepository.SetFinal when a
 // conditional write (OnlyIfStatusIn) was skipped because the run's status
 // did not match, i.e. another writer already recorded its result.

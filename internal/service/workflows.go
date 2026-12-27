@@ -31,7 +31,7 @@ const (
 )
 
 type workflowService struct {
-	workflows repository.WorkflowRepository
+	workflows *reposqlc.WorkflowRepo
 	runs      repository.WorkflowRunRepository
 	webhooks  *reposqlc.WorkflowWebhookRepo
 	assets    repository.AssetRepository
@@ -47,7 +47,7 @@ type WorkflowServiceDeps struct {
 }
 
 func NewWorkflowService(
-	workflows repository.WorkflowRepository,
+	workflows *reposqlc.WorkflowRepo,
 	runs repository.WorkflowRunRepository,
 	webhooks *reposqlc.WorkflowWebhookRepo,
 	queue queue.JobQueue,
@@ -498,7 +498,7 @@ func (s *workflowService) manualAssetTriggerData(
 
 func findCoveringWorkflowDTO(
 	ctx context.Context,
-	workflows repository.WorkflowRepository,
+	workflows *reposqlc.WorkflowRepo,
 	workspaceID, assetID, assetProjectID, assetFolderID string,
 ) (*CoveringWorkflowDTO, error) {
 	wf, err := workflows.FindCoveringWorkflow(ctx, workspaceID, assetID, assetProjectID, assetFolderID)

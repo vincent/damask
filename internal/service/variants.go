@@ -79,7 +79,7 @@ type SharedVariantDTO struct {
 type variantService struct {
 	variants   *reposqlc.VariantRepo
 	assets     repository.AssetRepository
-	workflows  repository.WorkflowRepository
+	workflows  *reposqlc.WorkflowRepo
 	tags       TagService
 	audit      audit.Writer
 	actions    VariantActionsStore
@@ -102,7 +102,7 @@ type VariantServiceDeps struct {
 	Actions    VariantActionsStore
 	Queue      queue.JobQueue
 	Storage    storage.Storage
-	Workflows  repository.WorkflowRepository
+	Workflows  *reposqlc.WorkflowRepo
 	Invalidate StorageInvalidator
 }
 

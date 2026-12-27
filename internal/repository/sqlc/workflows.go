@@ -12,16 +12,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type workflowRepo struct {
+// WorkflowRepo handles persistence for workflow definitions.
+type WorkflowRepo struct {
 	writerDB rawDB
 	readerDB rawDB
 }
 
-func NewWorkflowRepo(d *db.DB) repository.WorkflowRepository {
-	return &workflowRepo{writerDB: d.W(), readerDB: d.R()}
+func NewWorkflowRepo(d *db.DB) *WorkflowRepo {
+	return &WorkflowRepo{writerDB: d.W(), readerDB: d.R()}
 }
 
-func (r *workflowRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Workflow, error) {
+func (r *WorkflowRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Workflow, error) {
 	row := r.readerDB.QueryRowContext(
 		ctx,
 		`SELECT id, workspace_id, name, description, enabled, trigger_type, trigger_config, graph, notify_on_failure_email, last_run_at, created_by, created_at, updated_at FROM workflows WHERE id = ? AND workspace_id = ?`,
@@ -31,7 +32,7 @@ func (r *workflowRepo) GetByID(ctx context.Context, workspaceID, id string) (rep
 	return scanWorkflow(row)
 }
 
-func (r *workflowRepo) List(ctx context.Context, workspaceID string) ([]repository.Workflow, error) {
+func (r *WorkflowRepo) List(ctx context.Context, workspaceID string) ([]repository.Workflow, error) {
 	rows, err := r.readerDB.QueryContext(
 		ctx,
 		`SELECT id, workspace_id, name, description, enabled, trigger_type, trigger_config, graph, notify_on_failure_email, last_run_at, created_by, created_at, updated_at FROM workflows WHERE workspace_id = ? ORDER BY created_at DESC, id DESC`,
@@ -44,7 +45,7 @@ func (r *workflowRepo) List(ctx context.Context, workspaceID string) ([]reposito
 	return scanWorkflowRows(rows)
 }
 
-func (r *workflowRepo) ListByTrigger(ctx context.Context, triggerType string) ([]repository.Workflow, error) {
+func (r *WorkflowRepo) ListByTrigger(ctx context.Context, triggerType string) ([]repository.Workflow, error) {
 	rows, err := r.readerDB.QueryContext(
 		ctx,
 		`SELECT id, workspace_id, name, description, enabled, trigger_type, trigger_config, graph, notify_on_failure_email, last_run_at, created_by, created_at, updated_at FROM workflows WHERE trigger_type = ? AND enabled = 1 ORDER BY created_at DESC, id DESC`,
@@ -57,7 +58,9 @@ func (r *workflowRepo) ListByTrigger(ctx context.Context, triggerType string) ([
 	return scanWorkflowRows(rows)
 }
 
-func (r *workflowRepo) ListEnabledByTrigger(
+// ListEnabledByTrigger returns all enabled workflows in a workspace with the
+// given trigger_type, ordered by name ASC.
+func (r *WorkflowRepo) ListEnabledByTrigger(
 	ctx context.Context,
 	workspaceID, triggerType string,
 ) ([]repository.Workflow, error) {
@@ -74,7 +77,7 @@ func (r *workflowRepo) ListEnabledByTrigger(
 	return scanWorkflowRows(rows)
 }
 
-func (r *workflowRepo) Create(ctx context.Context, p repository.CreateWorkflowParams) (repository.Workflow, error) {
+func (r *WorkflowRepo) Create(ctx context.Context, p repository.CreateWorkflowParams) (repository.Workflow, error) {
 	_, err := r.writerDB.ExecContext(
 		ctx,
 		`INSERT INTO workflows (id, workspace_id, name, description, enabled, trigger_type, trigger_config, graph, notify_on_failure_email, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -95,7 +98,7 @@ func (r *workflowRepo) Create(ctx context.Context, p repository.CreateWorkflowPa
 	return r.GetByID(ctx, p.WorkspaceID, p.ID)
 }
 
-func (r *workflowRepo) Update(ctx context.Context, p repository.UpdateWorkflowParams) (repository.Workflow, error) {
+func (r *WorkflowRepo) Update(ctx context.Context, p repository.UpdateWorkflowParams) (repository.Workflow, error) {
 	current, err := r.GetByID(ctx, p.WorkspaceID, p.ID)
 	if err != nil {
 		return repository.Workflow{}, err
@@ -136,7 +139,7 @@ func (r *workflowRepo) Update(ctx context.Context, p repository.UpdateWorkflowPa
 	return r.GetByID(ctx, p.WorkspaceID, p.ID)
 }
 
-func (r *workflowRepo) FindCoveringWorkflow(
+func (r *WorkflowRepo) FindCoveringWorkflow(
 	ctx context.Context,
 	workspaceID, assetID, assetProjectID, assetFolderID string,
 ) (*repository.CoveringWorkflow, error) {
@@ -185,7 +188,7 @@ func (r *workflowRepo) FindCoveringWorkflow(
 	return &wf, nil
 }
 
-func (r *workflowRepo) SetEnabled(ctx context.Context, workspaceID, id string, enabled bool) error {
+func (r *WorkflowRepo) SetEnabled(ctx context.Context, workspaceID, id string, enabled bool) error {
 	res, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE workflows SET enabled = ?, updated_at = datetime('now') WHERE id = ? AND workspace_id = ?`,
@@ -199,7 +202,7 @@ func (r *workflowRepo) SetEnabled(ctx context.Context, workspaceID, id string, e
 	return requireRowsAffected(res)
 }
 
-func (r *workflowRepo) Delete(ctx context.Context, workspaceID, id string) error {
+func (r *WorkflowRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	res, err := r.writerDB.ExecContext(ctx, `DELETE FROM workflows WHERE id = ? AND workspace_id = ?`, id, workspaceID)
 	if err != nil {
 		return err
@@ -207,7 +210,7 @@ func (r *workflowRepo) Delete(ctx context.Context, workspaceID, id string) error
 	return requireRowsAffected(res)
 }
 
-func (r *workflowRepo) TouchLastRunAt(ctx context.Context, id string) error {
+func (r *WorkflowRepo) TouchLastRunAt(ctx context.Context, id string) error {
 	res, err := r.writerDB.ExecContext(
 		ctx,
 		`UPDATE workflows SET last_run_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`,

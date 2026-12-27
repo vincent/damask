@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/telemetry"
 
 	"github.com/robfig/cron/v3"
@@ -15,12 +16,12 @@ import (
 var schedulerTracer = telemetry.Tracer("damask/internal/workflow/scheduler")
 
 type CronScheduler struct {
-	workflows  repository.WorkflowRepository
+	workflows  *reposqlc.WorkflowRepo
 	dispatcher *TriggerDispatcher
 	interval   time.Duration
 }
 
-func NewCronScheduler(workflows repository.WorkflowRepository, dispatcher *TriggerDispatcher) *CronScheduler {
+func NewCronScheduler(workflows *reposqlc.WorkflowRepo, dispatcher *TriggerDispatcher) *CronScheduler {
 	return &CronScheduler{workflows: workflows, dispatcher: dispatcher, interval: time.Minute}
 }
 

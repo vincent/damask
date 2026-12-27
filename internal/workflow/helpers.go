@@ -20,6 +20,7 @@ import (
 	"damask/server/internal/mail"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	"damask/server/internal/telemetry"
 
@@ -29,7 +30,7 @@ import (
 var tracer = telemetry.Tracer("damask/internal/workflow")
 
 type Deps struct {
-	Workflows   repository.WorkflowRepository
+	Workflows   *reposqlc.WorkflowRepo
 	Runs        repository.WorkflowRunRepository
 	Queue       queue.JobQueue
 	Storage     storage.Storage

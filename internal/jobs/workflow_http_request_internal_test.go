@@ -40,7 +40,7 @@ func newHTTPRequestJobEnv(t *testing.T, target string) (*JobServer, dbgen.Job, r
 func newHTTPRequestJobEnvWF(
 	t *testing.T,
 	target string,
-) (*JobServer, dbgen.Job, repository.WorkflowRunRepository, repository.WorkflowRepository) {
+) (*JobServer, dbgen.Job, repository.WorkflowRunRepository, *reposqlc.WorkflowRepo) {
 	t.Helper()
 	graph := `{"nodes":[{"id":"trigger","type":"trigger.manual","config":{}},` +
 		`{"id":"http","type":"action.http_request","config":{"url":"` + target + `","secret":"s3cret"}}],` +
@@ -225,7 +225,7 @@ func (f failingStepRuns) SettleStep(context.Context, string, string, *string, *s
 }
 
 // breakSettlement makes the job server's executor unable to save outcomes.
-func breakSettlement(js *JobServer, workflows repository.WorkflowRepository, runs repository.WorkflowRunRepository) {
+func breakSettlement(js *JobServer, workflows *reposqlc.WorkflowRepo, runs repository.WorkflowRunRepository) {
 	js.workflowExec = workflow.NewExecutor(workflow.Deps{
 		Workflows: workflows,
 		Runs:      failingStepRuns{WorkflowRunRepository: runs, err: errors.New("database is locked")},

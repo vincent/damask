@@ -7,6 +7,7 @@ import (
 
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/telemetry"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -19,13 +20,13 @@ const WorkflowRunStatusPending = "pending"
 const WorkflowRunStatusCompleted = "completed"
 
 type TriggerDispatcher struct {
-	workflows repository.WorkflowRepository
+	workflows *reposqlc.WorkflowRepo
 	runs      repository.WorkflowRunRepository
 	queue     queue.JobQueue
 }
 
 func NewTriggerDispatcher(
-	workflows repository.WorkflowRepository,
+	workflows *reposqlc.WorkflowRepo,
 	runs repository.WorkflowRunRepository,
 	queue queue.JobQueue,
 ) *TriggerDispatcher {
