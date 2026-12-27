@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
@@ -32,11 +33,11 @@ type UpsertConnectionParams struct {
 }
 
 type integrationService struct {
-	oauth repository.OAuthConnectionRepository
+	oauth *reposqlc.OAuthRepo
 }
 
 // NewIntegrationService returns an IntegrationService.
-func NewIntegrationService(oauth repository.OAuthConnectionRepository) IntegrationService {
+func NewIntegrationService(oauth *reposqlc.OAuthRepo) IntegrationService {
 	return &integrationService{oauth: oauth}
 }
 

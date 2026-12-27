@@ -337,23 +337,6 @@ type UserRepository interface {
 	ListWorkspaceIDs(ctx context.Context, userID string) ([]string, error)
 }
 
-// OAuthConnectionRepository handles persistence for oauth_connections rows.
-type OAuthConnectionRepository interface {
-	List(ctx context.Context, workspaceID string) ([]OAuthConnection, error)
-	GetByID(ctx context.Context, workspaceID, id string) (OAuthConnection, error)
-	GetByProviderUserID(ctx context.Context, workspaceID, provider, providerUserID string) (OAuthConnection, error)
-	Create(ctx context.Context, c OAuthConnection) error
-	UpdateTokens(ctx context.Context, id, accessToken string, refreshToken *string, expiresAt *string) error
-	UpdateTokensAndScopes(
-		ctx context.Context,
-		id, accessToken string,
-		refreshToken *string,
-		expiresAt *string,
-		scopes string,
-	) error
-	Delete(ctx context.Context, workspaceID, id string) error
-}
-
 // WorkflowRepository handles persistence for workflow definitions.
 type WorkflowRepository interface {
 	GetByID(ctx context.Context, workspaceID, id string) (Workflow, error)
