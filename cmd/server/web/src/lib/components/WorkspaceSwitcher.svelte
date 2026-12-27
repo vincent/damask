@@ -67,11 +67,14 @@
 
   onMount(loadWorkspaces)
 
-  async function loadWorkspaces() {
+  /** Returns false when the list could not be fetched. */
+  async function loadWorkspaces(): Promise<boolean> {
     try {
       workspaces = await workspaceApi.list()
+      return true
     } catch {
-      // keep empty — dropdown still shows current workspace
+      // keep current list — dropdown still shows current workspace
+      return false
     }
   }
 
@@ -124,20 +127,43 @@
   let newName = $state('')
   let createError = $state('')
   let createBusy = $state(false)
+  // True once the workspace exists server-side but the list refresh failed;
+  // from then on the form only retries the list request, never the creation.
+  let createdPendingRefresh = $state(false)
 
   function startCreate() {
     newName = ''
     createError = ''
+    createdPendingRefresh = false
     creating = true
   }
 
   function cancelCreate() {
     creating = false
     createError = ''
+    createdPendingRefresh = false
+  }
+
+  async function refreshAfterCreate() {
+    createBusy = true
+    createError = ''
+    const ok = await loadWorkspaces()
+    createBusy = false
+    if (ok) {
+      creating = false
+      createdPendingRefresh = false
+    } else {
+      createdPendingRefresh = true
+      createError = m.workspace_refresh_failed()
+    }
   }
 
   async function submitCreate(e: SubmitEvent) {
     e.preventDefault()
+    if (createdPendingRefresh) {
+      await refreshAfterCreate()
+      return
+    }
     const name = newName.trim()
     if (!name) {
       createError = m.workspace_name_required()
@@ -147,13 +173,12 @@
     createError = ''
     try {
       await workspaceApi.createWorkspace(name)
-      await loadWorkspaces()
-      creating = false
     } catch {
-      createError = m.workspace_create_failed()
-    } finally {
       createBusy = false
+      createError = m.workspace_create_failed()
+      return
     }
+    await refreshAfterCreate()
   }
 
   const initials = $derived(
@@ -345,7 +370,7 @@
             autofocus
             required
             autocomplete="off"
-            disabled={createBusy}
+            disabled={createBusy || createdPendingRefresh}
             error={createError}
           />
           <div class="flex justify-end gap-2">
@@ -359,7 +384,7 @@
               {m.cancel()}
             </Button>
             <Button type="submit" size="sm" disabled={createBusy}>
-              {m.create()}
+              {createdPendingRefresh ? m.retry() : m.create()}
             </Button>
           </div>
         </form>

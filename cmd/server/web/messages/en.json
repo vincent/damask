@@ -1384,5 +1384,6 @@
   "filter_from": "From",
   "filter_to": "To",
   "workspace_name_required": "Enter a workspace name",
-  "workspace_create_failed": "Could not create workspace"
+  "workspace_create_failed": "Could not create workspace",
+  "workspace_refresh_failed": "Workspace created, but the list could not be refreshed."
 }

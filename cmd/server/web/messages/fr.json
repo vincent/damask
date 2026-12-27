@@ -1383,5 +1383,6 @@
   "filter_from": "Du",
   "filter_to": "Au",
   "workspace_name_required": "Saisissez un nom d'espace de travail",
-  "workspace_create_failed": "Impossible de créer l'espace de travail"
+  "workspace_create_failed": "Impossible de créer l'espace de travail",
+  "workspace_refresh_failed": "Espace de travail créé, mais la liste n'a pas pu être actualisée."
 }

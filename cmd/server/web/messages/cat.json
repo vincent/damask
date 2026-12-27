@@ -1383,5 +1383,6 @@
   "filter_from": "Des de",
   "filter_to": "Fins a",
   "workspace_name_required": "Introdueix un nom per a l'espai de treball",
-  "workspace_create_failed": "No s'ha pogut crear l'espai de treball"
+  "workspace_create_failed": "No s'ha pogut crear l'espai de treball",
+  "workspace_refresh_failed": "Espai de treball creat, però no s'ha pogut actualitzar la llista."
 }

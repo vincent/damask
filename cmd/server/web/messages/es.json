@@ -1383,5 +1383,6 @@
   "filter_from": "Desde",
   "filter_to": "Hasta",
   "workspace_name_required": "Introduce un nombre para el espacio de trabajo",
-  "workspace_create_failed": "No se pudo crear el espacio de trabajo"
+  "workspace_create_failed": "No se pudo crear el espacio de trabajo",
+  "workspace_refresh_failed": "Espacio de trabajo creado, pero no se pudo actualizar la lista."
 }
