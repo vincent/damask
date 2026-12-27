@@ -282,8 +282,10 @@ type VariantOpts struct {
 	// ThumbnailContentType, default "image/jpeg").
 	ThumbnailKey         *string
 	ThumbnailContentType string
-	// CreatedAt overrides created_at (second resolution) for tests that
-	// depend on listing order; the default is the insert time.
+	// CreatedAt overrides created_at for tests that depend on listing order;
+	// the default is the insert time. The column has one-second resolution,
+	// like every value production writes (datetime('now')), so sub-second
+	// differences are truncated: space rows at least one second apart.
 	CreatedAt time.Time
 }
 

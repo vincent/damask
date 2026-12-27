@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/service"
@@ -24,17 +25,20 @@ func TestEmbedVariants_ListAndResolve(t *testing.T) {
 		ID: "old_version", AssetID: embedTestAssetID, WorkspaceID: embedTestWorkspaceID,
 		VersionNum: 2, NotCurrent: true,
 	})
-	mk := func(id, version, typ string, tp *string, key, status, hash string) {
+	// Explicit, distinct created_at values (created_at has one-second
+	// resolution) keep the listing order of the variants deterministic.
+	now := time.Now()
+	mk := func(id, version, typ string, tp *string, key, status, hash string, at time.Time) {
 		fx.Variant(t, env.d, fx.VariantOpts{
 			ID: id, VersionID: version, WorkspaceID: embedTestWorkspaceID, Type: typ,
-			TransformParams: tp, StorageKey: key, Status: status, ContentHash: hash,
+			TransformParams: tp, StorageKey: key, Status: status, ContentHash: hash, CreatedAt: at,
 		})
 	}
-	mk("var_web", currentVersion, "image_resize", &params, "k/web.webp", "ready", "hash_web")
-	mk("var_pending", currentVersion, "image_convert", nil, "k/pending.png", "processing", "")
-	mk("var_old", "old_version", "image_crop", nil, "k/old.jpg", "ready", "")
-	mk("var_manual_a", currentVersion, "manual", nil, "k/a.png", "ready", "")
-	mk("var_manual_b", currentVersion, "manual", nil, "k/b.png", "ready", "")
+	mk("var_web", currentVersion, "image_resize", &params, "k/web.webp", "ready", "hash_web", now)
+	mk("var_pending", currentVersion, "image_convert", nil, "k/pending.png", "processing", "", now)
+	mk("var_old", "old_version", "image_crop", nil, "k/old.jpg", "ready", "", now)
+	mk("var_manual_a", currentVersion, "manual", nil, "k/a.png", "ready", "", now.Add(time.Second))
+	mk("var_manual_b", currentVersion, "manual", nil, "k/b.png", "ready", "", now.Add(2*time.Second))
 
 	dto, err := svc.GetOrCreate(ctx, embedTestWorkspaceID, embedTestAssetID, "usr_1")
 	if err != nil {
