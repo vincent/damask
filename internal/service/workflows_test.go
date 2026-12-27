@@ -8,12 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
+	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 	"damask/server/internal/workflow"
 )
 
@@ -32,27 +35,41 @@ func (q *workflowQueueStub) Enqueue(_ context.Context, _, jobType, _ string) (db
 	return dbgen.Job{ID: "job_1"}, nil
 }
 
-func newWorkflowSvc(
-	t *testing.T,
-) (service.WorkflowService, *memory.WorkflowRepo, *memory.WorkflowRunRepo, *memory.WorkflowWebhookRepo, *workflowQueueStub) {
+// workflowEnv is a WorkflowService over the production repositories on a fresh
+// SQLite database. It holds workspaces ws_1, ws_2, ws_a, ws_b and ws_other and
+// the user usr_1, which the tests refer to by ID.
+type workflowEnv struct {
+	d  *db.DB
+	st app.Stores
+	q  *workflowQueueStub
+}
+
+func newWorkflowSvc(t *testing.T) (service.WorkflowService, *workflowEnv) {
 	t.Helper()
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	webhooks := memory.NewWorkflowWebhookRepo()
-	queue := &workflowQueueStub{}
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_2", "ws_a", "ws_b", "ws_other"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	fx.User(t, d, fx.UserOpts{ID: "usr_1"})
+	q := &workflowQueueStub{}
 	svc := service.NewWorkflowService(
-		workflows,
-		runs,
-		webhooks,
-		queue,
-		service.WorkflowServiceDeps{},
+		st.Workflow, st.WorkflowRun, st.WorkflowWebhook, q,
+		service.WorkflowServiceDeps{Assets: st.Asset, Variants: st.Variant, Versions: st.Version},
 	)
-	return svc, workflows, runs, webhooks, queue
+	return svc, &workflowEnv{d: d, st: st, q: q}
+}
+
+// createRun inserts a run through the run repository, failing the test on error.
+func createRun(t *testing.T, env *workflowEnv, p repository.CreateWorkflowRunParams) {
+	t.Helper()
+	if _, err := env.st.WorkflowRun.Create(t.Context(), p); err != nil {
+		t.Fatalf("create run %s: %v", p.ID, err)
+	}
 }
 
 func TestWorkflowServiceGetWrongWorkspace(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_a"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_a"})
 	_, err := svc.Get(context.Background(), "ws_b", "wf_1")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
@@ -60,7 +77,7 @@ func TestWorkflowServiceGetWrongWorkspace(t *testing.T) {
 }
 
 func TestWorkflowServiceCreateOK(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	dto, err := svc.Create(context.Background(), "ws_1", "usr_1", service.CreateWorkflowParams{
 		Name:                 "My Workflow",
 		Graph:                `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
@@ -78,37 +95,43 @@ func TestWorkflowServiceCreateOK(t *testing.T) {
 }
 
 func TestWorkflowServiceTriggerManualEnqueuesRun(t *testing.T) {
-	svc, repo, _, _, queue := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{
-		ID:          "wf_1",
-		WorkspaceID: "ws_1",
-		Enabled:     true,
-		TriggerType: "trigger.manual",
-		Graph:       `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
-	})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{
+			ID:          "wf_1",
+			WorkspaceID: "ws_1",
+			TriggerType: "trigger.manual",
+			Graph:       `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
+		},
+	)
 	runID, err := svc.TriggerManual(context.Background(), "ws_1", "wf_1", "")
 	if err != nil {
 		t.Fatalf("TriggerManual() unexpected error: %v", err)
 	}
-	if runID == "" || queue.enqueued != 1 {
-		t.Fatalf("expected run to be created and enqueued, run_id=%q enqueued=%d", runID, queue.enqueued)
+	if runID == "" || env.q.enqueued != 1 {
+		t.Fatalf("expected run to be created and enqueued, run_id=%q enqueued=%d", runID, env.q.enqueued)
 	}
 }
 
 func TestWorkflowServiceTriggerManual_NoAsset_TriggerDataIsManualOnly(t *testing.T) {
-	svc, repo, runs, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{
-		ID:          "wf_1",
-		WorkspaceID: "ws_1",
-		Enabled:     true,
-		TriggerType: "trigger.manual",
-		Graph:       `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
-	})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{
+			ID:          "wf_1",
+			WorkspaceID: "ws_1",
+			TriggerType: "trigger.manual",
+			Graph:       `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
+		},
+	)
 	runID, err := svc.TriggerManual(context.Background(), "ws_1", "wf_1", "")
 	if err != nil {
 		t.Fatalf("TriggerManual() unexpected error: %v", err)
 	}
-	run, err := runs.GetByID(context.Background(), runID)
+	run, err := env.st.WorkflowRun.GetByID(context.Background(), runID)
 	if err != nil {
 		t.Fatalf("run not found: %v", err)
 	}
@@ -125,35 +148,45 @@ func TestWorkflowServiceTriggerManual_NoAsset_TriggerDataIsManualOnly(t *testing
 }
 
 func TestWorkflowServiceTriggerManual_WithAsset_TriggerDataHasAssetContext(t *testing.T) {
-	svc, repo, runs, assets, versions, _ := newWorkflowSvcWithAssets(t)
-	repo.Seed(repository.Workflow{
-		ID:          "wf_1",
-		WorkspaceID: "ws_1",
-		Enabled:     true,
-		TriggerType: "trigger.manual",
-		Graph:       `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
-	})
-	assets.Seed(repository.Asset{
-		ID:               "ast_1",
-		WorkspaceID:      "ws_1",
-		OriginalFilename: "photo.jpg",
-		MimeType:         "image/jpeg",
-		Size:             512,
-	})
-	versions.Seed(repository.AssetVersion{
-		ID:          "ver_1",
-		AssetID:     "ast_1",
-		WorkspaceID: "ws_1",
-		VersionNum:  1,
-		StorageKey:  "ws_1/ast_1/v1.jpg",
-		IsCurrent:   true,
-	})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{
+			ID:          "wf_1",
+			WorkspaceID: "ws_1",
+			TriggerType: "trigger.manual",
+			Graph:       `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
+		},
+	)
+	fx.Asset(
+		t,
+		env.d,
+		fx.AssetOpts{
+			ID:               "ast_1",
+			WorkspaceID:      "ws_1",
+			OriginalFilename: "photo.jpg",
+			MimeType:         "image/jpeg",
+			Size:             512,
+		},
+	)
+	fx.Version(
+		t,
+		env.d,
+		fx.VersionOpts{
+			ID:          "ver_1",
+			AssetID:     "ast_1",
+			WorkspaceID: "ws_1",
+			VersionNum:  1,
+			StorageKey:  "ws_1/ast_1/v1.jpg",
+		},
+	)
 
 	runID, err := svc.TriggerManual(context.Background(), "ws_1", "wf_1", "ast_1")
 	if err != nil {
 		t.Fatalf("TriggerManual() unexpected error: %v", err)
 	}
-	run, err := runs.GetByID(context.Background(), runID)
+	run, err := env.st.WorkflowRun.GetByID(context.Background(), runID)
 	if err != nil {
 		t.Fatalf("run not found: %v", err)
 	}
@@ -181,16 +214,19 @@ func TestWorkflowServiceTriggerManual_WithAsset_TriggerDataHasAssetContext(t *te
 }
 
 func TestWorkflowServiceTriggerManual_UnknownAsset_ReturnsNotFound(t *testing.T) {
-	svc, repo, _, assets, _, _ := newWorkflowSvcWithAssets(t)
-	repo.Seed(repository.Workflow{
-		ID:          "wf_1",
-		WorkspaceID: "ws_1",
-		Enabled:     true,
-		TriggerType: "trigger.manual",
-		Graph:       `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
-	})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{
+			ID:          "wf_1",
+			WorkspaceID: "ws_1",
+			TriggerType: "trigger.manual",
+			Graph:       `{"nodes":[{"id":"n1","type":"trigger.manual","config":{},"position":{"x":0,"y":0}}],"edges":[]}`,
+		},
+	)
 	// asset exists in a different workspace
-	assets.Seed(repository.Asset{ID: "ast_other", WorkspaceID: "ws_other", OriginalFilename: "x.jpg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_other", WorkspaceID: "ws_other", OriginalFilename: "x.jpg"})
 	_, err := svc.TriggerManual(context.Background(), "ws_1", "wf_1", "ast_other")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
@@ -198,36 +234,32 @@ func TestWorkflowServiceTriggerManual_UnknownAsset_ReturnsNotFound(t *testing.T)
 }
 
 func TestWorkflowServiceListFilterManualEnabled(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(
-		repository.Workflow{
-			ID:          "wf_1",
-			WorkspaceID: "ws_1",
-			Name:        "Manual",
-			Enabled:     true,
-			TriggerType: "trigger.manual",
-		},
-		repository.Workflow{
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", Name: "Manual", TriggerType: "trigger.manual"},
+	)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{
 			ID:          "wf_2",
 			WorkspaceID: "ws_1",
 			Name:        "Disabled",
-			Enabled:     false,
+			Disabled:    true,
 			TriggerType: "trigger.manual",
 		},
-		repository.Workflow{
-			ID:          "wf_3",
-			WorkspaceID: "ws_1",
-			Name:        "Asset",
-			Enabled:     true,
-			TriggerType: "trigger.asset_created",
-		},
-		repository.Workflow{
-			ID:          "wf_4",
-			WorkspaceID: "ws_2",
-			Name:        "Other workspace",
-			Enabled:     true,
-			TriggerType: "trigger.manual",
-		},
+	)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_3", WorkspaceID: "ws_1", Name: "Asset", TriggerType: "trigger.asset_created"},
+	)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_4", WorkspaceID: "ws_2", Name: "Other workspace", TriggerType: "trigger.manual"},
 	)
 	triggerType := "trigger.manual"
 	got, err := svc.List(context.Background(), "ws_1", service.ListWorkflowsParams{
@@ -242,87 +274,65 @@ func TestWorkflowServiceListFilterManualEnabled(t *testing.T) {
 	}
 }
 
-func newWorkflowSvcWithAssets(t *testing.T) (
-	service.WorkflowService,
-	*memory.WorkflowRepo,
-	*memory.WorkflowRunRepo,
-	*memory.AssetRepo,
-	*memory.RealVersionRepo,
-	*workflowQueueStub,
-) {
-	t.Helper()
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	assets := memory.NewAssetRepo()
-	versions := memory.NewRealVersionRepo()
-	q := &workflowQueueStub{}
-	svc := service.NewWorkflowService(
-		workflows, runs, memory.NewWorkflowWebhookRepo(), q,
-		service.WorkflowServiceDeps{Assets: assets, Versions: versions},
-	)
-	return svc, workflows, runs, assets, versions, q
-}
-
 func TestWorkflowServiceTriggerManualBulkOK(t *testing.T) {
-	svc, repo, runs, assets, versions, q := newWorkflowSvcWithAssets(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Enabled: true, TriggerType: "trigger.manual"})
-	assets.Seed(
-		repository.Asset{
-			ID:               "ast_1",
-			WorkspaceID:      "ws_1",
-			OriginalFilename: "foo.jpg",
-			MimeType:         "image/jpeg",
-			Size:             1024,
-		},
-		repository.Asset{
-			ID:               "ast_2",
-			WorkspaceID:      "ws_1",
-			OriginalFilename: "bar.png",
-			MimeType:         "image/png",
-			Size:             2048,
-		},
-		repository.Asset{
-			ID:               "ast_3",
-			WorkspaceID:      "ws_1",
-			OriginalFilename: "baz.mp4",
-			MimeType:         "video/mp4",
-			Size:             4096,
-		},
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.manual"})
+	fx.Asset(
+		t,
+		env.d,
+		fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "foo.jpg", MimeType: "image/jpeg", Size: 1024},
 	)
-	versions.Seed(
-		repository.AssetVersion{
+	fx.Asset(
+		t,
+		env.d,
+		fx.AssetOpts{ID: "ast_2", WorkspaceID: "ws_1", OriginalFilename: "bar.png", MimeType: "image/png", Size: 2048},
+	)
+	fx.Asset(
+		t,
+		env.d,
+		fx.AssetOpts{ID: "ast_3", WorkspaceID: "ws_1", OriginalFilename: "baz.mp4", MimeType: "video/mp4", Size: 4096},
+	)
+	fx.Version(
+		t,
+		env.d,
+		fx.VersionOpts{
 			ID:          "ver_1",
 			AssetID:     "ast_1",
 			WorkspaceID: "ws_1",
 			VersionNum:  1,
 			StorageKey:  "ws_1/ast_1/v1.jpg",
-			IsCurrent:   true,
 		},
-		repository.AssetVersion{
+	)
+	fx.Version(
+		t,
+		env.d,
+		fx.VersionOpts{
 			ID:          "ver_2",
 			AssetID:     "ast_2",
 			WorkspaceID: "ws_1",
 			VersionNum:  1,
 			StorageKey:  "ws_1/ast_2/v1.png",
-			IsCurrent:   true,
 		},
-		repository.AssetVersion{
+	)
+	fx.Version(
+		t,
+		env.d,
+		fx.VersionOpts{
 			ID:          "ver_3",
 			AssetID:     "ast_3",
 			WorkspaceID: "ws_1",
 			VersionNum:  1,
 			StorageKey:  "ws_1/ast_3/v1.mp4",
-			IsCurrent:   true,
 		},
 	)
 	runIDs, err := svc.TriggerManualBulk(context.Background(), "ws_1", "wf_1", []string{"ast_1", "ast_2", "ast_3"})
 	if err != nil {
 		t.Fatalf("TriggerManualBulk() unexpected error: %v", err)
 	}
-	if len(runIDs) != 3 || q.enqueued != 3 {
-		t.Fatalf("expected 3 runs and jobs, runIDs=%v enqueued=%d", runIDs, q.enqueued)
+	if len(runIDs) != 3 || env.q.enqueued != 3 {
+		t.Fatalf("expected 3 runs and jobs, runIDs=%v enqueued=%d", runIDs, env.q.enqueued)
 	}
-	for _, typ := range q.types {
+	for _, typ := range env.q.types {
 		if typ != queue.JobTypeRunWorkflow {
 			t.Fatalf("unexpected job type %q", typ)
 		}
@@ -342,7 +352,7 @@ func TestWorkflowServiceTriggerManualBulkOK(t *testing.T) {
 		{"ast_3", "video/mp4", "baz.mp4", 4096, "ver_3", 1, "ws_1/ast_3/v1.mp4"},
 	}
 	for i, runID := range runIDs {
-		run, runErr := runs.GetByID(context.Background(), runID)
+		run, runErr := env.st.WorkflowRun.GetByID(context.Background(), runID)
 		if runErr != nil {
 			t.Fatalf("run %q not persisted: %v", runID, runErr)
 		}
@@ -380,84 +390,86 @@ func TestWorkflowServiceTriggerManualBulkOK(t *testing.T) {
 }
 
 func TestWorkflowServiceTriggerManualBulkAssetNotFound(t *testing.T) {
-	svc, repo, _, assets, _, q := newWorkflowSvcWithAssets(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Enabled: true, TriggerType: "trigger.manual"})
-	assets.Seed(repository.Asset{ID: "ast_alien", WorkspaceID: "ws_other", OriginalFilename: "x.jpg"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.manual"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_alien", WorkspaceID: "ws_other", OriginalFilename: "x.jpg"})
 	runIDs, err := svc.TriggerManualBulk(context.Background(), "ws_1", "wf_1", []string{"ast_alien"})
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
 	}
-	if len(runIDs) != 0 || q.enqueued != 0 {
-		t.Fatalf("expected no runs, got runIDs=%v enqueued=%d", runIDs, q.enqueued)
+	if len(runIDs) != 0 || env.q.enqueued != 0 {
+		t.Fatalf("expected no runs, got runIDs=%v enqueued=%d", runIDs, env.q.enqueued)
 	}
 }
 
 func TestWorkflowServiceTriggerManualBulkNoCurrentVersion(t *testing.T) {
-	svc, repo, _, assets, _, q := newWorkflowSvcWithAssets(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Enabled: true, TriggerType: "trigger.manual"})
-	assets.Seed(
-		repository.Asset{
-			ID:               "ast_noversion",
-			WorkspaceID:      "ws_1",
-			OriginalFilename: "ghost.jpg",
-			MimeType:         "image/jpeg",
-		},
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.manual"})
+	fx.Asset(
+		t,
+		env.d,
+		fx.AssetOpts{ID: "ast_noversion", WorkspaceID: "ws_1", OriginalFilename: "ghost.jpg", MimeType: "image/jpeg"},
 	)
 	runIDs, err := svc.TriggerManualBulk(context.Background(), "ws_1", "wf_1", []string{"ast_noversion"})
 	if !errors.Is(err, apperr.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
-	if len(runIDs) != 0 || q.enqueued != 0 {
-		t.Fatalf("expected no runs, got runIDs=%v enqueued=%d", runIDs, q.enqueued)
+	if len(runIDs) != 0 || env.q.enqueued != 0 {
+		t.Fatalf("expected no runs, got runIDs=%v enqueued=%d", runIDs, env.q.enqueued)
 	}
 }
 
 func TestWorkflowServiceTriggerManualBulkPartialSuccess(t *testing.T) {
-	svc, repo, _, assets, versions, q := newWorkflowSvcWithAssets(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Enabled: true, TriggerType: "trigger.manual"})
-	assets.Seed(
-		repository.Asset{ID: "ast_ok", WorkspaceID: "ws_1", OriginalFilename: "ok.jpg", MimeType: "image/jpeg"},
-		repository.Asset{ID: "ast_bad", WorkspaceID: "ws_1", OriginalFilename: "bad.jpg", MimeType: "image/jpeg"},
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.manual"})
+	fx.Asset(
+		t,
+		env.d,
+		fx.AssetOpts{ID: "ast_ok", WorkspaceID: "ws_1", OriginalFilename: "ok.jpg", MimeType: "image/jpeg"},
 	)
-	versions.Seed(
-		repository.AssetVersion{
-			ID:          "ver_ok",
-			AssetID:     "ast_ok",
-			WorkspaceID: "ws_1",
-			VersionNum:  1,
-			StorageKey:  "k/ok.jpg",
-			IsCurrent:   true,
-		},
+	fx.Asset(
+		t,
+		env.d,
+		fx.AssetOpts{ID: "ast_bad", WorkspaceID: "ws_1", OriginalFilename: "bad.jpg", MimeType: "image/jpeg"},
+	)
+	fx.Version(
+		t,
+		env.d,
+		fx.VersionOpts{ID: "ver_ok", AssetID: "ast_ok", WorkspaceID: "ws_1", VersionNum: 1, StorageKey: "k/ok.jpg"},
 	)
 	runIDs, err := svc.TriggerManualBulk(context.Background(), "ws_1", "wf_1", []string{"ast_ok", "ast_bad"})
 	if !errors.Is(err, apperr.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
 	}
-	if len(runIDs) != 1 || q.enqueued != 1 {
-		t.Fatalf("expected 1 partial run, got runIDs=%v enqueued=%d", runIDs, q.enqueued)
+	if len(runIDs) != 1 || env.q.enqueued != 1 {
+		t.Fatalf("expected 1 partial run, got runIDs=%v enqueued=%d", runIDs, env.q.enqueued)
 	}
 }
 
 func TestWorkflowServiceTriggerManualBulkDisabledWorkflow(t *testing.T) {
-	svc, repo, _, _, queue := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Enabled: false, TriggerType: "trigger.manual"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", Disabled: true, TriggerType: "trigger.manual"},
+	)
 	_, err := svc.TriggerManualBulk(context.Background(), "ws_1", "wf_1", []string{"ast_1"})
-	if !errors.Is(err, apperr.ErrConflict) || queue.enqueued != 0 {
-		t.Fatalf("expected ErrConflict and empty queue, err=%v enqueued=%d", err, queue.enqueued)
+	if !errors.Is(err, apperr.ErrConflict) || env.q.enqueued != 0 {
+		t.Fatalf("expected ErrConflict and empty queue, err=%v enqueued=%d", err, env.q.enqueued)
 	}
 }
 
 func TestWorkflowServiceTriggerManualBulkWrongTriggerType(t *testing.T) {
-	svc, repo, _, _, queue := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Enabled: true, TriggerType: "trigger.asset_created"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.asset_created"})
 	_, err := svc.TriggerManualBulk(context.Background(), "ws_1", "wf_1", []string{"ast_1"})
-	if !errors.Is(err, apperr.ErrConflict) || queue.enqueued != 0 {
-		t.Fatalf("expected ErrConflict and empty queue, err=%v enqueued=%d", err, queue.enqueued)
+	if !errors.Is(err, apperr.ErrConflict) || env.q.enqueued != 0 {
+		t.Fatalf("expected ErrConflict and empty queue, err=%v enqueued=%d", err, env.q.enqueued)
 	}
 }
 
 func TestWorkflowServiceTriggerManualBulkEmptyAssetIDs(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	_, err := svc.TriggerManualBulk(context.Background(), "ws_1", "wf_1", nil)
 	if !errors.Is(err, apperr.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput, got %v", err)
@@ -465,7 +477,7 @@ func TestWorkflowServiceTriggerManualBulkEmptyAssetIDs(t *testing.T) {
 }
 
 func TestWorkflowServiceTriggerManualBulkTooManyAssets(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	assetIDs := make([]string, 501)
 	_, err := svc.TriggerManualBulk(context.Background(), "ws_1", "wf_1", assetIDs)
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -474,16 +486,16 @@ func TestWorkflowServiceTriggerManualBulkTooManyAssets(t *testing.T) {
 }
 
 func TestWorkflowServiceTriggerManualBulkWorkspaceIsolation(t *testing.T) {
-	svc, repo, _, _, queue := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_a", Enabled: true, TriggerType: "trigger.manual"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_a", TriggerType: "trigger.manual"})
 	_, err := svc.TriggerManualBulk(context.Background(), "ws_b", "wf_1", []string{"ast_1"})
-	if !errors.Is(err, apperr.ErrNotFound) || queue.enqueued != 0 {
-		t.Fatalf("expected ErrNotFound and empty queue, err=%v enqueued=%d", err, queue.enqueued)
+	if !errors.Is(err, apperr.ErrNotFound) || env.q.enqueued != 0 {
+		t.Fatalf("expected ErrNotFound and empty queue, err=%v enqueued=%d", err, env.q.enqueued)
 	}
 }
 
 func TestWorkflowServiceTemplates(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	templates := svc.Templates()
 	if len(templates) < 5 {
 		t.Fatalf("expected embedded templates, got %d", len(templates))
@@ -499,7 +511,7 @@ func TestWorkflowServiceTemplates(t *testing.T) {
 }
 
 func TestWorkflowServiceTemplatesIncludesBlankManual(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	templates := svc.Templates()
 	var blank *service.WorkflowTemplateDTO
 	for i := range templates {
@@ -516,15 +528,18 @@ func TestWorkflowServiceTemplatesIncludesBlankManual(t *testing.T) {
 }
 
 func TestWorkflowServiceFindCoveringWorkflowScope(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{
-		ID:            "wf_1",
-		WorkspaceID:   "ws_1",
-		Name:          "Folder automation",
-		Enabled:       true,
-		TriggerType:   "trigger.version_uploaded",
-		TriggerConfig: `{"folder_id":"fld_1"}`,
-	})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{
+			ID:            "wf_1",
+			WorkspaceID:   "ws_1",
+			Name:          "Folder automation",
+			TriggerType:   "trigger.version_uploaded",
+			TriggerConfig: `{"folder_id":"fld_1"}`,
+		},
+	)
 	got, err := svc.FindCoveringWorkflow(context.Background(), "ws_1", "", "prj_1", "fld_1")
 	if err != nil {
 		t.Fatalf("FindCoveringWorkflow() unexpected error: %v", err)
@@ -534,26 +549,25 @@ func TestWorkflowServiceFindCoveringWorkflowScope(t *testing.T) {
 	}
 }
 
-func TestWorkflowServiceCreateFromVariantsCreatesDisabledWorkflow(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	runs := memory.NewWorkflowRunRepo()
-	assets := memory.NewAssetRepo()
-	variants := memory.NewRealVariantRepo()
-	queue := &workflowQueueStub{}
+// seedVariantAsset creates project prj_1 and asset ast_1 (image/jpeg) in ws_1
+// with a current version, and returns the version ID for attaching variants.
+func seedVariantAsset(t *testing.T, env *workflowEnv) string {
+	t.Helper()
+	fx.Project(t, env.d, fx.ProjectOpts{ID: "prj_1", WorkspaceID: "ws_1"})
 	projectID := "prj_1"
-	assets.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", ProjectID: &projectID, MimeType: "image/jpeg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_1", WorkspaceID: "ws_1", ProjectID: &projectID, MimeType: "image/jpeg"})
+	return fx.Version(t, env.d, fx.VersionOpts{AssetID: "ast_1", WorkspaceID: "ws_1"}).ID
+}
+
+func TestWorkflowServiceCreateFromVariantsCreatesDisabledWorkflow(t *testing.T) {
+	svc, env := newWorkflowSvc(t)
+	versionID := seedVariantAsset(t, env)
 	params := `{"width":1200}`
-	variants.Seed(
-		repository.Variant{ID: "var_1", WorkspaceID: "ws_1", Type: "manual"},
-		repository.Variant{ID: "var_2", WorkspaceID: "ws_1", Type: "image_resize", TransformParams: &params},
-	)
-	svc := service.NewWorkflowService(
-		workflows,
-		runs,
-		memory.NewWorkflowWebhookRepo(),
-		queue,
-		service.WorkflowServiceDeps{Assets: assets, Variants: variants},
-	)
+	fx.Variant(t, env.d, fx.VariantOpts{ID: "var_1", VersionID: versionID, WorkspaceID: "ws_1", Type: "manual"})
+	fx.Variant(t, env.d, fx.VariantOpts{
+		ID: "var_2", VersionID: versionID, WorkspaceID: "ws_1", Type: "image_resize", TransformParams: &params,
+	})
+
 	got, err := svc.CreateFromVariants(context.Background(), "ws_1", service.CreateVariantAutomationParams{
 		AssetID:   "ast_1",
 		CreatedBy: "usr_1",
@@ -565,7 +579,7 @@ func TestWorkflowServiceCreateFromVariantsCreatesDisabledWorkflow(t *testing.T) 
 	if got.Enabled || got.TriggerType != "trigger.version_uploaded" {
 		t.Fatalf("unexpected workflow: enabled=%v trigger=%q", got.Enabled, got.TriggerType)
 	}
-	row, err := workflows.GetByID(context.Background(), "ws_1", got.ID)
+	row, err := env.st.Workflow.GetByID(context.Background(), "ws_1", got.ID)
 	if err != nil {
 		t.Fatalf("created workflow not found: %v", err)
 	}
@@ -578,19 +592,10 @@ func TestWorkflowServiceCreateFromVariantsCreatesDisabledWorkflow(t *testing.T) 
 }
 
 func TestWorkflowServiceCreateFromVariantsAssetScopeTriggerConfig(t *testing.T) {
-	workflows := memory.NewWorkflowRepo()
-	assets := memory.NewAssetRepo()
-	variants := memory.NewRealVariantRepo()
-	projectID := "prj_1"
-	assets.Seed(repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", ProjectID: &projectID, MimeType: "image/jpeg"})
-	variants.Seed(repository.Variant{ID: "var_1", WorkspaceID: "ws_1", Type: "image_resize"})
-	svc := service.NewWorkflowService(
-		workflows,
-		memory.NewWorkflowRunRepo(),
-		memory.NewWorkflowWebhookRepo(),
-		&workflowQueueStub{},
-		service.WorkflowServiceDeps{Assets: assets, Variants: variants},
-	)
+	svc, env := newWorkflowSvc(t)
+	versionID := seedVariantAsset(t, env)
+	fx.Variant(t, env.d, fx.VariantOpts{ID: "var_1", VersionID: versionID, WorkspaceID: "ws_1", Type: "image_resize"})
+
 	got, err := svc.CreateFromVariants(context.Background(), "ws_1", service.CreateVariantAutomationParams{
 		AssetID:   "ast_1",
 		CreatedBy: "usr_1",
@@ -599,7 +604,7 @@ func TestWorkflowServiceCreateFromVariantsAssetScopeTriggerConfig(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CreateFromVariants() unexpected error: %v", err)
 	}
-	row, err := workflows.GetByID(context.Background(), "ws_1", got.ID)
+	row, err := env.st.Workflow.GetByID(context.Background(), "ws_1", got.ID)
 	if err != nil {
 		t.Fatalf("created workflow not found: %v", err)
 	}
@@ -609,15 +614,18 @@ func TestWorkflowServiceCreateFromVariantsAssetScopeTriggerConfig(t *testing.T) 
 }
 
 func TestWorkflowServiceFindCoveringWorkflowAssetScope(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{
-		ID:            "wf_asset",
-		WorkspaceID:   "ws_1",
-		Name:          "Asset automation",
-		Enabled:       true,
-		TriggerType:   "trigger.version_uploaded",
-		TriggerConfig: `{"asset_id":"ast_1"}`,
-	})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{
+			ID:            "wf_asset",
+			WorkspaceID:   "ws_1",
+			Name:          "Asset automation",
+			TriggerType:   "trigger.version_uploaded",
+			TriggerConfig: `{"asset_id":"ast_1"}`,
+		},
+	)
 	got, err := svc.FindCoveringWorkflow(context.Background(), "ws_1", "ast_1", "prj_1", "fld_1")
 	if err != nil {
 		t.Fatalf("FindCoveringWorkflow() unexpected error: %v", err)
@@ -640,8 +648,8 @@ func TestWorkflowServiceFindCoveringWorkflowAssetScope(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_Update_OK(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Name: "Old", TriggerType: "trigger.manual"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", Name: "Old", TriggerType: "trigger.manual"})
 	newName := "New Name"
 	newEmail := "ops@example.com"
 	dto, err := svc.Update(context.Background(), "ws_1", "wf_1", service.UpdateWorkflowParams{
@@ -660,7 +668,7 @@ func TestWorkflowService_Update_OK(t *testing.T) {
 }
 
 func TestWorkflowService_Update_InvalidParams(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	emptyName := ""
 	_, err := svc.Update(context.Background(), "ws_1", "wf_1", service.UpdateWorkflowParams{Name: &emptyName})
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -669,8 +677,8 @@ func TestWorkflowService_Update_InvalidParams(t *testing.T) {
 }
 
 func TestWorkflowService_Update_ExtractsTriggerType(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.manual"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.manual"})
 	webhookGraph := `{"nodes":[{"id":"n1","type":"trigger.webhook","config":{},"position":{"x":0,"y":0}}],"edges":[]}`
 	dto, err := svc.Update(context.Background(), "ws_1", "wf_1", service.UpdateWorkflowParams{Graph: &webhookGraph})
 	if err != nil {
@@ -686,13 +694,13 @@ func TestWorkflowService_Update_ExtractsTriggerType(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_SetEnabled_OK(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1", Enabled: true})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
 
 	if err := svc.SetEnabled(context.Background(), "ws_1", "wf_1", false); err != nil {
 		t.Fatalf("SetEnabled(false) unexpected error: %v", err)
 	}
-	got, _ := repo.GetByID(context.Background(), "ws_1", "wf_1")
+	got, _ := env.st.Workflow.GetByID(context.Background(), "ws_1", "wf_1")
 	if got.Enabled {
 		t.Fatal("expected workflow to be disabled")
 	}
@@ -700,7 +708,7 @@ func TestWorkflowService_SetEnabled_OK(t *testing.T) {
 	if err := svc.SetEnabled(context.Background(), "ws_1", "wf_1", true); err != nil {
 		t.Fatalf("SetEnabled(true) unexpected error: %v", err)
 	}
-	got, _ = repo.GetByID(context.Background(), "ws_1", "wf_1")
+	got, _ = env.st.Workflow.GetByID(context.Background(), "ws_1", "wf_1")
 	if !got.Enabled {
 		t.Fatal("expected workflow to be enabled")
 	}
@@ -711,15 +719,78 @@ func TestWorkflowService_SetEnabled_OK(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_Delete_OK(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
 
 	if err := svc.Delete(context.Background(), "ws_1", "wf_1"); err != nil {
 		t.Fatalf("Delete() unexpected error: %v", err)
 	}
-	_, err := repo.GetByID(context.Background(), "ws_1", "wf_1")
+	_, err := env.st.Workflow.GetByID(context.Background(), "ws_1", "wf_1")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound after delete, got %v", err)
+	}
+}
+
+func TestWorkflowService_Delete_WrongWorkspace(t *testing.T) {
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_a"})
+
+	err := svc.Delete(context.Background(), "ws_b", "wf_1")
+	if !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+	if _, getErr := env.st.Workflow.GetByID(context.Background(), "ws_a", "wf_1"); getErr != nil {
+		t.Fatalf("workflow must survive a cross-workspace delete: %v", getErr)
+	}
+}
+
+// Runs, run steps and the webhook token reference the workflow with
+// ON DELETE CASCADE.
+func TestWorkflowService_Delete_CascadesRunsAndWebhook(t *testing.T) {
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
+	if err := env.st.WorkflowWebhook.Upsert(context.Background(), "wf_1", workflow.Sha256Hex("tok")); err != nil {
+		t.Fatalf("Upsert webhook: %v", err)
+	}
+	runID := fx.WorkflowRun(t, env.d, fx.WorkflowRunOpts{WorkflowID: "wf_1", WorkspaceID: "ws_1"})
+	if _, err := env.st.WorkflowRun.CreateStep(context.Background(), repository.CreateWorkflowRunStepParams{
+		ID: "step_1", RunID: runID, NodeID: "n1", NodeType: "trigger.manual",
+		Status: service.WorkflowRunStatusPending, InputCtx: `{}`,
+	}); err != nil {
+		t.Fatalf("CreateStep: %v", err)
+	}
+
+	if err := svc.Delete(context.Background(), "ws_1", "wf_1"); err != nil {
+		t.Fatalf("Delete() unexpected error: %v", err)
+	}
+
+	for table, query := range map[string]string{
+		"workflow_runs":      `SELECT COUNT(*) FROM workflow_runs WHERE workflow_id = ?`,
+		"workflow_run_steps": `SELECT COUNT(*) FROM workflow_run_steps WHERE run_id = ?`,
+	} {
+		arg := "wf_1"
+		if table == "workflow_run_steps" {
+			arg = runID
+		}
+		var n int
+		if err := env.d.Reader.QueryRowContext(t.Context(), query, arg).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if n != 0 {
+			t.Errorf("%s: %d rows survived workflow delete, want 0", table, n)
+		}
+	}
+	// With the workflow gone the old token no longer resolves to anything.
+	if _, err := svc.TriggerWebhook(
+		context.Background(),
+		"wf_1",
+		"tok",
+		[]byte(`{}`),
+	); !errors.Is(
+		err,
+		apperr.ErrNotFound,
+	) {
+		t.Errorf("TriggerWebhook after delete: got %v, want ErrNotFound", err)
 	}
 }
 
@@ -730,18 +801,16 @@ func TestWorkflowService_Delete_OK(t *testing.T) {
 const webhookGraph = `{"nodes":[{"id":"n1","type":"trigger.webhook","config":{},"position":{"x":0,"y":0}}],"edges":[]}`
 
 func TestWorkflowService_TriggerWebhook_OK(t *testing.T) {
-	svc, repo, _, webhooks, q := newWorkflowSvc(t)
-	repo.Seed(
-		repository.Workflow{
-			ID:          "wf_1",
-			WorkspaceID: "ws_1",
-			Enabled:     true,
-			TriggerType: "trigger.webhook",
-			Graph:       webhookGraph,
-		},
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.webhook", Graph: webhookGraph},
 	)
 	plaintext := "mysecrettoken"
-	_ = webhooks.Upsert(context.Background(), "wf_1", workflow.Sha256Hex(plaintext))
+	if err := env.st.WorkflowWebhook.Upsert(context.Background(), "wf_1", workflow.Sha256Hex(plaintext)); err != nil {
+		t.Fatalf("Upsert webhook: %v", err)
+	}
 
 	runID, err := svc.TriggerWebhook(context.Background(), "wf_1", plaintext, []byte(`{}`))
 	if err != nil {
@@ -750,13 +819,13 @@ func TestWorkflowService_TriggerWebhook_OK(t *testing.T) {
 	if runID == "" {
 		t.Fatal("expected non-empty run ID")
 	}
-	if q.enqueued != 1 {
-		t.Fatalf("expected 1 enqueued job, got %d", q.enqueued)
+	if env.q.enqueued != 1 {
+		t.Fatalf("expected 1 enqueued job, got %d", env.q.enqueued)
 	}
 }
 
 func TestWorkflowService_TriggerWebhook_NotFound(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	_, err := svc.TriggerWebhook(context.Background(), "wf_unknown", "token", []byte(`{}`))
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
@@ -764,17 +833,19 @@ func TestWorkflowService_TriggerWebhook_NotFound(t *testing.T) {
 }
 
 func TestWorkflowService_TriggerWebhook_BadToken(t *testing.T) {
-	svc, repo, _, webhooks, _ := newWorkflowSvc(t)
-	repo.Seed(
-		repository.Workflow{
-			ID:          "wf_1",
-			WorkspaceID: "ws_1",
-			Enabled:     true,
-			TriggerType: "trigger.webhook",
-			Graph:       webhookGraph,
-		},
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.webhook", Graph: webhookGraph},
 	)
-	_ = webhooks.Upsert(context.Background(), "wf_1", workflow.Sha256Hex("correcttoken"))
+	if err := env.st.WorkflowWebhook.Upsert(
+		context.Background(),
+		"wf_1",
+		workflow.Sha256Hex("correcttoken"),
+	); err != nil {
+		t.Fatalf("Upsert webhook: %v", err)
+	}
 
 	_, err := svc.TriggerWebhook(context.Background(), "wf_1", "wrongtoken", []byte(`{}`))
 	if !errors.Is(err, apperr.ErrForbidden) {
@@ -783,24 +854,22 @@ func TestWorkflowService_TriggerWebhook_BadToken(t *testing.T) {
 }
 
 func TestWorkflowService_TriggerWebhook_JSONBody(t *testing.T) {
-	svc, repo, runs, webhooks, _ := newWorkflowSvc(t)
-	repo.Seed(
-		repository.Workflow{
-			ID:          "wf_1",
-			WorkspaceID: "ws_1",
-			Enabled:     true,
-			TriggerType: "trigger.webhook",
-			Graph:       webhookGraph,
-		},
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.webhook", Graph: webhookGraph},
 	)
 	plaintext := "tok"
-	_ = webhooks.Upsert(context.Background(), "wf_1", workflow.Sha256Hex(plaintext))
+	if err := env.st.WorkflowWebhook.Upsert(context.Background(), "wf_1", workflow.Sha256Hex(plaintext)); err != nil {
+		t.Fatalf("Upsert webhook: %v", err)
+	}
 
 	runID, err := svc.TriggerWebhook(context.Background(), "wf_1", plaintext, []byte(`{"foo":"bar"}`))
 	if err != nil {
 		t.Fatalf("TriggerWebhook() unexpected error: %v", err)
 	}
-	run, _ := runs.GetByID(context.Background(), runID)
+	run, _ := env.st.WorkflowRun.GetByID(context.Background(), runID)
 	var td map[string]any
 	_ = json.Unmarshal([]byte(run.TriggerData), &td)
 	body, ok := td["body"]
@@ -814,24 +883,22 @@ func TestWorkflowService_TriggerWebhook_JSONBody(t *testing.T) {
 }
 
 func TestWorkflowService_TriggerWebhook_NonJSONBody(t *testing.T) {
-	svc, repo, runs, webhooks, _ := newWorkflowSvc(t)
-	repo.Seed(
-		repository.Workflow{
-			ID:          "wf_1",
-			WorkspaceID: "ws_1",
-			Enabled:     true,
-			TriggerType: "trigger.webhook",
-			Graph:       webhookGraph,
-		},
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.webhook", Graph: webhookGraph},
 	)
 	plaintext := "tok"
-	_ = webhooks.Upsert(context.Background(), "wf_1", workflow.Sha256Hex(plaintext))
+	if err := env.st.WorkflowWebhook.Upsert(context.Background(), "wf_1", workflow.Sha256Hex(plaintext)); err != nil {
+		t.Fatalf("Upsert webhook: %v", err)
+	}
 
 	runID, err := svc.TriggerWebhook(context.Background(), "wf_1", plaintext, []byte(`not-json`))
 	if err != nil {
 		t.Fatalf("TriggerWebhook() unexpected error: %v", err)
 	}
-	run, _ := runs.GetByID(context.Background(), runID)
+	run, _ := env.st.WorkflowRun.GetByID(context.Background(), runID)
 	var td map[string]any
 	_ = json.Unmarshal([]byte(run.TriggerData), &td)
 	if td["raw_body"] != "not-json" {
@@ -847,18 +914,18 @@ func TestWorkflowService_TriggerWebhook_NonJSONBody(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_GetRun_OK(t *testing.T) {
-	svc, _, runs, _, _ := newWorkflowSvc(t)
+	svc, env := newWorkflowSvc(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
-	run, _ := runs.Create(ctx, repository.CreateWorkflowRunParams{
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
+	createRun(t, env, repository.CreateWorkflowRunParams{
 		ID:          "run_1",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_1",
 		Status:      service.WorkflowRunStatusPending,
 		TriggerData: `{"trigger":"manual"}`,
 	})
-	_ = run
-	_, _ = runs.CreateStep(ctx, repository.CreateWorkflowRunStepParams{
+	_, err := env.st.WorkflowRun.CreateStep(ctx, repository.CreateWorkflowRunStepParams{
 		ID:        "step_1",
 		RunID:     "run_1",
 		NodeID:    "n1",
@@ -867,6 +934,9 @@ func TestWorkflowService_GetRun_OK(t *testing.T) {
 		InputCtx:  `{"k":"v"}`,
 		StartedAt: &now,
 	})
+	if err != nil {
+		t.Fatalf("CreateStep: %v", err)
+	}
 
 	dto, err := svc.GetRun(ctx, "ws_1", "run_1")
 	if err != nil {
@@ -887,9 +957,10 @@ func TestWorkflowService_GetRun_OK(t *testing.T) {
 }
 
 func TestWorkflowService_GetRun_WrongWorkspace(t *testing.T) {
-	svc, _, runs, _, _ := newWorkflowSvc(t)
+	svc, env := newWorkflowSvc(t)
 	ctx := context.Background()
-	_, _ = runs.Create(ctx, repository.CreateWorkflowRunParams{
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_a"})
+	createRun(t, env, repository.CreateWorkflowRunParams{
 		ID:          "run_1",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_a",
@@ -908,10 +979,11 @@ func TestWorkflowService_GetRun_WrongWorkspace(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_ListRuns_OK(t *testing.T) {
-	svc, _, runs, _, _ := newWorkflowSvc(t)
+	svc, env := newWorkflowSvc(t)
 	ctx := context.Background()
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
 	for _, id := range []string{"run_1", "run_2", "run_3"} {
-		_, _ = runs.Create(ctx, repository.CreateWorkflowRunParams{
+		createRun(t, env, repository.CreateWorkflowRunParams{
 			ID:          id,
 			WorkflowID:  "wf_1",
 			WorkspaceID: "ws_1",
@@ -939,23 +1011,26 @@ func TestWorkflowService_ListRuns_OK(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_ListAllRuns_OK(t *testing.T) {
-	svc, _, runs, _, _ := newWorkflowSvc(t)
+	svc, env := newWorkflowSvc(t)
 	ctx := context.Background()
-	_, _ = runs.Create(ctx, repository.CreateWorkflowRunParams{
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_2", WorkspaceID: "ws_1"})
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_other", WorkspaceID: "ws_2"})
+	createRun(t, env, repository.CreateWorkflowRunParams{
 		ID:          "run_1",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_1",
 		Status:      service.WorkflowRunStatusPending,
 		TriggerData: `{}`,
 	})
-	_, _ = runs.Create(ctx, repository.CreateWorkflowRunParams{
+	createRun(t, env, repository.CreateWorkflowRunParams{
 		ID:          "run_2",
 		WorkflowID:  "wf_2",
 		WorkspaceID: "ws_1",
 		Status:      service.WorkflowRunStatusPending,
 		TriggerData: `{}`,
 	})
-	_, _ = runs.Create(ctx, repository.CreateWorkflowRunParams{
+	createRun(t, env, repository.CreateWorkflowRunParams{
 		ID:          "run_3",
 		WorkflowID:  "wf_other",
 		WorkspaceID: "ws_2",
@@ -981,8 +1056,8 @@ func TestWorkflowService_ListAllRuns_OK(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_GetWebhookToken_CreatesWhenMissing(t *testing.T) {
-	svc, repo, _, _, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1"})
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
 
 	token, err := svc.GetWebhookToken(context.Background(), "ws_1", "wf_1")
 	if err != nil {
@@ -994,9 +1069,11 @@ func TestWorkflowService_GetWebhookToken_CreatesWhenMissing(t *testing.T) {
 }
 
 func TestWorkflowService_GetWebhookToken_ReturnsEmptyWhenExists(t *testing.T) {
-	svc, repo, _, webhooks, _ := newWorkflowSvc(t)
-	repo.Seed(repository.Workflow{ID: "wf_1", WorkspaceID: "ws_1"})
-	_ = webhooks.Upsert(context.Background(), "wf_1", workflow.Sha256Hex("existing"))
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
+	if err := env.st.WorkflowWebhook.Upsert(context.Background(), "wf_1", workflow.Sha256Hex("existing")); err != nil {
+		t.Fatalf("Upsert webhook: %v", err)
+	}
 
 	token, err := svc.GetWebhookToken(context.Background(), "ws_1", "wf_1")
 	if err != nil {
@@ -1008,7 +1085,7 @@ func TestWorkflowService_GetWebhookToken_ReturnsEmptyWhenExists(t *testing.T) {
 }
 
 func TestWorkflowService_GetWebhookToken_NotFound(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	_, err := svc.GetWebhookToken(context.Background(), "ws_1", "wf_unknown")
 	if err == nil {
 		t.Fatal("expected error for unknown workflow")
@@ -1020,15 +1097,11 @@ func TestWorkflowService_GetWebhookToken_NotFound(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_RegenerateWebhookToken_OK(t *testing.T) {
-	svc, repo, _, webhooks, _ := newWorkflowSvc(t)
-	repo.Seed(
-		repository.Workflow{
-			ID:          "wf_1",
-			WorkspaceID: "ws_1",
-			Enabled:     true,
-			TriggerType: "trigger.webhook",
-			Graph:       webhookGraph,
-		},
+	svc, env := newWorkflowSvc(t)
+	fx.Workflow(
+		t,
+		env.d,
+		fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1", TriggerType: "trigger.webhook", Graph: webhookGraph},
 	)
 	ctx := context.Background()
 
@@ -1055,7 +1128,6 @@ func TestWorkflowService_RegenerateWebhookToken_OK(t *testing.T) {
 	}
 
 	// tok2 must still work
-	_ = webhooks // already verified via TriggerWebhook
 	_, err = svc.TriggerWebhook(ctx, "wf_1", tok2, []byte(`{}`))
 	if err != nil {
 		t.Fatalf("TriggerWebhook with new token unexpected error: %v", err)
@@ -1067,7 +1139,7 @@ func TestWorkflowService_RegenerateWebhookToken_OK(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_NodeSchemas_OK(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	schemas := svc.NodeSchemas()
 	if len(schemas) == 0 {
 		t.Fatal("expected non-empty node schemas")
@@ -1084,19 +1156,19 @@ func TestWorkflowService_NodeSchemas_OK(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestWorkflowService_GetRun_ParseMapFallbacks(t *testing.T) {
-	svc, _, runs, _, _ := newWorkflowSvc(t)
+	svc, env := newWorkflowSvc(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
 
 	// invalid JSON trigger_data → should produce empty map, not panic
-	_, _ = runs.Create(ctx, repository.CreateWorkflowRunParams{
+	fx.Workflow(t, env.d, fx.WorkflowOpts{ID: "wf_1", WorkspaceID: "ws_1"})
+	createRun(t, env, repository.CreateWorkflowRunParams{
 		ID:          "run_bad",
 		WorkflowID:  "wf_1",
 		WorkspaceID: "ws_1",
 		Status:      service.WorkflowRunStatusPending,
 		TriggerData: `not-json`,
 	})
-	_ = now
 	dto, err := svc.GetRun(ctx, "ws_1", "run_bad")
 	if err != nil {
 		t.Fatalf("GetRun() unexpected error: %v", err)
@@ -1106,7 +1178,7 @@ func TestWorkflowService_GetRun_ParseMapFallbacks(t *testing.T) {
 	}
 
 	// step with nil OutputCtx → parseMapPtr(nil) should produce empty map
-	_, _ = runs.CreateStep(ctx, repository.CreateWorkflowRunStepParams{
+	_, err = env.st.WorkflowRun.CreateStep(ctx, repository.CreateWorkflowRunStepParams{
 		ID:        "step_nil",
 		RunID:     "run_bad",
 		NodeID:    "n1",
@@ -1116,6 +1188,9 @@ func TestWorkflowService_GetRun_ParseMapFallbacks(t *testing.T) {
 		OutputCtx: nil,
 		StartedAt: &now,
 	})
+	if err != nil {
+		t.Fatalf("CreateStep: %v", err)
+	}
 	dto2, err := svc.GetRun(ctx, "ws_1", "run_bad")
 	if err != nil {
 		t.Fatalf("GetRun() unexpected error: %v", err)
@@ -1132,7 +1207,7 @@ func TestWorkflowService_GetRun_ParseMapFallbacks(t *testing.T) {
 }
 
 func TestWorkflowService_NodeSchemas_PortsAreMapped(t *testing.T) {
-	svc, _, _, _, _ := newWorkflowSvc(t)
+	svc, _ := newWorkflowSvc(t)
 	schemas := svc.NodeSchemas()
 	// find any schema that has inputs or outputs and verify mapping
 	for _, s := range schemas {
