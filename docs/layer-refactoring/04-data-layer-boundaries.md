@@ -89,11 +89,11 @@ Concrete constructors (step 1), one repository per PR:
 - [x] `WorkspaceRepo`
 - [x] `VersionRepo`
 - [x] `AssetRepo`
-- [ ] Remaining: every interface still in `internal/repository/interfaces.go`, fewest consumers first. Delete `interfaces.go` with the last one.
+- [x] All repositories converted. `internal/repository/interfaces.go` is gone; its DTO types moved unchanged to `internal/repository/types.go`. Consumer-side interfaces remain only where a test needs a seam: `service.PublishRepository` and `workflow.RunStore`.
 
 ## Gate / Acceptance
 
-- `internal/repository/interfaces.go` does not exist; `grep -rn 'repository\.[A-Z][A-Za-z]*Repository' internal` returns only consumer-side interface definitions or nothing.
+- `internal/repository/interfaces.go` does not exist (done: DTOs live in `types.go`); `grep -rn 'repository\.[A-Z][A-Za-z]*Repository' internal` returns only consumer-side interface definitions or nothing.
 - `make lint` passes with the depguard rules enabled; a deliberate import of `internal/db/gen` from `internal/service` fails lint (verified once, not committed).
 - `RunInTx` count is 0; one `InTx` implementation in `internal/db`.
 - Coverage per package >= Phase 0 floor; `go test ./...` and `make test-integration` green.

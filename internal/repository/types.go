@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// EnsureSystemFieldParams is the input for FieldRepository.EnsureSystemField.
+// EnsureSystemFieldParams is the input for FieldRepo.EnsureSystemField.
 type EnsureSystemFieldParams struct {
 	ID          string
 	WorkspaceID string
@@ -16,7 +16,7 @@ type EnsureSystemFieldParams struct {
 	Position    int64
 }
 
-// ErrRunAlreadyFinal is returned by WorkflowRunRepository.SetFinal when a
+// ErrRunAlreadyFinal is returned by WorkflowRunRepo.SetFinal when a
 // conditional write (OnlyIfStatusIn) was skipped because the run's status
 // did not match, i.e. another writer already recorded its result.
 var ErrRunAlreadyFinal = errors.New("workflow run result already recorded")
@@ -32,7 +32,7 @@ type EmbedToken struct {
 	RevokedAt   *time.Time
 }
 
-// CreateEmbedTokenParams is the input for EmbedTokenRepository.Create.
+// CreateEmbedTokenParams is the input for EmbedTokenRepo.Create.
 type CreateEmbedTokenParams struct {
 	ID          string
 	WorkspaceID string
@@ -56,7 +56,7 @@ type APIToken struct {
 	CreatedAt   time.Time
 }
 
-// CreateAPITokenParams is the input for APITokenRepository.Create.
+// CreateAPITokenParams is the input for APITokenRepo.Create.
 type CreateAPITokenParams struct {
 	ID          string
 	WorkspaceID string
@@ -81,7 +81,7 @@ type Recipe struct {
 	UpdatedAt   time.Time
 }
 
-// CreateRecipeParams is the input for RecipeRepository.Create.
+// CreateRecipeParams is the input for RecipeRepo.Create.
 type CreateRecipeParams struct {
 	ID          string
 	WorkspaceID string
@@ -92,7 +92,7 @@ type CreateRecipeParams struct {
 	CreatedBy   *string
 }
 
-// UpdateRecipeParams is the input for RecipeRepository.Update.
+// UpdateRecipeParams is the input for RecipeRepo.Update.
 type UpdateRecipeParams struct {
 	ID          string
 	WorkspaceID string
@@ -122,7 +122,7 @@ type IngressSource struct {
 	UpdatedAt       time.Time
 }
 
-// CreateIngressSourceParams is the input for IngressRepository.CreateSource.
+// CreateIngressSourceParams is the input for IngressRepo.CreateSource.
 type CreateIngressSourceParams struct {
 	ID              string
 	WorkspaceID     string
@@ -137,7 +137,7 @@ type CreateIngressSourceParams struct {
 	PollIntervalMin int64
 }
 
-// UpdateIngressSourceParams is the input for IngressRepository.UpdateSource.
+// UpdateIngressSourceParams is the input for IngressRepo.UpdateSource.
 type UpdateIngressSourceParams struct {
 	ID              string
 	WorkspaceID     string
@@ -160,7 +160,7 @@ type IngressRule struct {
 	Action   string
 }
 
-// CreateIngressRuleParams is the input for IngressRepository.CreateRule.
+// CreateIngressRuleParams is the input for IngressRepo.CreateRule.
 type CreateIngressRuleParams struct {
 	ID          string
 	WorkspaceID string
@@ -172,7 +172,7 @@ type CreateIngressRuleParams struct {
 	Action      string
 }
 
-// UpdateIngressRuleParams is the input for IngressRepository.UpdateRule.
+// UpdateIngressRuleParams is the input for IngressRepo.UpdateRule.
 type UpdateIngressRuleParams struct {
 	ID       string
 	Position int64
@@ -194,7 +194,7 @@ type IngressLogEntry struct {
 	ImportedAt time.Time
 }
 
-// UpdateIngressLogEntryParams is the input for IngressRepository.UpdateLogEntry.
+// UpdateIngressLogEntryParams is the input for IngressRepo.UpdateLogEntry.
 type UpdateIngressLogEntryParams struct {
 	ID      string
 	Status  string
@@ -235,7 +235,7 @@ type AutoTagSuggestion struct {
 	CreatedAt      time.Time
 }
 
-// CreateAutoTagSuggestionParams is the input for AutoTagSuggestionRepository.Create.
+// CreateAutoTagSuggestionParams is the input for AutoTagSuggestionRepo.Create.
 type CreateAutoTagSuggestionParams struct {
 	ID             string
 	WorkspaceID    string
@@ -263,7 +263,7 @@ type TextTrack struct {
 	UpdatedAt      time.Time
 }
 
-// CreateTextTrackParams is the input for TextTrackRepository.Create.
+// CreateTextTrackParams is the input for TextTrackRepo.Create.
 type CreateTextTrackParams struct {
 	ID             string
 	WorkspaceID    string
@@ -277,7 +277,7 @@ type CreateTextTrackParams struct {
 	CreatedBy      *string
 }
 
-// SetTextTrackReadyParams is the input for TextTrackRepository.SetReady.
+// SetTextTrackReadyParams is the input for TextTrackRepo.SetReady.
 type SetTextTrackReadyParams struct {
 	Content     string
 	StorageKey  *string
@@ -285,7 +285,7 @@ type SetTextTrackReadyParams struct {
 	Meta        *string
 }
 
-// InsertTextFTSParams is the input for TextTrackRepository.InsertFTS.
+// InsertTextFTSParams is the input for TextTrackRepo.InsertFTS.
 type InsertTextFTSParams struct {
 	TrackID     string
 	AssetID     string
@@ -308,7 +308,7 @@ type AuditEvent struct {
 	ActorType  string
 }
 
-// ListAuditEventsParams is the shared input for AuditLogRepository's List* methods.
+// ListAuditEventsParams is the shared input for AuditLogRepo's List* methods.
 // Not every field applies to every method: EntityID is required by ListAssetEvents/
 // ListProjectEvents and ignored by the workspace-wide variants; UserID only applies
 // to the workspace-wide variants.
