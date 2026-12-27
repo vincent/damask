@@ -11,16 +11,18 @@ import (
 	"damask/server/internal/repository"
 )
 
-type textTrackRepo struct {
+// TextTrackRepo handles persistence for asset text tracks (OCR, transcripts,
+// extracted document text, etc.) and their full-text search shadow rows.
+type TextTrackRepo struct {
 	d *db.DB
 }
 
-// NewTextTrackRepo returns a repository.TextTrackRepository backed by sqlc-generated queries.
-func NewTextTrackRepo(d *db.DB) repository.TextTrackRepository {
-	return &textTrackRepo{d: d}
+// NewTextTrackRepo returns a TextTrackRepo backed by sqlc-generated queries.
+func NewTextTrackRepo(d *db.DB) *TextTrackRepo {
+	return &TextTrackRepo{d: d}
 }
 
-func (r *textTrackRepo) List(ctx context.Context, workspaceID, assetID string) ([]repository.TextTrack, error) {
+func (r *TextTrackRepo) List(ctx context.Context, workspaceID, assetID string) ([]repository.TextTrack, error) {
 	rows, err := r.d.RQ.ListTextTracksByAsset(ctx, dbgen.ListTextTracksByAssetParams{
 		AssetID:     assetID,
 		WorkspaceID: workspaceID,
@@ -35,7 +37,7 @@ func (r *textTrackRepo) List(ctx context.Context, workspaceID, assetID string) (
 	return out, nil
 }
 
-func (r *textTrackRepo) Get(ctx context.Context, workspaceID, id string) (repository.TextTrack, error) {
+func (r *TextTrackRepo) Get(ctx context.Context, workspaceID, id string) (repository.TextTrack, error) {
 	row, err := r.d.RQ.GetTextTrack(ctx, dbgen.GetTextTrackParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -46,7 +48,7 @@ func (r *textTrackRepo) Get(ctx context.Context, workspaceID, id string) (reposi
 	return toTextTrack(row), nil
 }
 
-func (r *textTrackRepo) Create(
+func (r *TextTrackRepo) Create(
 	ctx context.Context,
 	params repository.CreateTextTrackParams,
 ) (repository.TextTrack, error) {
@@ -68,7 +70,7 @@ func (r *textTrackRepo) Create(
 	return toTextTrack(row), nil
 }
 
-func (r *textTrackRepo) SetReady(
+func (r *TextTrackRepo) SetReady(
 	ctx context.Context,
 	workspaceID, id string,
 	params repository.SetTextTrackReadyParams,
@@ -83,7 +85,7 @@ func (r *textTrackRepo) SetReady(
 	})
 }
 
-func (r *textTrackRepo) SetFailed(ctx context.Context, workspaceID, id, errMsg string) error {
+func (r *TextTrackRepo) SetFailed(ctx context.Context, workspaceID, id, errMsg string) error {
 	return r.d.WQ.SetTextTrackFailed(ctx, dbgen.SetTextTrackFailedParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -91,11 +93,13 @@ func (r *textTrackRepo) SetFailed(ctx context.Context, workspaceID, id, errMsg s
 	})
 }
 
-func (r *textTrackRepo) Delete(ctx context.Context, workspaceID, id string) error {
+func (r *TextTrackRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteTextTrack(ctx, dbgen.DeleteTextTrackParams{ID: id, WorkspaceID: workspaceID})
 }
 
-func (r *textTrackRepo) InsertFTS(ctx context.Context, params repository.InsertTextFTSParams) error {
+// InsertFTS indexes a track's content for full-text search. trackID must already
+// belong to workspaceID (callers verify via Get/Create before indexing).
+func (r *TextTrackRepo) InsertFTS(ctx context.Context, params repository.InsertTextFTSParams) error {
 	return r.d.WQ.InsertTextFTS(ctx, dbgen.InsertTextFTSParams{
 		TrackID:     params.TrackID,
 		AssetID:     params.AssetID,
@@ -106,7 +110,8 @@ func (r *textTrackRepo) InsertFTS(ctx context.Context, params repository.InsertT
 	})
 }
 
-func (r *textTrackRepo) DeleteFTS(ctx context.Context, trackID string) error {
+// DeleteFTS removes the FTS shadow row for a track (no-op if absent).
+func (r *TextTrackRepo) DeleteFTS(ctx context.Context, trackID string) error {
 	return r.d.WQ.DeleteTextFTS(ctx, trackID)
 }
 

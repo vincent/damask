@@ -30,7 +30,7 @@ type Stores struct {
 	Publish         *PublishRepo
 	Recipe          *RecipeRepo
 	Ingress         repository.IngressRepository
-	TextTrack       repository.TextTrackRepository
+	TextTrack       *TextTrackRepo
 	AuditLog        *AuditLogRepo
 	AutoTagSug      *AutoTagSuggestionRepo
 	StorageStats    *StorageStatsRepo

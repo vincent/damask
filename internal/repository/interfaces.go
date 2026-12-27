@@ -593,22 +593,6 @@ type CreateAutoTagSuggestionParams struct {
 	TagName        string
 }
 
-// TextTrackRepository handles persistence for asset text tracks (OCR, transcripts,
-// extracted document text, etc.) and their full-text search shadow rows.
-type TextTrackRepository interface {
-	List(ctx context.Context, workspaceID, assetID string) ([]TextTrack, error)
-	Get(ctx context.Context, workspaceID, id string) (TextTrack, error)
-	Create(ctx context.Context, params CreateTextTrackParams) (TextTrack, error)
-	SetReady(ctx context.Context, workspaceID, id string, params SetTextTrackReadyParams) error
-	SetFailed(ctx context.Context, workspaceID, id, errMsg string) error
-	Delete(ctx context.Context, workspaceID, id string) error
-	// InsertFTS indexes a track's content for full-text search. trackID must already
-	// belong to workspaceID (callers verify via Get/Create before indexing).
-	InsertFTS(ctx context.Context, params InsertTextFTSParams) error
-	// DeleteFTS removes the FTS shadow row for a track (no-op if absent).
-	DeleteFTS(ctx context.Context, trackID string) error
-}
-
 // TextTrack is the domain representation of an asset_text_tracks row.
 type TextTrack struct {
 	ID             string
