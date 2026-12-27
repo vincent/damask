@@ -7,6 +7,7 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/testdb/fx"
 	"damask/server/internal/testdb/stores"
@@ -15,7 +16,7 @@ import (
 // newTextTrackRepo returns the production text track repository over a fresh
 // database holding the workspaces ws-1 and ws-2, each with an asset "asset-1"
 // (asset IDs are global, so the second one is "asset-2").
-func newTextTrackRepo(t *testing.T) repository.TextTrackRepository {
+func newTextTrackRepo(t *testing.T) *reposqlc.TextTrackRepo {
 	t.Helper()
 	d, st := stores.New(t)
 	for _, id := range []string{"ws-1", "ws-2", "ws-a", "ws-b"} {

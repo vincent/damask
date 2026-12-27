@@ -14,6 +14,7 @@ import (
 	"damask/server/internal/jobspec"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	"damask/server/internal/telemetry"
 	"damask/server/internal/transform"
@@ -47,12 +48,12 @@ func extractJobType(source string) (string, error) {
 }
 
 type textTrackService struct {
-	repo    repository.TextTrackRepository
+	repo    *reposqlc.TextTrackRepo
 	queue   queue.JobQueue
 	storage storage.Storage
 }
 
-func NewTextTrackService(repo repository.TextTrackRepository, q queue.JobQueue, stor storage.Storage) TextTrackService {
+func NewTextTrackService(repo *reposqlc.TextTrackRepo, q queue.JobQueue, stor storage.Storage) TextTrackService {
 	return &textTrackService{repo: repo, queue: q, storage: stor}
 }
 
