@@ -682,15 +682,6 @@ type StorageFolderRow struct {
 	VariantsBytes int64
 }
 
-// AutoTagSuggestionRepository handles persistence for pending AI tag suggestions.
-type AutoTagSuggestionRepository interface {
-	List(ctx context.Context, workspaceID, assetID string) ([]AutoTagSuggestion, error)
-	Get(ctx context.Context, workspaceID, id string) (AutoTagSuggestion, error)
-	Create(ctx context.Context, params CreateAutoTagSuggestionParams) (AutoTagSuggestion, error)
-	Delete(ctx context.Context, workspaceID, id string) error
-	DeleteByAsset(ctx context.Context, workspaceID, assetID string) error
-}
-
 // AutoTagSuggestion is the domain representation of an auto_tag_suggestions row.
 type AutoTagSuggestion struct {
 	ID             string

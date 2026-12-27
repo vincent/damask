@@ -11,16 +11,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type autoTagSuggestionRepo struct {
+// AutoTagSuggestionRepo handles persistence for pending AI tag suggestions.
+type AutoTagSuggestionRepo struct {
 	d *db.DB
 }
 
-// NewAutoTagSuggestionRepo returns a repository.AutoTagSuggestionRepository backed by sqlc-generated queries.
-func NewAutoTagSuggestionRepo(d *db.DB) repository.AutoTagSuggestionRepository {
-	return &autoTagSuggestionRepo{d: d}
+// NewAutoTagSuggestionRepo returns an AutoTagSuggestionRepo backed by sqlc-generated queries.
+func NewAutoTagSuggestionRepo(d *db.DB) *AutoTagSuggestionRepo {
+	return &AutoTagSuggestionRepo{d: d}
 }
 
-func (r *autoTagSuggestionRepo) List(
+func (r *AutoTagSuggestionRepo) List(
 	ctx context.Context,
 	workspaceID, assetID string,
 ) ([]repository.AutoTagSuggestion, error) {
@@ -38,7 +39,7 @@ func (r *autoTagSuggestionRepo) List(
 	return out, nil
 }
 
-func (r *autoTagSuggestionRepo) Get(
+func (r *AutoTagSuggestionRepo) Get(
 	ctx context.Context,
 	workspaceID, id string,
 ) (repository.AutoTagSuggestion, error) {
@@ -52,7 +53,7 @@ func (r *autoTagSuggestionRepo) Get(
 	return toAutoTagSuggestion(row), nil
 }
 
-func (r *autoTagSuggestionRepo) Create(
+func (r *AutoTagSuggestionRepo) Create(
 	ctx context.Context,
 	params repository.CreateAutoTagSuggestionParams,
 ) (repository.AutoTagSuggestion, error) {
@@ -69,11 +70,11 @@ func (r *autoTagSuggestionRepo) Create(
 	return toAutoTagSuggestion(row), nil
 }
 
-func (r *autoTagSuggestionRepo) Delete(ctx context.Context, workspaceID, id string) error {
+func (r *AutoTagSuggestionRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteAutoTagSuggestion(ctx, dbgen.DeleteAutoTagSuggestionParams{ID: id, WorkspaceID: workspaceID})
 }
 
-func (r *autoTagSuggestionRepo) DeleteByAsset(ctx context.Context, workspaceID, assetID string) error {
+func (r *AutoTagSuggestionRepo) DeleteByAsset(ctx context.Context, workspaceID, assetID string) error {
 	return r.d.WQ.DeleteAutoTagSuggestionsByAsset(ctx, dbgen.DeleteAutoTagSuggestionsByAssetParams{
 		AssetID:     assetID,
 		WorkspaceID: workspaceID,
