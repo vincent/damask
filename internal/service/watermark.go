@@ -15,11 +15,11 @@ var ErrNoWatermarkAsset = errors.New(
 )
 
 type watermarkService struct {
-	assets repository.AssetRepository
+	assets *reposqlc.AssetRepo
 }
 
 func NewWatermarkService(
-	assets repository.AssetRepository,
+	assets *reposqlc.AssetRepo,
 	folders *reposqlc.FolderRepo,
 ) WatermarkService {
 	_ = folders

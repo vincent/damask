@@ -327,7 +327,7 @@ func toFieldDTO(f repository.FieldDefinition) *FieldDefinitionDTO {
 // -- AssetFieldService --------------------------------------------------------
 
 type assetFieldService struct {
-	assets      repository.AssetRepository
+	assets      *reposqlc.AssetRepo
 	fields      *reposqlc.FieldRepo
 	assetFields *reposqlc.AssetFieldRepo
 	audit       audit.Writer
@@ -336,7 +336,7 @@ type assetFieldService struct {
 
 // NewAssetFieldService returns an AssetFieldService.
 func NewAssetFieldService(
-	assets repository.AssetRepository,
+	assets *reposqlc.AssetRepo,
 	fields *reposqlc.FieldRepo,
 	assetFields *reposqlc.AssetFieldRepo,
 	aw audit.Writer,

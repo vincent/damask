@@ -88,6 +88,7 @@ Concrete constructors (step 1), one repository per PR:
 - [x] `WorkflowRunRepo` (`workflow.RunStore` stays as a consumer-side seam: executor tests wrap it to inject persistence failures)
 - [x] `WorkspaceRepo`
 - [x] `VersionRepo`
+- [x] `AssetRepo`
 - [ ] Remaining: every interface still in `internal/repository/interfaces.go`, fewest consumers first. Delete `interfaces.go` with the last one.
 
 ## Gate / Acceptance

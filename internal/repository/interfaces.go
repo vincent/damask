@@ -1,54 +1,9 @@
 package repository
 
 import (
-	"context"
 	"errors"
 	"time"
 )
-
-// AssetRepository handles persistence for Asset records.
-type AssetRepository interface {
-	GetByID(ctx context.Context, workspaceID, id string) (Asset, error)
-	List(ctx context.Context, params ListAssetsParams) ([]Asset, error)
-	Create(ctx context.Context, params CreateAssetParams) (Asset, error)
-	Update(ctx context.Context, params UpdateAssetParams) (Asset, error)
-	SoftDelete(ctx context.Context, workspaceID, id string) error
-	// IsProjectCover reports whether the asset is set as the cover of any project.
-	IsProjectCover(ctx context.Context, workspaceID, assetID string) (bool, error)
-	// IsWorkspaceIcon reports whether the asset is set as the workspace icon.
-	IsWorkspaceIcon(ctx context.Context, workspaceID, assetID string) (bool, error)
-	// CountByIDs returns how many of the given IDs belong to the workspace.
-	CountByIDs(ctx context.Context, workspaceID string, ids []string) (int64, error)
-	// RefreshFTS rebuilds the FTS5 index entry for the asset, including its text field values.
-	RefreshFTS(ctx context.Context, assetID string) error
-	// ListByFields returns assets matching the given field filters (JOIN-per-filter pattern).
-	ListByFields(ctx context.Context, params ListAssetsByFieldsParams) ([]Asset, error)
-	// CollectStorageKeys returns all storage keys (asset + versions + variants) for an asset.
-	CollectStorageKeys(ctx context.Context, workspaceID, assetID string) (AssetStorageKeys, error)
-	// HardDelete permanently deletes the asset DB row (assumes storage cleanup is done by caller).
-	HardDelete(ctx context.Context, workspaceID, assetID string) error
-	// CountVersionsByAsset returns the number of non-deleted versions for an asset.
-	CountVersionsByAsset(ctx context.Context, assetID string) (int64, error)
-	// CountVariantsByCurrentVersion returns the number of variants on the asset's current version.
-	CountVariantsByCurrentVersion(ctx context.Context, assetID string) (int64, error)
-	// IsRebuildingVariants reports whether a rebuild_variants job is pending/processing for the given version.
-	IsRebuildingVariants(ctx context.Context, versionID string) (bool, error)
-	// ListComments returns all share comments posted on the asset.
-	ListComments(ctx context.Context, assetID string) ([]AssetComment, error)
-	// BatchVersionCounts returns version counts keyed by asset ID.
-	BatchVersionCounts(ctx context.Context, assetIDs []string) (map[string]int64, error)
-	// BatchVariantCounts returns variant counts (current version) keyed by asset ID.
-	BatchVariantCounts(ctx context.Context, assetIDs []string) (map[string]int64, error)
-	// SetProject assigns or clears the project for an asset (projectID = nil clears it).
-	SetProject(ctx context.Context, workspaceID, assetID string, projectID *string) error
-	// FindWatermarkInFolder returns the oldest asset in folderID whose filename contains
-	// "watermark" (case-insensitive), or ErrNotFound.
-	FindWatermarkInFolder(ctx context.Context, workspaceID, folderID string) (Asset, error)
-	// FindWatermarkInProject returns the oldest such asset anywhere in projectID's folders.
-	FindWatermarkInProject(ctx context.Context, workspaceID, projectID string) (Asset, error)
-	// FindWatermarkInWorkspace returns the oldest such asset anywhere in the workspace.
-	FindWatermarkInWorkspace(ctx context.Context, workspaceID string) (Asset, error)
-}
 
 // EnsureSystemFieldParams is the input for FieldRepository.EnsureSystemField.
 type EnsureSystemFieldParams struct {

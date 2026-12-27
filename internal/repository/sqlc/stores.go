@@ -2,7 +2,6 @@ package reposqlc
 
 import (
 	"damask/server/internal/db"
-	"damask/server/internal/repository"
 )
 
 // Stores groups every repository. A value built over a *db.DB talks to the
@@ -10,7 +9,7 @@ import (
 // open transaction, so every repository in it shares that transaction.
 type Stores struct {
 	Workspace       *WorkspaceRepo
-	Asset           repository.AssetRepository
+	Asset           *AssetRepo
 	Tag             *TagRepo
 	Field           *FieldRepo
 	User            *UserRepo
