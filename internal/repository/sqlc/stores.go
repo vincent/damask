@@ -18,7 +18,7 @@ type Stores struct {
 	Variant         *VariantRepo
 	AssetField      *AssetFieldRepo
 	Workflow        *WorkflowRepo
-	WorkflowRun     repository.WorkflowRunRepository
+	WorkflowRun     *WorkflowRunRepo
 	WorkflowWebhook *WorkflowWebhookRepo
 	Project         *ProjectRepo
 	Folder          *FolderRepo

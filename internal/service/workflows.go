@@ -32,7 +32,7 @@ const (
 
 type workflowService struct {
 	workflows *reposqlc.WorkflowRepo
-	runs      repository.WorkflowRunRepository
+	runs      *reposqlc.WorkflowRunRepo
 	webhooks  *reposqlc.WorkflowWebhookRepo
 	assets    repository.AssetRepository
 	variants  *reposqlc.VariantRepo
@@ -48,7 +48,7 @@ type WorkflowServiceDeps struct {
 
 func NewWorkflowService(
 	workflows *reposqlc.WorkflowRepo,
-	runs repository.WorkflowRunRepository,
+	runs *reposqlc.WorkflowRunRepo,
 	webhooks *reposqlc.WorkflowWebhookRepo,
 	queue queue.JobQueue,
 	deps WorkflowServiceDeps,

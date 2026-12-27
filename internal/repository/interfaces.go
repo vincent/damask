@@ -133,27 +133,6 @@ type WorkspaceRepository interface {
 // did not match, i.e. another writer already recorded its result.
 var ErrRunAlreadyFinal = errors.New("workflow run result already recorded")
 
-// WorkflowRunRepository handles persistence for workflow runs and steps.
-type WorkflowRunRepository interface {
-	GetByID(ctx context.Context, id string) (WorkflowRun, error)
-	List(ctx context.Context, workspaceID, workflowID string, limit int, cursor string) ([]WorkflowRun, error)
-	Create(ctx context.Context, p CreateWorkflowRunParams) (WorkflowRun, error)
-	SetStatus(ctx context.Context, id, status string) error
-	SetFinal(ctx context.Context, p SetWorkflowRunFinalParams) error
-	ListSteps(ctx context.Context, runID string) ([]WorkflowRunStep, error)
-	CreateStep(ctx context.Context, p CreateWorkflowRunStepParams) (WorkflowRunStep, error)
-	SetStepStatus(ctx context.Context, id, status string) error
-	SetStepFailed(ctx context.Context, id, errMsg string) error
-	SetStepCompleted(ctx context.Context, id, outputCtx string) error
-	// SettleStep moves a step that is still "running" to a terminal status
-	// (completed or failed) in one conditional update and reports whether it
-	// did. false means the step was already settled by an earlier call, so
-	// the caller must not continue the run again. Returns ErrNotFound if the
-	// step does not exist.
-	SettleStep(ctx context.Context, id, status string, outputCtx, errMsg *string) (bool, error)
-	IncrementStepAttempt(ctx context.Context, id string) error
-}
-
 // EmbedToken is the domain representation of a public asset embed token.
 type EmbedToken struct {
 	ID          string

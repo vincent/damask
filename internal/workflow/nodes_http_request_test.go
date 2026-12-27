@@ -124,7 +124,7 @@ func TestGraphValidate_RejectsBadHTTPRequestConfig(t *testing.T) {
 
 type httpFlowEnv struct {
 	exec  *Executor
-	runs  repository.WorkflowRunRepository
+	runs  *reposqlc.WorkflowRunRepo
 	queue *recordingQueue
 	seen  *[]map[string]any
 }
@@ -510,7 +510,7 @@ func TestHTTPRequestNode_ConvergingBranchesSettleTheirOwnStep(t *testing.T) {
 
 // failingStepRuns fails the step write that records a settled outcome.
 type failingStepRuns struct {
-	repository.WorkflowRunRepository
+	*reposqlc.WorkflowRunRepo
 
 	err error
 }
@@ -527,7 +527,7 @@ func TestHTTPRequestNode_SettleReturnsStepPersistFailureWithoutContinuing(t *tes
 			persistErr := errors.New("database is locked")
 			faulty := NewExecutor(Deps{
 				Workflows: env.exec.deps.Workflows,
-				Runs:      failingStepRuns{WorkflowRunRepository: env.runs, err: persistErr},
+				Runs:      failingStepRuns{WorkflowRunRepo: env.runs, err: persistErr},
 				Queue:     env.queue,
 			})
 			resp := &webhook.Response{Status: 200}
