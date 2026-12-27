@@ -50,32 +50,6 @@ type AssetRepository interface {
 	FindWatermarkInWorkspace(ctx context.Context, workspaceID string) (Asset, error)
 }
 
-// ShareRepository handles persistence for Share records.
-type ShareRepository interface {
-	GetByID(ctx context.Context, workspaceID, id string) (Share, error)
-	// GetPublic returns a share by ID without workspace scoping (for public endpoints).
-	GetPublic(ctx context.Context, id string) (Share, error)
-	// GetByIDAndWorkspace returns a share only when it belongs to the workspace.
-	GetByIDAndWorkspace(ctx context.Context, workspaceID, id string) (Share, error)
-	List(ctx context.Context, workspaceID string) ([]Share, error)
-	Create(ctx context.Context, s Share) (Share, error)
-	Update(ctx context.Context, s Share) (Share, error)
-	Revoke(ctx context.Context, workspaceID, id string) error
-	IncrementViewCount(ctx context.Context, id string) error
-	// Asset listing for public share endpoints (no workspace auth required).
-	ListAssetsByTarget(ctx context.Context, targetType, targetID string) ([]PublicAsset, error)
-	GetPublicAsset(ctx context.Context, assetID string) (PublicAsset, error)
-	GetPublicAssetFile(ctx context.Context, assetID string) (PublicAssetFile, error)
-	GetPublicAssetThumb(ctx context.Context, assetID string) (*string, time.Time, error)
-	// IsAssetInTarget verifies the asset belongs to the share target.
-	IsAssetInTarget(ctx context.Context, targetType, targetID, assetID string) (bool, error)
-	// Comment methods.
-	CreateComment(ctx context.Context, c ShareComment) (ShareComment, error)
-	ListCommentsByShare(ctx context.Context, shareID string) ([]ShareComment, error)
-	ListCommentsByShareAndAsset(ctx context.Context, shareID, assetID string) ([]ShareComment, error)
-	DeleteComment(ctx context.Context, shareID, commentID string) error
-}
-
 // VersionRepository handles persistence for AssetVersion records.
 type VersionRepository interface {
 	GetByID(ctx context.Context, id string) (AssetVersion, error)

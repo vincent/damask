@@ -8,6 +8,7 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/testdb/fx"
 	"damask/server/internal/testdb/stores"
@@ -28,7 +29,7 @@ func (m *spyCommentMailer) SendCommentPosted(_ context.Context, _, _, ownerEmail
 // fresh SQLite database that holds workspace ws_1, its owner user usr_owner
 // (owner@example.com) and the asset ast_1 (photo.jpg).
 type publicEnv struct {
-	shares repository.ShareRepository
+	shares *reposqlc.ShareRepo
 	mailer *spyCommentMailer
 }
 

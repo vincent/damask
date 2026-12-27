@@ -9,6 +9,7 @@ import (
 
 	"damask/server/internal/apperr"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 
 	"github.com/google/uuid"
 )
@@ -94,7 +95,7 @@ func resolveVariantMention(ctx context.Context, variants variantMentionResolver,
 }
 
 type sharePublicService struct {
-	shares   repository.ShareRepository
+	shares   *reposqlc.ShareRepo
 	variants variantMentionResolver
 	mailer   interface {
 		SendCommentPosted(ctx context.Context, workspaceID, assetID, ownerEmail, authorName, shareLabel, body string) error
@@ -104,7 +105,7 @@ type sharePublicService struct {
 
 // NewSharePublicService returns a SharePublicService.
 func NewSharePublicService(
-	shares repository.ShareRepository,
+	shares *reposqlc.ShareRepo,
 	users repository.UserRepository,
 	variants variantMentionResolver,
 	mailer interface {

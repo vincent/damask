@@ -12,16 +12,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type shareRepo struct {
+// ShareRepo handles persistence for Share records.
+type ShareRepo struct {
 	d *db.DB
 }
 
-// NewShareRepo returns a repository.ShareRepository backed by sqlc-generated queries.
-func NewShareRepo(d *db.DB) repository.ShareRepository {
-	return &shareRepo{d: d}
+// NewShareRepo returns a ShareRepo backed by sqlc-generated queries.
+func NewShareRepo(d *db.DB) *ShareRepo {
+	return &ShareRepo{d: d}
 }
 
-func (r *shareRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Share, error) {
+func (r *ShareRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Share, error) {
 	row, err := r.d.RQ.GetShareByIDAndWorkspace(ctx, dbgen.GetShareByIDAndWorkspaceParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -35,7 +36,8 @@ func (r *shareRepo) GetByID(ctx context.Context, workspaceID, id string) (reposi
 	return toShare(row), nil
 }
 
-func (r *shareRepo) GetPublic(ctx context.Context, id string) (repository.Share, error) {
+// GetPublic returns a share by ID without workspace scoping (for public endpoints).
+func (r *ShareRepo) GetPublic(ctx context.Context, id string) (repository.Share, error) {
 	row, err := r.d.RQ.GetShareByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -46,11 +48,12 @@ func (r *shareRepo) GetPublic(ctx context.Context, id string) (repository.Share,
 	return toShare(row), nil
 }
 
-func (r *shareRepo) GetByIDAndWorkspace(ctx context.Context, workspaceID, id string) (repository.Share, error) {
+// GetByIDAndWorkspace returns a share only when it belongs to the workspace.
+func (r *ShareRepo) GetByIDAndWorkspace(ctx context.Context, workspaceID, id string) (repository.Share, error) {
 	return r.GetByID(ctx, workspaceID, id)
 }
 
-func (r *shareRepo) List(ctx context.Context, workspaceID string) ([]repository.Share, error) {
+func (r *ShareRepo) List(ctx context.Context, workspaceID string) ([]repository.Share, error) {
 	rows, err := r.d.RQ.ListSharesByWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -62,7 +65,7 @@ func (r *shareRepo) List(ctx context.Context, workspaceID string) ([]repository.
 	return out, nil
 }
 
-func (r *shareRepo) Create(ctx context.Context, s repository.Share) (repository.Share, error) {
+func (r *ShareRepo) Create(ctx context.Context, s repository.Share) (repository.Share, error) {
 	row, err := r.d.WQ.CreateShare(ctx, dbgen.CreateShareParams{
 		ID:            s.ID,
 		WorkspaceID:   s.WorkspaceID,
@@ -81,7 +84,7 @@ func (r *shareRepo) Create(ctx context.Context, s repository.Share) (repository.
 	return toShare(row), nil
 }
 
-func (r *shareRepo) Update(ctx context.Context, s repository.Share) (repository.Share, error) {
+func (r *ShareRepo) Update(ctx context.Context, s repository.Share) (repository.Share, error) {
 	row, err := r.d.WQ.UpdateShare(ctx, dbgen.UpdateShareParams{
 		ID:            s.ID,
 		WorkspaceID:   s.WorkspaceID,
@@ -100,18 +103,19 @@ func (r *shareRepo) Update(ctx context.Context, s repository.Share) (repository.
 	return toShare(row), nil
 }
 
-func (r *shareRepo) Revoke(ctx context.Context, workspaceID, id string) error {
+func (r *ShareRepo) Revoke(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.RevokeShare(ctx, dbgen.RevokeShareParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
 	})
 }
 
-func (r *shareRepo) IncrementViewCount(ctx context.Context, id string) error {
+func (r *ShareRepo) IncrementViewCount(ctx context.Context, id string) error {
 	return r.d.WQ.IncrementShareViewCount(ctx, id)
 }
 
-func (r *shareRepo) ListAssetsByTarget(
+// ListAssetsByTarget lists assets for public share endpoints (no workspace auth required).
+func (r *ShareRepo) ListAssetsByTarget(
 	ctx context.Context,
 	targetType, targetID string,
 ) ([]repository.PublicAsset, error) {
@@ -159,7 +163,7 @@ func (r *shareRepo) ListAssetsByTarget(
 	return out, rows.Err()
 }
 
-func (r *shareRepo) GetPublicAsset(ctx context.Context, assetID string) (repository.PublicAsset, error) {
+func (r *ShareRepo) GetPublicAsset(ctx context.Context, assetID string) (repository.PublicAsset, error) {
 	row := r.d.R().QueryRowContext(ctx, `
 		SELECT id, workspace_id, project_id, folder_id, original_filename, storage_key,
 		       mime_type, size, width, height, thumbnail_key, metadata, created_at, updated_at
@@ -181,7 +185,7 @@ func (r *shareRepo) GetPublicAsset(ctx context.Context, assetID string) (reposit
 	return a, nil
 }
 
-func (r *shareRepo) GetPublicAssetFile(ctx context.Context, assetID string) (repository.PublicAssetFile, error) {
+func (r *ShareRepo) GetPublicAssetFile(ctx context.Context, assetID string) (repository.PublicAssetFile, error) {
 	row := r.d.R().QueryRowContext(ctx, `
 		SELECT a.mime_type, a.original_filename, v.storage_key, v.content_hash, v.size, v.created_at
 		FROM assets a
@@ -204,7 +208,7 @@ func (r *shareRepo) GetPublicAssetFile(ctx context.Context, assetID string) (rep
 	return f, nil
 }
 
-func (r *shareRepo) GetPublicAssetThumb(ctx context.Context, assetID string) (*string, time.Time, error) {
+func (r *ShareRepo) GetPublicAssetThumb(ctx context.Context, assetID string) (*string, time.Time, error) {
 	row := r.d.R().QueryRowContext(ctx, `SELECT thumbnail_key, updated_at FROM assets WHERE id = ?`, assetID)
 	var thumbKey *string
 	var updatedAtStr string
@@ -217,7 +221,8 @@ func (r *shareRepo) GetPublicAssetThumb(ctx context.Context, assetID string) (*s
 	return thumbKey, parseShareTime(updatedAtStr), nil
 }
 
-func (r *shareRepo) IsAssetInTarget(ctx context.Context, targetType, targetID, assetID string) (bool, error) {
+// IsAssetInTarget verifies the asset belongs to the share target.
+func (r *ShareRepo) IsAssetInTarget(ctx context.Context, targetType, targetID, assetID string) (bool, error) {
 	var query string
 	var args []any
 	switch targetType {
@@ -240,7 +245,8 @@ func (r *shareRepo) IsAssetInTarget(ctx context.Context, targetType, targetID, a
 	return count > 0, nil
 }
 
-func (r *shareRepo) CreateComment(ctx context.Context, c repository.ShareComment) (repository.ShareComment, error) {
+// CreateComment adds a comment to a share.
+func (r *ShareRepo) CreateComment(ctx context.Context, c repository.ShareComment) (repository.ShareComment, error) {
 	row, err := r.d.WQ.CreateComment(ctx, dbgen.CreateCommentParams{
 		ID:          c.ID,
 		ShareID:     c.ShareID,
@@ -255,7 +261,7 @@ func (r *shareRepo) CreateComment(ctx context.Context, c repository.ShareComment
 	return toComment(row), nil
 }
 
-func (r *shareRepo) ListCommentsByShare(ctx context.Context, shareID string) ([]repository.ShareComment, error) {
+func (r *ShareRepo) ListCommentsByShare(ctx context.Context, shareID string) ([]repository.ShareComment, error) {
 	rows, err := r.d.RQ.ListCommentsByShare(ctx, shareID)
 	if err != nil {
 		return nil, err
@@ -267,7 +273,7 @@ func (r *shareRepo) ListCommentsByShare(ctx context.Context, shareID string) ([]
 	return out, nil
 }
 
-func (r *shareRepo) ListCommentsByShareAndAsset(
+func (r *ShareRepo) ListCommentsByShareAndAsset(
 	ctx context.Context,
 	shareID, assetID string,
 ) ([]repository.ShareComment, error) {
@@ -285,7 +291,7 @@ func (r *shareRepo) ListCommentsByShareAndAsset(
 	return out, nil
 }
 
-func (r *shareRepo) DeleteComment(ctx context.Context, shareID, commentID string) error {
+func (r *ShareRepo) DeleteComment(ctx context.Context, shareID, commentID string) error {
 	return r.d.WQ.DeleteComment(ctx, dbgen.DeleteCommentParams{
 		ID:      commentID,
 		ShareID: shareID,

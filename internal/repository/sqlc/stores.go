@@ -23,7 +23,7 @@ type Stores struct {
 	Project         *ProjectRepo
 	Folder          *FolderRepo
 	Collection      *CollectionRepo
-	Share           repository.ShareRepository
+	Share           *ShareRepo
 	ProjectField    *ProjectFieldRepo
 	EmbedToken      *EmbedTokenRepo
 	APIToken        *APITokenRepo

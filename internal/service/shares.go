@@ -10,6 +10,7 @@ import (
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -72,7 +73,7 @@ type UpdateShareParams struct {
 }
 
 type shareService struct {
-	shares     repository.ShareRepository
+	shares     *reposqlc.ShareRepo
 	audit      audit.Writer
 	bcryptCost int
 }
@@ -86,7 +87,7 @@ func WithShareBcryptCost(cost int) ShareServiceOption {
 }
 
 // NewShareService returns a ShareService.
-func NewShareService(shares repository.ShareRepository, aw audit.Writer, opts ...ShareServiceOption) ShareService {
+func NewShareService(shares *reposqlc.ShareRepo, aw audit.Writer, opts ...ShareServiceOption) ShareService {
 	svc := &shareService{shares: shares, audit: aw, bcryptCost: bcrypt.DefaultCost}
 	for _, o := range opts {
 		o(svc)
