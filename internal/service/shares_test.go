@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -291,11 +292,14 @@ func TestShareRepository_ListComments(t *testing.T) {
 		}
 	}
 
+	// Sorted: the comments are created within the same second, and created_at
+	// has one-second resolution, so the order between them is not defined.
 	ids := func(cs []repository.ShareComment) []string {
 		out := make([]string, len(cs))
 		for i, c := range cs {
 			out[i] = c.ID
 		}
+		slices.Sort(out)
 		return out
 	}
 	byShare, err := repo.ListCommentsByShare(ctx, "shr_1")
