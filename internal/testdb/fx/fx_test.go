@@ -2,6 +2,7 @@ package fx_test
 
 import (
 	"testing"
+	"time"
 
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/testdb"
@@ -45,5 +46,51 @@ func TestForeignKeysEnforced(t *testing.T) {
 	if _, err := d.Writer.ExecContext(t.Context(),
 		`INSERT INTO projects (id, workspace_id, name) VALUES ('p', 'missing', 'P')`); err == nil {
 		t.Fatal("expected a foreign key violation")
+	}
+}
+
+func TestVersion_CurrentAndDeleted(t *testing.T) {
+	d := testdb.New(t)
+	ws := fx.Workspace(t, d, fx.WorkspaceOpts{DuplicateDetectionMode: "block"})
+	if ws.DuplicateDetectionMode != "block" {
+		t.Fatalf("DuplicateDetectionMode: got %q", ws.DuplicateDetectionMode)
+	}
+	a := fx.Asset(t, d, fx.AssetOpts{WorkspaceID: ws.ID})
+	v1 := fx.Version(t, d, fx.VersionOpts{AssetID: a.ID, WorkspaceID: ws.ID, VersionNum: 1})
+	fx.Version(t, d, fx.VersionOpts{AssetID: a.ID, WorkspaceID: ws.ID, VersionNum: 2, NotCurrent: true, Deleted: true})
+
+	got, err := d.RQ.GetAssetByID(t.Context(), dbgen.GetAssetByIDParams{ID: a.ID, WorkspaceID: ws.ID})
+	if err != nil {
+		t.Fatalf("get asset: %v", err)
+	}
+	if got.CurrentVersionID == nil || *got.CurrentVersionID != v1.ID {
+		t.Errorf("current_version_id: got %v, want %s", got.CurrentVersionID, v1.ID)
+	}
+	n, err := d.RQ.CountActiveVersions(t.Context(), a.ID)
+	if err != nil {
+		t.Fatalf("count versions: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("active versions: got %d, want 1 (the other is soft-deleted)", n)
+	}
+}
+
+func TestVariant_ThumbnailAndCreatedAt(t *testing.T) {
+	d := testdb.New(t)
+	thumb := "t/thumb.jpg"
+	size := int64(42)
+	at := time.Date(2024, 3, 1, 12, 0, 0, 0, time.UTC)
+	v := fx.Variant(t, d, fx.VariantOpts{ThumbnailKey: &thumb, Size: &size, IsShared: true, CreatedAt: at})
+
+	got, err := d.RQ.GetVariantByID(t.Context(), dbgen.GetVariantByIDParams{ID: v.ID, WorkspaceID: v.WorkspaceID})
+	if err != nil {
+		t.Fatalf("get variant: %v", err)
+	}
+	if got.ThumbnailKey == nil || *got.ThumbnailKey != thumb || got.Size == nil || *got.Size != size ||
+		got.IsShared != 1 {
+		t.Errorf("unexpected variant: %+v", got)
+	}
+	if !got.CreatedAt.Equal(at) {
+		t.Errorf("created_at: got %q", got.CreatedAt)
 	}
 }

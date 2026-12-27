@@ -5,16 +5,47 @@ import (
 	"errors"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/db"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
+
+// collectionEnv is the real database behind a collection service, with the
+// workspaces, users and assets the tests below refer to by ID.
+type collectionEnv struct {
+	d  *db.DB
+	st app.Stores
+}
+
+func newCollectionEnv(t *testing.T) collectionEnv {
+	t.Helper()
+	d, st := stores.New(t)
+	for _, id := range []string{"ws_1", "ws_A", "ws_B"} {
+		fx.Workspace(t, d, fx.WorkspaceOpts{ID: id})
+	}
+	// collections.created_by references users(id).
+	for _, id := range []string{"u1", "u2", "user_1"} {
+		fx.User(t, d, fx.UserOpts{ID: id})
+	}
+	for _, id := range []string{"ast_1", "ast_2"} {
+		fx.Asset(t, d, fx.AssetOpts{ID: id, WorkspaceID: "ws_1"})
+	}
+	return collectionEnv{d: d, st: st}
+}
+
+func newCollectionSvcEnv(t *testing.T) (service.CollectionService, collectionEnv) {
+	t.Helper()
+	env := newCollectionEnv(t)
+	return service.NewCollectionService(env.st.Collection, env.st.Asset), env
+}
 
 func newCollectionSvc(t *testing.T) service.CollectionService {
 	t.Helper()
-	repo := memory.NewRealCollectionRepo()
-	return service.NewCollectionService(repo, memory.NewAssetRepo())
+	svc, _ := newCollectionSvcEnv(t)
+	return svc
 }
 
 // --- List ---
@@ -41,12 +72,10 @@ func TestCollectionService_List_WorkspaceIsolation(t *testing.T) {
 
 func TestCollectionService_Create_WithForeignAsset(t *testing.T) {
 	t.Parallel()
-	collRepo := memory.NewRealCollectionRepo()
-	assetRepo := memory.NewAssetRepo()
-	svc := service.NewCollectionService(collRepo, assetRepo)
+	svc, env := newCollectionSvcEnv(t)
 
 	// ast_foreign belongs to ws_B, not ws_A
-	assetRepo.Seed(repository.Asset{ID: "ast_foreign", WorkspaceID: "ws_B", OriginalFilename: "x.jpg"})
+	fx.Asset(t, env.d, fx.AssetOpts{ID: "ast_foreign", WorkspaceID: "ws_B", OriginalFilename: "x.jpg"})
 
 	_, err := svc.Create(context.Background(), "ws_A", service.CreateCollectionParams{
 		Name:      "Bad",
@@ -101,7 +130,7 @@ func TestCollectionService_Get_NotFound(t *testing.T) {
 func TestCollectionService_Update_OK(t *testing.T) {
 	t.Parallel()
 	svc := newCollectionSvc(t)
-	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "Old"})
+	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "Old", CreatedBy: "u1"})
 	newName := "New"
 	updated, err := svc.Update(context.Background(), "ws_1", dto.ID, service.UpdateCollectionParams{Name: &newName})
 	if err != nil {
@@ -115,7 +144,7 @@ func TestCollectionService_Update_OK(t *testing.T) {
 func TestCollectionService_Update_EmptyName(t *testing.T) {
 	t.Parallel()
 	svc := newCollectionSvc(t)
-	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "X"})
+	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "X", CreatedBy: "u1"})
 	empty := ""
 	_, err := svc.Update(context.Background(), "ws_1", dto.ID, service.UpdateCollectionParams{Name: &empty})
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -138,7 +167,11 @@ func TestCollectionService_Update_NotFound(t *testing.T) {
 func TestCollectionService_Delete_OK(t *testing.T) {
 	t.Parallel()
 	svc := newCollectionSvc(t)
-	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "ToDelete"})
+	dto, _ := svc.Create(
+		context.Background(),
+		"ws_1",
+		service.CreateCollectionParams{Name: "ToDelete", CreatedBy: "u1"},
+	)
 	if err := svc.Delete(context.Background(), "ws_1", dto.ID); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -160,7 +193,7 @@ func TestCollectionService_Delete_NotFound(t *testing.T) {
 func TestCollectionService_AddAsset_Idempotent(t *testing.T) {
 	t.Parallel()
 	svc := newCollectionSvc(t)
-	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "C"})
+	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "C", CreatedBy: "u1"})
 	if err := svc.AddAsset(context.Background(), "ws_1", dto.ID, "ast_1"); err != nil {
 		t.Fatalf("first add: %v", err)
 	}
@@ -172,7 +205,7 @@ func TestCollectionService_AddAsset_Idempotent(t *testing.T) {
 func TestCollectionService_RemoveAsset_OK(t *testing.T) {
 	t.Parallel()
 	svc := newCollectionSvc(t)
-	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "C"})
+	dto, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "C", CreatedBy: "u1"})
 	svc.AddAsset(context.Background(), "ws_1", dto.ID, "ast_1")
 	if err := svc.RemoveAsset(context.Background(), "ws_1", dto.ID, "ast_1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -221,13 +254,7 @@ func TestCollectionService_ListForAsset_Empty(t *testing.T) {
 
 func TestCollectionService_ListAssets_OK(t *testing.T) {
 	t.Parallel()
-	repo := memory.NewRealCollectionRepo()
-	assetRepo := memory.NewAssetRepo()
-	assetRepo.Seed(
-		repository.Asset{ID: "ast_1", WorkspaceID: "ws_1", OriginalFilename: "a.jpg", MimeType: "image/jpeg"},
-		repository.Asset{ID: "ast_2", WorkspaceID: "ws_1", OriginalFilename: "b.jpg", MimeType: "image/jpeg"},
-	)
-	svc := service.NewCollectionService(repo, assetRepo)
+	svc := newCollectionSvc(t) // ast_1 and ast_2 live in ws_1
 
 	col, _ := svc.Create(context.Background(), "ws_1", service.CreateCollectionParams{Name: "All", CreatedBy: "u1"})
 	svc.AddAsset(context.Background(), "ws_1", col.ID, "ast_1")
@@ -248,5 +275,55 @@ func TestCollectionService_ListAssets_CollectionNotFound(t *testing.T) {
 	_, err := svc.ListAssets(context.Background(), "ws_1", "col_nope")
 	if !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+}
+
+// Deleting a collection removes its membership rows (ON DELETE CASCADE).
+func TestCollectionService_Delete_RemovesMembership(t *testing.T) {
+	t.Parallel()
+	svc, env := newCollectionSvcEnv(t)
+	ctx := context.Background()
+	col, err := svc.Create(ctx, "ws_1", service.CreateCollectionParams{Name: "C", CreatedBy: "u1"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err = svc.AddAsset(ctx, "ws_1", col.ID, "ast_1"); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if err = svc.Delete(ctx, "ws_1", col.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	ids, err := env.st.Collection.ListAssetIDs(ctx, col.ID)
+	if err != nil {
+		t.Fatalf("list asset ids: %v", err)
+	}
+	if len(ids) != 0 {
+		t.Errorf("membership rows left after collection delete: %v", ids)
+	}
+}
+
+// Deleting an asset drops it from every collection (ON DELETE CASCADE).
+func TestCollectionService_AssetDelete_LeavesCollection(t *testing.T) {
+	t.Parallel()
+	svc, env := newCollectionSvcEnv(t)
+	ctx := context.Background()
+	col, err := svc.Create(ctx, "ws_1", service.CreateCollectionParams{Name: "C", CreatedBy: "u1"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	for _, id := range []string{"ast_1", "ast_2"} {
+		if err = svc.AddAsset(ctx, "ws_1", col.ID, id); err != nil {
+			t.Fatalf("add %s: %v", id, err)
+		}
+	}
+	if _, err = env.d.Writer.ExecContext(ctx, `DELETE FROM assets WHERE id = 'ast_1'`); err != nil {
+		t.Fatalf("delete asset: %v", err)
+	}
+	ids, err := env.st.Collection.ListAssetIDs(ctx, col.ID)
+	if err != nil {
+		t.Fatalf("list asset ids: %v", err)
+	}
+	if len(ids) != 1 || ids[0] != "ast_2" {
+		t.Errorf("collection members: got %v, want [ast_2]", ids)
 	}
 }

@@ -12,8 +12,9 @@ import (
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
 	"damask/server/internal/queue"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	reposqlc "damask/server/internal/repository/sqlc"
+	"damask/server/internal/testdb"
+	"damask/server/internal/testdb/fx"
 )
 
 type swapActionsStub struct {
@@ -39,25 +40,23 @@ var variantBytesHash = func() string {
 
 func newSwapService(
 	t *testing.T,
-	variant repository.Variant,
+	variant fx.VariantOpts,
 	actions *swapActionsStub,
 ) (VariantService, *variantAuditSpy) {
 	t.Helper()
-	currentVersionID := "ver_cur"
-	assetRepo := memory.NewAssetRepo()
-	assetRepo.Seed(repository.Asset{
-		ID:               "ast_1",
-		WorkspaceID:      "ws_1",
-		OriginalFilename: "source.jpg",
-		CurrentVersionID: &currentVersionID,
+	d := testdb.New(t)
+	ws := fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1"})
+	fx.Asset(t, d, fx.AssetOpts{ID: "ast_1", WorkspaceID: ws.ID, OriginalFilename: "source.jpg"})
+	fx.Version(t, d, fx.VersionOpts{ID: "ver_cur", AssetID: "ast_1", WorkspaceID: ws.ID, VersionNum: 2})
+	fx.Version(t, d, fx.VersionOpts{
+		ID: "ver_old", AssetID: "ast_1", WorkspaceID: ws.ID, VersionNum: 1, NotCurrent: true,
 	})
-	varRepo := memory.NewRealVariantRepo()
 	variant.ID = "var_1"
-	variant.WorkspaceID = "ws_1"
-	varRepo.Seed(variant)
+	variant.WorkspaceID = ws.ID
+	fx.Variant(t, d, variant)
 
 	spy := &variantAuditSpy{}
-	svc := NewVariantServiceWithDeps(varRepo, assetRepo, nil, spy, VariantServiceDeps{
+	svc := NewVariantServiceWithDeps(reposqlc.NewVariantRepo(d), reposqlc.NewAssetRepo(d), nil, spy, VariantServiceDeps{
 		Actions: actions,
 		Queue:   promoteQueueStub{},
 		Storage: promoteStorageStub{content: []byte("variant-bytes")},
@@ -73,8 +72,8 @@ func swapCtx() context.Context {
 func TestVariantService_SwapAsVersion_Success(t *testing.T) {
 	thumbKey := "variants/thumb.jpg"
 	actions := &swapActionsStub{currentHash: "different-hash"}
-	svc, spy := newSwapService(t, repository.Variant{
-		AssetVersionID:       "ver_cur",
+	svc, spy := newSwapService(t, fx.VariantOpts{
+		VersionID:            "ver_cur",
 		Type:                 queue.JobTypeImageResize,
 		StorageKey:           "variants/derived.jpg",
 		Size:                 ptrInt64(42),
@@ -107,22 +106,22 @@ func TestVariantService_SwapAsVersion_Success(t *testing.T) {
 func TestVariantService_SwapAsVersion_Rejections(t *testing.T) {
 	tests := []struct {
 		name        string
-		variant     repository.Variant
+		variant     fx.VariantOpts
 		currentHash string
 	}{
 		{
 			name:        "variant from a previous version",
-			variant:     repository.Variant{AssetVersionID: "ver_old", StorageKey: "variants/a.jpg"},
+			variant:     fx.VariantOpts{VersionID: "ver_old", StorageKey: "variants/a.jpg"},
 			currentHash: "different-hash",
 		},
 		{
 			name:        "variant output not ready",
-			variant:     repository.Variant{AssetVersionID: "ver_cur", StorageKey: ""},
+			variant:     fx.VariantOpts{VersionID: "ver_cur", Status: "pending"},
 			currentHash: "different-hash",
 		},
 		{
 			name:        "identical to current file",
-			variant:     repository.Variant{AssetVersionID: "ver_cur", StorageKey: "variants/same.jpg"},
+			variant:     fx.VariantOpts{VersionID: "ver_cur", StorageKey: "variants/same.jpg"},
 			currentHash: variantBytesHash,
 		},
 	}

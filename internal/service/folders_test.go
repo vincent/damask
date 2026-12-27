@@ -5,16 +5,29 @@ import (
 	"errors"
 	"testing"
 
+	"damask/server/internal/app"
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
+	"damask/server/internal/db"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
+	"damask/server/internal/testdb/stores"
 )
 
-func newFolderSvc(t *testing.T) (service.FolderService, *memory.FolderRepo) {
+// folderEnv is the real database behind a folder service, with the workspace
+// and projects the tests below refer to by ID.
+type folderEnv struct {
+	d  *db.DB
+	st app.Stores
+}
+
+func newFolderSvc(t *testing.T) (service.FolderService, folderEnv) {
 	t.Helper()
-	repo := memory.NewRealFolderRepo()
-	return service.NewFolderService(repo), repo
+	d, st := stores.New(t)
+	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_1"})
+	for _, id := range []string{"proj_1", "proj_2", "proj_OTHER", "p1"} {
+		fx.Project(t, d, fx.ProjectOpts{ID: id, WorkspaceID: "ws_1"})
+	}
+	return service.NewFolderService(st.Folder), folderEnv{d: d, st: st}
 }
 
 // --- Create ---
@@ -61,11 +74,12 @@ func TestFolderService_Create_ParentNotFound(t *testing.T) {
 
 func TestFolderService_Create_MaxDepth(t *testing.T) {
 	t.Parallel()
-	svc, repo := newFolderSvc(t)
+	svc, env := newFolderSvc(t)
 	parentID := "parent_1"
 	grandparentID := "grand_1"
 	// parent_1 itself has a parent (grandparent), so creating a child under parent_1 exceeds depth 2
-	repo.Seed(repository.Folder{
+	fx.Folder(t, env.d, fx.FolderOpts{ID: grandparentID, WorkspaceID: "ws_1", ProjectID: "proj_1", Name: "Level1"})
+	fx.Folder(t, env.d, fx.FolderOpts{
 		ID:          parentID,
 		WorkspaceID: "ws_1",
 		ProjectID:   "proj_1",
@@ -83,8 +97,8 @@ func TestFolderService_Create_MaxDepth(t *testing.T) {
 
 func TestFolderService_Create_ParentDifferentProject(t *testing.T) {
 	t.Parallel()
-	svc, repo := newFolderSvc(t)
-	repo.Seed(repository.Folder{
+	svc, env := newFolderSvc(t)
+	fx.Folder(t, env.d, fx.FolderOpts{
 		ID:          "parent_1",
 		WorkspaceID: "ws_1",
 		ProjectID:   "proj_OTHER",
@@ -132,8 +146,8 @@ func TestFolderService_Get_NotFound(t *testing.T) {
 
 func TestFolderService_Update_EmptyName(t *testing.T) {
 	t.Parallel()
-	svc, repo := newFolderSvc(t)
-	repo.Seed(repository.Folder{ID: "f1", WorkspaceID: "ws_1", ProjectID: "p1", Name: "Original"})
+	svc, env := newFolderSvc(t)
+	fx.Folder(t, env.d, fx.FolderOpts{ID: "f1", WorkspaceID: "ws_1", ProjectID: "p1", Name: "Original"})
 	empty := ""
 	_, err := svc.Update(context.Background(), "ws_1", "f1", service.UpdateFolderParams{Name: &empty})
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -143,8 +157,8 @@ func TestFolderService_Update_EmptyName(t *testing.T) {
 
 func TestFolderService_Update_OK(t *testing.T) {
 	t.Parallel()
-	svc, repo := newFolderSvc(t)
-	repo.Seed(repository.Folder{ID: "f1", WorkspaceID: "ws_1", ProjectID: "p1", Name: "Old"})
+	svc, env := newFolderSvc(t)
+	fx.Folder(t, env.d, fx.FolderOpts{ID: "f1", WorkspaceID: "ws_1", ProjectID: "p1", Name: "Old"})
 	newName := "New"
 	dto, err := svc.Update(context.Background(), "ws_1", "f1", service.UpdateFolderParams{Name: &newName})
 	if err != nil {
@@ -155,32 +169,24 @@ func TestFolderService_Update_OK(t *testing.T) {
 	}
 }
 
-// folderNullifySpyRepo wraps RealFolderRepo and records whether NullifyAssets was called.
-type folderNullifySpyRepo struct {
-	*memory.FolderRepo
-
-	nullifyCalled bool
-}
-
-func (r *folderNullifySpyRepo) NullifyAssets(_ context.Context, _, _ string) error {
-	r.nullifyCalled = true
-	return nil
-}
-
 // --- Delete ---
 
 func TestFolderService_Delete_NullifiesAssets(t *testing.T) {
 	t.Parallel()
-	inner := memory.NewRealFolderRepo()
-	spy := &folderNullifySpyRepo{FolderRepo: inner}
-	svc := service.NewFolderService(spy)
-	inner.Seed(repository.Folder{ID: "f1", WorkspaceID: "ws_1", ProjectID: "p1", Name: "ToDelete"})
+	svc, env := newFolderSvc(t)
+	fx.Folder(t, env.d, fx.FolderOpts{ID: "f1", WorkspaceID: "ws_1", ProjectID: "p1", Name: "ToDelete"})
+	f1 := "f1"
+	a := fx.Asset(t, env.d, fx.AssetOpts{WorkspaceID: "ws_1", FolderID: &f1})
 
 	if err := svc.Delete(context.Background(), "ws_1", "f1"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !spy.nullifyCalled {
-		t.Error("expected NullifyAssets to be called before folder deletion")
+	got, err := env.st.Asset.GetByID(context.Background(), "ws_1", a.ID)
+	if err != nil {
+		t.Fatalf("asset should survive folder deletion: %v", err)
+	}
+	if got.FolderID != nil {
+		t.Errorf("FolderID: got %q, want nil (assets are unlinked, not deleted)", *got.FolderID)
 	}
 }
 
@@ -195,11 +201,13 @@ func TestFolderService_Delete_NotFound(t *testing.T) {
 
 func TestFolderService_Delete_CascadesChildren(t *testing.T) {
 	t.Parallel()
-	svc, repo := newFolderSvc(t)
+	svc, env := newFolderSvc(t)
 	parentID := "parent_1"
-	repo.Seed(
-		repository.Folder{ID: parentID, WorkspaceID: "ws_1", ProjectID: "p1", Name: "Parent"},
-		repository.Folder{ID: "child_1", WorkspaceID: "ws_1", ProjectID: "p1", ParentID: &parentID, Name: "Child"},
+	fx.Folder(t, env.d, fx.FolderOpts{ID: parentID, WorkspaceID: "ws_1", ProjectID: "p1", Name: "Parent"})
+	fx.Folder(
+		t,
+		env.d,
+		fx.FolderOpts{ID: "child_1", WorkspaceID: "ws_1", ProjectID: "p1", ParentID: &parentID, Name: "Child"},
 	)
 	if err := svc.Delete(context.Background(), "ws_1", parentID); err != nil {
 		t.Fatalf("unexpected error: %v", err)

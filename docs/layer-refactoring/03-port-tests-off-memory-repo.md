@@ -54,9 +54,9 @@ Numbers measured on `main`: files importing `repository/memory` and `.Seed(` lin
 
 | Order | Scope                                                                                                  | Test files | Seed sites | Status |
 | ----- | ------------------------------------------------------------------------------------------------------ | ---------- | ---------- | ------ |
-| 1     | `service`: tags                                                                                        | 1          | 1          | [ ]    |
-| 2     | `service`: projects (9), folders (6), collections (2)                                                  | 3          | 17         | [ ]    |
-| 3     | `service`: assets (26), versions (12), variants (22), variants_actions (2), variants_swap (2), stack (9), duplicates (12), watermark (4), embed_tokens (4), embed_tokens_variants (1) | 10 | 94 | [ ]    |
+| 1     | `service`: tags                                                                                        | 1          | 1          | [x] (Phase 2 template) |
+| 2     | `service`: projects (9), folders (6), collections (2)                                                  | 3          | 17         | [x]    |
+| 3     | `service`: assets (26), versions (12), variants (22), variants_actions (2), variants_swap (2), stack (9), duplicates (12), watermark (4), embed_tokens (4), embed_tokens_variants (1) | 10 | 94 | [x]    |
 | 4     | `workflow`: executor, executor_continuation, nodes_http_request, trigger_depth                         | 4          | 11         | [ ]    |
 | 5     | `jobs`: continuation_internal, workflow_http_request_internal, media_tags                              | 3          | 5          | [ ]    |
 | 6     | `service`: workflows (39), workspace (22), users (14), users_avatar (5), auto_tag (5), workspace_imagerouter (1), ingress (1), shares_public (1) | 8 | 88 | [ ]    |

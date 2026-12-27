@@ -8,47 +8,37 @@ import (
 	"time"
 
 	"damask/server/internal/apperr"
-	"damask/server/internal/repository"
-	"damask/server/internal/repository/memory"
 	"damask/server/internal/service"
+	"damask/server/internal/testdb/fx"
 	"damask/server/internal/variantkey"
 )
 
 func TestEmbedVariants_ListAndResolve(t *testing.T) {
 	ctx := context.Background()
-	tokens := memory.NewEmbedTokenRepo()
-	assets := memory.NewAssetRepo()
-	versions := memory.NewRealVersionRepo()
-	variants := memory.NewRealVariantRepo()
-	svc := service.NewEmbedTokenService(tokens, assets, versions, variants, embedTestBaseURL)
-	seedEmbedAsset(assets, versions)
+	svc, env := newEmbedTokenSvc(t)
+	seedEmbedAsset(t, env)
 
 	currentVersion := embedTestAssetID + "_v1"
 	params := `{"width":800,"format":"webp"}`
+	// A non-current version of the same asset; its variants are never embedded.
+	fx.Version(t, env.d, fx.VersionOpts{
+		ID: "old_version", AssetID: embedTestAssetID, WorkspaceID: embedTestWorkspaceID,
+		VersionNum: 2, NotCurrent: true,
+	})
+	// Explicit, distinct created_at values (created_at has one-second
+	// resolution) keep the listing order of the variants deterministic.
 	now := time.Now()
-	variants.Seed(
-		repository.Variant{
-			ID: "var_web", WorkspaceID: embedTestWorkspaceID, AssetVersionID: currentVersion,
-			Type: "image_resize", TransformParams: &params, StorageKey: "k/web.webp",
-			Status: "ready", ContentHash: "hash_web", CreatedAt: now,
-		},
-		repository.Variant{
-			ID: "var_pending", WorkspaceID: embedTestWorkspaceID, AssetVersionID: currentVersion,
-			Type: "image_convert", StorageKey: "k/pending.png", Status: "processing", CreatedAt: now,
-		},
-		repository.Variant{
-			ID: "var_old", WorkspaceID: embedTestWorkspaceID, AssetVersionID: "old_version",
-			Type: "image_crop", StorageKey: "k/old.jpg", Status: "ready", CreatedAt: now,
-		},
-		repository.Variant{
-			ID: "var_manual_a", WorkspaceID: embedTestWorkspaceID, AssetVersionID: currentVersion,
-			Type: "manual", StorageKey: "k/a.png", Status: "ready", CreatedAt: now.Add(time.Second),
-		},
-		repository.Variant{
-			ID: "var_manual_b", WorkspaceID: embedTestWorkspaceID, AssetVersionID: currentVersion,
-			Type: "manual", StorageKey: "k/b.png", Status: "ready", CreatedAt: now.Add(2 * time.Second),
-		},
-	)
+	mk := func(id, version, typ string, tp *string, key, status, hash string, at time.Time) {
+		fx.Variant(t, env.d, fx.VariantOpts{
+			ID: id, VersionID: version, WorkspaceID: embedTestWorkspaceID, Type: typ,
+			TransformParams: tp, StorageKey: key, Status: status, ContentHash: hash, CreatedAt: at,
+		})
+	}
+	mk("var_web", currentVersion, "image_resize", &params, "k/web.webp", "ready", "hash_web", now)
+	mk("var_pending", currentVersion, "image_convert", nil, "k/pending.png", "processing", "", now)
+	mk("var_old", "old_version", "image_crop", nil, "k/old.jpg", "ready", "", now)
+	mk("var_manual_a", currentVersion, "manual", nil, "k/a.png", "ready", "", now.Add(time.Second))
+	mk("var_manual_b", currentVersion, "manual", nil, "k/b.png", "ready", "", now.Add(2*time.Second))
 
 	dto, err := svc.GetOrCreate(ctx, embedTestWorkspaceID, embedTestAssetID, "usr_1")
 	if err != nil {
