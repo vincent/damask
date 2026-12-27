@@ -446,9 +446,9 @@ func TestUserService_ClearAvatar(t *testing.T) {
 
 // --- DeleteAccount ---
 
-// seedUserForDelete adds a user with password "secret" as a member of an
+// seedUserForDelete adds a user with password "secret" as an owner of an
 // existing workspace.
-func seedUserForDelete(t *testing.T, d *db.DB, userID, wsID, role string) {
+func seedUserForDelete(t *testing.T, d *db.DB, userID, wsID string) {
 	t.Helper()
 	fx.User(t, d, fx.UserOpts{
 		ID:           userID,
@@ -457,14 +457,14 @@ func seedUserForDelete(t *testing.T, d *db.DB, userID, wsID, role string) {
 		AuthMethods:  `["password"]`,
 		Name:         userID,
 	})
-	fx.Member(t, d, fx.MemberOpts{WorkspaceID: wsID, UserID: userID, Role: role})
+	fx.Member(t, d, fx.MemberOpts{WorkspaceID: wsID, UserID: userID, Role: "owner"})
 }
 
 func TestUserService_DeleteAccount_SoleOwner(t *testing.T) {
 	t.Parallel()
 	svc, d, _, _ := newUserSvc(t)
 	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_sole"})
-	seedUserForDelete(t, d, "u_sole", "ws_sole", "owner")
+	seedUserForDelete(t, d, "u_sole", "ws_sole")
 
 	err := svc.DeleteAccount(context.Background(), "u_sole", "secret", false)
 	if !errors.Is(err, apperr.ErrInvalidInput) {
@@ -476,8 +476,8 @@ func TestUserService_DeleteAccount_WithSecondOwner(t *testing.T) {
 	t.Parallel()
 	svc, d, st, _ := newUserSvc(t)
 	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_multi"})
-	seedUserForDelete(t, d, "u_del", "ws_multi", "owner")
-	seedUserForDelete(t, d, "u_other", "ws_multi", "owner")
+	seedUserForDelete(t, d, "u_del", "ws_multi")
+	seedUserForDelete(t, d, "u_other", "ws_multi")
 
 	err := svc.DeleteAccount(context.Background(), "u_del", "secret", false)
 	if err != nil {
@@ -501,8 +501,8 @@ func TestUserService_DeleteAccount_HardDelete(t *testing.T) {
 	t.Parallel()
 	svc, d, st, _ := newUserSvc(t)
 	fx.Workspace(t, d, fx.WorkspaceOpts{ID: "ws_multi"})
-	seedUserForDelete(t, d, "u_del", "ws_multi", "owner")
-	seedUserForDelete(t, d, "u_other", "ws_multi", "owner")
+	seedUserForDelete(t, d, "u_del", "ws_multi")
+	seedUserForDelete(t, d, "u_other", "ws_multi")
 
 	if err := svc.DeleteAccount(context.Background(), "u_del", "secret", true); err != nil {
 		t.Fatalf("unexpected error: %v", err)
