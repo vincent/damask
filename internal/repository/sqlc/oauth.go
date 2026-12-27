@@ -11,16 +11,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type oauthRepo struct {
+// OAuthRepo handles persistence for oauth_connections rows.
+type OAuthRepo struct {
 	d *db.DB
 }
 
-// NewOAuthRepo returns a repository.OAuthConnectionRepository backed by sqlc-generated queries.
-func NewOAuthRepo(d *db.DB) repository.OAuthConnectionRepository {
-	return &oauthRepo{d: d}
+// NewOAuthRepo returns an OAuthRepo backed by sqlc-generated queries.
+func NewOAuthRepo(d *db.DB) *OAuthRepo {
+	return &OAuthRepo{d: d}
 }
 
-func (r *oauthRepo) List(ctx context.Context, workspaceID string) ([]repository.OAuthConnection, error) {
+func (r *OAuthRepo) List(ctx context.Context, workspaceID string) ([]repository.OAuthConnection, error) {
 	rows, err := r.d.RQ.ListOAuthConnectionsByWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -32,7 +33,7 @@ func (r *oauthRepo) List(ctx context.Context, workspaceID string) ([]repository.
 	return out, nil
 }
 
-func (r *oauthRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.OAuthConnection, error) {
+func (r *OAuthRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.OAuthConnection, error) {
 	row, err := r.d.RQ.GetOAuthConnectionByID(ctx, dbgen.GetOAuthConnectionByIDParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -46,7 +47,7 @@ func (r *oauthRepo) GetByID(ctx context.Context, workspaceID, id string) (reposi
 	return toOAuthConnection(row), nil
 }
 
-func (r *oauthRepo) GetByProviderUserID(
+func (r *OAuthRepo) GetByProviderUserID(
 	ctx context.Context,
 	workspaceID, provider, providerUserID string,
 ) (repository.OAuthConnection, error) {
@@ -64,7 +65,7 @@ func (r *oauthRepo) GetByProviderUserID(
 	return toOAuthConnection(row), nil
 }
 
-func (r *oauthRepo) Create(ctx context.Context, c repository.OAuthConnection) error {
+func (r *OAuthRepo) Create(ctx context.Context, c repository.OAuthConnection) error {
 	_, err := r.d.WQ.CreateOAuthConnection(ctx, dbgen.CreateOAuthConnectionParams{
 		ID:             c.ID,
 		WorkspaceID:    c.WorkspaceID,
@@ -80,7 +81,7 @@ func (r *oauthRepo) Create(ctx context.Context, c repository.OAuthConnection) er
 	return err
 }
 
-func (r *oauthRepo) UpdateTokens(
+func (r *OAuthRepo) UpdateTokens(
 	ctx context.Context,
 	id, accessToken string,
 	refreshToken *string,
@@ -95,7 +96,7 @@ func (r *oauthRepo) UpdateTokens(
 	return err
 }
 
-func (r *oauthRepo) UpdateTokensAndScopes(
+func (r *OAuthRepo) UpdateTokensAndScopes(
 	ctx context.Context,
 	id, accessToken string,
 	refreshToken *string,
@@ -112,7 +113,7 @@ func (r *oauthRepo) UpdateTokensAndScopes(
 	return err
 }
 
-func (r *oauthRepo) Delete(ctx context.Context, workspaceID, id string) error {
+func (r *OAuthRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteOAuthConnection(ctx, dbgen.DeleteOAuthConnectionParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
