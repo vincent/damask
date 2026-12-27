@@ -55,7 +55,7 @@ type VersionDTO struct {
 
 type versionService struct {
 	versions   *reposqlc.VersionRepo
-	assets     repository.AssetRepository
+	assets     *reposqlc.AssetRepo
 	storage    storage.Storage
 	queue      queue.JobQueue
 	media      *ingest.Registry
@@ -67,7 +67,7 @@ type versionService struct {
 }
 
 type VersionServiceDeps struct {
-	Assets     repository.AssetRepository
+	Assets     *reposqlc.AssetRepo
 	Storage    storage.Storage
 	Queue      queue.JobQueue
 	Media      *ingest.Registry

@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"damask/server/internal/assetio"
-	"damask/server/internal/repository"
 	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 )
@@ -44,7 +43,7 @@ type DuplicateConflictError = assetio.DuplicateConflictError
 
 type duplicateServiceImpl struct {
 	versions   *reposqlc.VersionRepo
-	assets     repository.AssetRepository
+	assets     *reposqlc.AssetRepo
 	workspaces *reposqlc.WorkspaceRepo
 	stor       storage.Storage
 }
@@ -52,7 +51,7 @@ type duplicateServiceImpl struct {
 // NewDuplicateService returns a DuplicateService backed by the given dependencies.
 func NewDuplicateService(
 	versions *reposqlc.VersionRepo,
-	assets repository.AssetRepository,
+	assets *reposqlc.AssetRepo,
 	workspaces *reposqlc.WorkspaceRepo,
 	stor storage.Storage,
 ) DuplicateService {

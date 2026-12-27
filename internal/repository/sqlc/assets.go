@@ -19,16 +19,17 @@ import (
 	"damask/server/internal/repository"
 )
 
-type assetRepo struct {
+// AssetRepo handles persistence for Asset records.
+type AssetRepo struct {
 	d *db.DB
 }
 
-// NewAssetRepo returns a repository.AssetRepository backed by sqlc-generated queries.
-func NewAssetRepo(d *db.DB) repository.AssetRepository {
-	return &assetRepo{d: d}
+// NewAssetRepo returns an AssetRepo backed by sqlc-generated queries.
+func NewAssetRepo(d *db.DB) *AssetRepo {
+	return &AssetRepo{d: d}
 }
 
-func (r *assetRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Asset, error) {
+func (r *AssetRepo) GetByID(ctx context.Context, workspaceID, id string) (repository.Asset, error) {
 	row, err := r.d.RQ.GetAssetByID(ctx, dbgen.GetAssetByIDParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -42,7 +43,7 @@ func (r *assetRepo) GetByID(ctx context.Context, workspaceID, id string) (reposi
 	return toAsset(row), nil
 }
 
-func (r *assetRepo) List(ctx context.Context, p repository.ListAssetsParams) ([]repository.Asset, error) {
+func (r *AssetRepo) List(ctx context.Context, p repository.ListAssetsParams) ([]repository.Asset, error) {
 	var joins []string
 	var where []string
 	var args []any
@@ -281,7 +282,7 @@ func buildOrderByClause(
 	}
 }
 
-func (r *assetRepo) Create(ctx context.Context, params repository.CreateAssetParams) (repository.Asset, error) {
+func (r *AssetRepo) Create(ctx context.Context, params repository.CreateAssetParams) (repository.Asset, error) {
 	row, err := r.d.WQ.CreateAsset(ctx, dbgen.CreateAssetParams{
 		ID:               params.ID,
 		WorkspaceID:      params.WorkspaceID,
@@ -304,7 +305,7 @@ func (r *assetRepo) Create(ctx context.Context, params repository.CreateAssetPar
 // Update applies whichever optional fields are set in params.
 // The repository makes individual sqlc calls per updated field because sqlc
 // generates separate update queries rather than a single partial-update query.
-func (r *assetRepo) Update(ctx context.Context, params repository.UpdateAssetParams) (repository.Asset, error) {
+func (r *AssetRepo) Update(ctx context.Context, params repository.UpdateAssetParams) (repository.Asset, error) {
 	if params.OriginalFilename != nil {
 		if err := r.d.WQ.UpdateAssetName(ctx, dbgen.UpdateAssetNameParams{
 			ID:               params.ID,
@@ -363,14 +364,15 @@ func (r *assetRepo) Update(ctx context.Context, params repository.UpdateAssetPar
 	return r.GetByID(ctx, params.WorkspaceID, params.ID)
 }
 
-func (r *assetRepo) SoftDelete(ctx context.Context, workspaceID, id string) error {
+func (r *AssetRepo) SoftDelete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteAsset(ctx, dbgen.DeleteAssetParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
 	})
 }
 
-func (r *assetRepo) IsProjectCover(ctx context.Context, workspaceID, assetID string) (bool, error) {
+// IsProjectCover reports whether the asset is set as the cover of any project.
+func (r *AssetRepo) IsProjectCover(ctx context.Context, workspaceID, assetID string) (bool, error) {
 	_, err := r.d.RQ.GetProjectByCoverAsset(ctx, dbgen.GetProjectByCoverAssetParams{
 		CoverAssetID: &assetID,
 		WorkspaceID:  workspaceID,
@@ -384,7 +386,8 @@ func (r *assetRepo) IsProjectCover(ctx context.Context, workspaceID, assetID str
 	return false, err
 }
 
-func (r *assetRepo) IsWorkspaceIcon(ctx context.Context, workspaceID, assetID string) (bool, error) {
+// IsWorkspaceIcon reports whether the asset is set as the workspace icon.
+func (r *AssetRepo) IsWorkspaceIcon(ctx context.Context, workspaceID, assetID string) (bool, error) {
 	_, err := r.d.RQ.GetWorkspaceByIconAsset(ctx, dbgen.GetWorkspaceByIconAssetParams{
 		IconAssetID: &assetID,
 		ID:          workspaceID,
@@ -398,7 +401,8 @@ func (r *assetRepo) IsWorkspaceIcon(ctx context.Context, workspaceID, assetID st
 	return false, err
 }
 
-func (r *assetRepo) CountByIDs(ctx context.Context, workspaceID string, ids []string) (int64, error) {
+// CountByIDs returns how many of the given IDs belong to the workspace.
+func (r *AssetRepo) CountByIDs(ctx context.Context, workspaceID string, ids []string) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
@@ -414,7 +418,8 @@ func (r *assetRepo) CountByIDs(ctx context.Context, workspaceID string, ids []st
 	return count, row.Scan(&count)
 }
 
-func (r *assetRepo) RefreshFTS(ctx context.Context, assetID string) error {
+// RefreshFTS rebuilds the FTS5 index entry for the asset, including its text field values.
+func (r *AssetRepo) RefreshFTS(ctx context.Context, assetID string) error {
 	var originalFilename string
 	row := r.d.W().QueryRowContext(ctx, `SELECT original_filename FROM assets WHERE id = ?`, assetID)
 	if err := row.Scan(&originalFilename); err != nil {
@@ -461,7 +466,8 @@ func (r *assetRepo) RefreshFTS(ctx context.Context, assetID string) error {
 	return nil
 }
 
-func (r *assetRepo) ListByFields(
+// ListByFields returns assets matching the given field filters (JOIN-per-filter pattern).
+func (r *AssetRepo) ListByFields(
 	ctx context.Context,
 	params repository.ListAssetsByFieldsParams,
 ) ([]repository.Asset, error) {
@@ -647,7 +653,8 @@ func toAsset(a dbgen.Asset) repository.Asset {
 	}
 }
 
-func (r *assetRepo) CollectStorageKeys(
+// CollectStorageKeys returns all storage keys (asset + versions + variants) for an asset.
+func (r *AssetRepo) CollectStorageKeys(
 	ctx context.Context,
 	workspaceID, assetID string,
 ) (repository.AssetStorageKeys, error) {
@@ -703,16 +710,19 @@ func (r *assetRepo) CollectStorageKeys(
 	return out, nil
 }
 
-func (r *assetRepo) HardDelete(ctx context.Context, workspaceID, assetID string) error {
+// HardDelete permanently deletes the asset DB row (assumes storage cleanup is done by caller).
+func (r *AssetRepo) HardDelete(ctx context.Context, workspaceID, assetID string) error {
 	_ = r.d.WQ.DeleteTextFTSByAsset(ctx, assetID)
 	return r.d.WQ.DeleteAsset(ctx, dbgen.DeleteAssetParams{ID: assetID, WorkspaceID: workspaceID})
 }
 
-func (r *assetRepo) CountVersionsByAsset(ctx context.Context, assetID string) (int64, error) {
+// CountVersionsByAsset returns the number of non-deleted versions for an asset.
+func (r *AssetRepo) CountVersionsByAsset(ctx context.Context, assetID string) (int64, error) {
 	return r.d.RQ.CountVersionsForAsset(ctx, assetID)
 }
 
-func (r *assetRepo) CountVariantsByCurrentVersion(ctx context.Context, assetID string) (int64, error) {
+// CountVariantsByCurrentVersion returns the number of variants on the asset's current version.
+func (r *AssetRepo) CountVariantsByCurrentVersion(ctx context.Context, assetID string) (int64, error) {
 	var currentVersionID string
 	err := r.d.R().QueryRowContext(ctx,
 		`SELECT COALESCE(current_version_id, '') FROM assets WHERE id = ?`, assetID,
@@ -723,7 +733,8 @@ func (r *assetRepo) CountVariantsByCurrentVersion(ctx context.Context, assetID s
 	return r.d.RQ.CountVariantsByVersion(ctx, currentVersionID)
 }
 
-func (r *assetRepo) IsRebuildingVariants(ctx context.Context, versionID string) (bool, error) {
+// IsRebuildingVariants reports whether a rebuild_variants job is pending/processing for the given version.
+func (r *AssetRepo) IsRebuildingVariants(ctx context.Context, versionID string) (bool, error) {
 	var count int64
 	err := r.d.R().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM jobs
@@ -738,7 +749,8 @@ func (r *assetRepo) IsRebuildingVariants(ctx context.Context, versionID string) 
 	return count > 0, nil
 }
 
-func (r *assetRepo) ListComments(ctx context.Context, assetID string) ([]repository.AssetComment, error) {
+// ListComments returns all share comments posted on the asset.
+func (r *AssetRepo) ListComments(ctx context.Context, assetID string) ([]repository.AssetComment, error) {
 	rows, err := r.d.RQ.ListCommentsOnAsset(ctx, assetID)
 	if err != nil {
 		return nil, err
@@ -759,7 +771,8 @@ func (r *assetRepo) ListComments(ctx context.Context, assetID string) ([]reposit
 	return out, nil
 }
 
-func (r *assetRepo) SetProject(ctx context.Context, workspaceID, assetID string, projectID *string) error {
+// SetProject assigns or clears the project for an asset (projectID = nil clears it).
+func (r *AssetRepo) SetProject(ctx context.Context, workspaceID, assetID string, projectID *string) error {
 	return r.d.WQ.UpdateAssetProject(ctx, dbgen.UpdateAssetProjectParams{
 		ID:          assetID,
 		WorkspaceID: workspaceID,
@@ -767,7 +780,9 @@ func (r *assetRepo) SetProject(ctx context.Context, workspaceID, assetID string,
 	})
 }
 
-func (r *assetRepo) FindWatermarkInFolder(ctx context.Context, workspaceID, folderID string) (repository.Asset, error) {
+// FindWatermarkInFolder returns the oldest asset in folderID whose filename contains
+// "watermark" (case-insensitive), or ErrNotFound.
+func (r *AssetRepo) FindWatermarkInFolder(ctx context.Context, workspaceID, folderID string) (repository.Asset, error) {
 	row, err := r.d.RQ.FindWatermarkAssetInFolder(ctx, dbgen.FindWatermarkAssetInFolderParams{
 		WorkspaceID: workspaceID,
 		FolderID:    &folderID,
@@ -781,7 +796,8 @@ func (r *assetRepo) FindWatermarkInFolder(ctx context.Context, workspaceID, fold
 	return toAsset(row), nil
 }
 
-func (r *assetRepo) FindWatermarkInProject(
+// FindWatermarkInProject returns the oldest such asset anywhere in projectID's folders.
+func (r *AssetRepo) FindWatermarkInProject(
 	ctx context.Context,
 	workspaceID, projectID string,
 ) (repository.Asset, error) {
@@ -798,7 +814,8 @@ func (r *assetRepo) FindWatermarkInProject(
 	return toAsset(row), nil
 }
 
-func (r *assetRepo) FindWatermarkInWorkspace(ctx context.Context, workspaceID string) (repository.Asset, error) {
+// FindWatermarkInWorkspace returns the oldest such asset anywhere in the workspace.
+func (r *AssetRepo) FindWatermarkInWorkspace(ctx context.Context, workspaceID string) (repository.Asset, error) {
 	row, err := r.d.RQ.FindWatermarkAssetInWorkspace(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -809,16 +826,18 @@ func (r *assetRepo) FindWatermarkInWorkspace(ctx context.Context, workspaceID st
 	return toAsset(row), nil
 }
 
-func (r *assetRepo) BatchVersionCounts(ctx context.Context, assetIDs []string) (map[string]int64, error) {
+// BatchVersionCounts returns version counts keyed by asset ID.
+func (r *AssetRepo) BatchVersionCounts(ctx context.Context, assetIDs []string) (map[string]int64, error) {
 	return r.batchVersionCounts(ctx, assetIDs)
 }
 
-func (r *assetRepo) BatchVariantCounts(ctx context.Context, assetIDs []string) (map[string]int64, error) {
+// BatchVariantCounts returns variant counts (current version) keyed by asset ID.
+func (r *AssetRepo) BatchVariantCounts(ctx context.Context, assetIDs []string) (map[string]int64, error) {
 	return r.batchVariantCounts(ctx, assetIDs)
 }
 
 // batchVersionCounts returns version counts for a slice of asset IDs.
-func (r *assetRepo) batchVersionCounts(ctx context.Context, assetIDs []string) (map[string]int64, error) {
+func (r *AssetRepo) batchVersionCounts(ctx context.Context, assetIDs []string) (map[string]int64, error) {
 	query := fmt.Sprintf(
 		`SELECT asset_id, COUNT(*) FROM asset_versions WHERE deleted_at IS NULL AND asset_id IN (%s) GROUP BY asset_id`,
 		batchCountPlaceholders(assetIDs),
@@ -827,7 +846,7 @@ func (r *assetRepo) batchVersionCounts(ctx context.Context, assetIDs []string) (
 }
 
 // batchVariantCounts returns variant counts (on current version) for a slice of asset IDs.
-func (r *assetRepo) batchVariantCounts(ctx context.Context, assetIDs []string) (map[string]int64, error) {
+func (r *AssetRepo) batchVariantCounts(ctx context.Context, assetIDs []string) (map[string]int64, error) {
 	query := fmt.Sprintf(
 		`SELECT av.asset_id, COUNT(v.id)
 		   FROM asset_versions av
@@ -847,7 +866,7 @@ func batchCountPlaceholders(assetIDs []string) string {
 	return strings.Join(placeholders, ",")
 }
 
-func (r *assetRepo) batchCounts(ctx context.Context, assetIDs []string, query string) (map[string]int64, error) {
+func (r *AssetRepo) batchCounts(ctx context.Context, assetIDs []string, query string) (map[string]int64, error) {
 	counts := make(map[string]int64, len(assetIDs))
 	if len(assetIDs) == 0 {
 		return counts, nil

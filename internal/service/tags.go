@@ -69,14 +69,14 @@ func (p *PatchTagParams) Validate() error {
 
 type tagService struct {
 	tags     *reposqlc.TagRepo
-	assets   repository.AssetRepository
+	assets   *reposqlc.AssetRepo
 	audit    audit.Writer
 	triggers WorkflowTriggerPublisher
 	tx       Transactor
 }
 
 type TagServiceDeps struct {
-	Assets   repository.AssetRepository
+	Assets   *reposqlc.AssetRepo
 	Triggers WorkflowTriggerPublisher
 	// Tx runs multi-statement tag operations (DeleteMany, Merge) atomically;
 	// required for those.

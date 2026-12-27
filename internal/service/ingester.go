@@ -35,7 +35,7 @@ type AssetIngester interface {
 }
 
 type ingesterImpl struct {
-	assets     repository.AssetRepository
+	assets     *reposqlc.AssetRepo
 	versions   *reposqlc.VersionRepo
 	tx         Transactor
 	stor       storage.Storage
@@ -47,7 +47,7 @@ type ingesterImpl struct {
 
 // NewAssetIngester returns an AssetIngester backed by the given dependencies.
 func NewAssetIngester(
-	assets repository.AssetRepository,
+	assets *reposqlc.AssetRepo,
 	versions *reposqlc.VersionRepo,
 	tx Transactor,
 	stor storage.Storage,

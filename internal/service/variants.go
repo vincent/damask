@@ -78,7 +78,7 @@ type SharedVariantDTO struct {
 
 type variantService struct {
 	variants   *reposqlc.VariantRepo
-	assets     repository.AssetRepository
+	assets     *reposqlc.AssetRepo
 	workflows  *reposqlc.WorkflowRepo
 	tags       TagService
 	audit      audit.Writer
@@ -91,7 +91,7 @@ type variantService struct {
 // NewVariantService returns a VariantService.
 func NewVariantService(
 	variants *reposqlc.VariantRepo,
-	assets repository.AssetRepository,
+	assets *reposqlc.AssetRepo,
 	tags TagService,
 	aw audit.Writer,
 ) VariantService {
@@ -110,7 +110,7 @@ type VariantServiceDeps struct {
 // required by advanced variant actions such as promote and rerun.
 func NewVariantServiceWithDeps(
 	variants *reposqlc.VariantRepo,
-	assets repository.AssetRepository,
+	assets *reposqlc.AssetRepo,
 	tags TagService,
 	aw audit.Writer,
 	deps VariantServiceDeps,

@@ -59,13 +59,13 @@ func (p *UpdateCollectionParams) Validate() error {
 
 type collectionService struct {
 	collections *reposqlc.CollectionRepo
-	assets      repository.AssetRepository
+	assets      *reposqlc.AssetRepo
 }
 
 // NewCollectionService returns a CollectionService.
 func NewCollectionService(
 	collections *reposqlc.CollectionRepo,
-	assets repository.AssetRepository,
+	assets *reposqlc.AssetRepo,
 ) CollectionService {
 	return &collectionService{collections: collections, assets: assets}
 }
