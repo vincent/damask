@@ -114,7 +114,7 @@ LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');
 -- name: DeleteIngressLogEntry :exec
 DELETE FROM ingress_log WHERE id = ?;
 
--- Workspace-scoped variants for repository.IngressRepository (internal/repository/sqlc/ingress.go).
+-- Workspace-scoped variants for reposqlc.IngressRepo (internal/repository/sqlc/ingress.go).
 -- ListWorkspaceIngressLog above is already workspace-scoped and reused as-is.
 
 -- name: ListIngressSourceLogForWorkspace :many
@@ -167,7 +167,7 @@ SELECT * FROM ingress_rules WHERE id = ?;
 -- name: DeleteIngressRule :exec
 DELETE FROM ingress_rules WHERE id = ?;
 
--- Workspace-scoped variants for repository.IngressRepository (internal/repository/sqlc/ingress.go).
+-- Workspace-scoped variants for reposqlc.IngressRepo (internal/repository/sqlc/ingress.go).
 -- These enforce workspace_id filtering at the repository boundary; the queries above remain in
 -- use by internal/ingress/worker.go which resolves its source (and workspace) first.
 

@@ -72,7 +72,7 @@ type CreateIngressRuleForWorkspaceParams struct {
 	WorkspaceID string `json:"workspace_id"`
 }
 
-// Workspace-scoped variants for *reposqlc.IngressRepo (internal/repository/sqlc/ingress.go).
+// Workspace-scoped variants for reposqlc.IngressRepo (internal/repository/sqlc/ingress.go).
 // These enforce workspace_id filtering at the repository boundary; the queries above remain in
 // use by internal/ingress/worker.go which resolves its source (and workspace) first.
 func (q *Queries) CreateIngressRuleForWorkspace(ctx context.Context, arg CreateIngressRuleForWorkspaceParams) (IngressRule, error) {
@@ -653,7 +653,7 @@ type ListIngressSourceLogForWorkspaceParams struct {
 	Limit       int64  `json:"limit"`
 }
 
-// Workspace-scoped variants for *reposqlc.IngressRepo (internal/repository/sqlc/ingress.go).
+// Workspace-scoped variants for reposqlc.IngressRepo (internal/repository/sqlc/ingress.go).
 // ListWorkspaceIngressLog above is already workspace-scoped and reused as-is.
 func (q *Queries) ListIngressSourceLogForWorkspace(ctx context.Context, arg ListIngressSourceLogForWorkspaceParams) ([]IngressLog, error) {
 	rows, err := q.db.QueryContext(ctx, listIngressSourceLogForWorkspace,
