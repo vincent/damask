@@ -11,7 +11,6 @@ package fx
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -475,43 +474,50 @@ type EventOpts struct {
 	CreatedAt string
 }
 
-func insertEvent(t testing.TB, d *db.DB, table, entityCol string, o EventOpts, withType bool) {
+// The three event tables differ only in their entity column; the statements
+// are spelled out so no SQL is built by concatenation. An empty created_at
+// falls back to the column default.
+const (
+	insertAssetEventSQL = `INSERT INTO asset_events
+		(id, workspace_id, asset_id, user_id, actor_type, event_type, payload, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), datetime('now')))`
+	insertProjectEventSQL = `INSERT INTO project_events
+		(id, workspace_id, project_id, user_id, actor_type, event_type, payload, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), datetime('now')))`
+	insertWorkspaceEventSQL = `INSERT INTO workspace_events
+		(id, workspace_id, entity_id, user_id, actor_type, event_type, payload, created_at, entity_type)
+		VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), datetime('now')), ?)`
+)
+
+func insertEvent(t testing.TB, d *db.DB, query string, o EventOpts, withType bool) {
 	t.Helper()
 	if o.WorkspaceID == "" {
 		o.WorkspaceID = Workspace(t, d, WorkspaceOpts{}).ID
 	}
-	cols := []string{"id", "workspace_id", entityCol, "user_id", "actor_type", "event_type", "payload"}
 	args := []any{id(o.ID, "evt"), o.WorkspaceID, o.EntityID, o.UserID, orDefault(o.ActorType, "user"),
-		orDefault(o.EventType, "test_event"), orDefault(o.Payload, "{}")}
+		orDefault(o.EventType, "test_event"), orDefault(o.Payload, "{}"), o.CreatedAt}
 	if withType {
-		cols = append(cols, "entity_type")
 		args = append(args, o.EntityType)
 	}
-	if o.CreatedAt != "" {
-		cols = append(cols, "created_at")
-		args = append(args, o.CreatedAt)
-	}
-	marks := strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", ")
-	q := "INSERT INTO " + table + " (" + strings.Join(cols, ", ") + ") VALUES (" + marks + ")"
-	if _, err := d.Writer.ExecContext(t.Context(), q, args...); err != nil {
-		t.Fatalf("fx.%s: %v", table, err)
+	if _, err := d.Writer.ExecContext(t.Context(), query, args...); err != nil {
+		t.Fatalf("fx event insert: %v", err)
 	}
 }
 
 // AssetEvent inserts an asset_events row (EntityID is the asset).
 func AssetEvent(t testing.TB, d *db.DB, o EventOpts) {
 	t.Helper()
-	insertEvent(t, d, "asset_events", "asset_id", o, false)
+	insertEvent(t, d, insertAssetEventSQL, o, false)
 }
 
 // ProjectEvent inserts a project_events row (EntityID is the project).
 func ProjectEvent(t testing.TB, d *db.DB, o EventOpts) {
 	t.Helper()
-	insertEvent(t, d, "project_events", "project_id", o, false)
+	insertEvent(t, d, insertProjectEventSQL, o, false)
 }
 
 // WorkspaceEvent inserts a workspace_events row.
 func WorkspaceEvent(t testing.TB, d *db.DB, o EventOpts) {
 	t.Helper()
-	insertEvent(t, d, "workspace_events", "entity_id", o, true)
+	insertEvent(t, d, insertWorkspaceEventSQL, o, true)
 }
