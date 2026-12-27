@@ -144,6 +144,15 @@
     createdPendingRefresh = false
   }
 
+  // Escape closes just the form; stop it reaching MobileDrawer's window-level
+  // handler, which would close the whole drawer and lose the typed name.
+  function handleFormKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || e.isComposing) return
+    e.stopPropagation()
+    e.preventDefault()
+    if (!createBusy) cancelCreate()
+  }
+
   async function refreshAfterCreate() {
     createBusy = true
     createError = ''
@@ -360,9 +369,11 @@
 
       <!-- Add workspace row -->
       {#if creating}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <form
           class="ws-stagger-item ws-stagger-visible flex flex-col gap-2 px-4 py-2"
           onsubmit={submitCreate}
+          onkeydown={handleFormKeydown}
         >
           <Input
             bind:value={newName}
