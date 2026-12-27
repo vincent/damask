@@ -54,6 +54,10 @@ type Deps struct {
 	StorageSvc       service.StorageService
 	VisualSimilarity *visualsimilarity.Service
 
+	// JobStatus reports a background job's status and error message. Optional;
+	// without it create_variant cannot detect failed jobs before its timeout.
+	JobStatus func(ctx context.Context, workspaceID, jobID string) (status, errMsg string, err error)
+
 	// RatePerMinute is the per-token request budget; 0 means the default (120).
 	RatePerMinute int
 	// Now overrides the clock for the rate limiter (tests).

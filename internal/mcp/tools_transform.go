@@ -17,6 +17,7 @@ import (
 	"damask/server/internal/auth"
 	"damask/server/internal/service"
 	"damask/server/internal/transform"
+	"damask/server/internal/variantjob"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -30,6 +31,7 @@ const (
 	variantTypeFFmpeg  = "custom_ffmpeg"
 	variantStatusReady = "ready"
 	variantStatusFail  = "failed"
+	jobStatusFailed    = "failed"
 	defaultSimilar     = 20
 	sniffLen           = 512
 )
@@ -209,33 +211,24 @@ func (s *Server) createVariant(ctx context.Context, _ *sdk.CallToolRequest, in c
 	if err != nil {
 		return nil, createVariantOut{}, toolErr(err)
 	}
-	before := map[string]bool{}
-	existing, err := s.listVariants(ctx, claims.WorkspaceID, asset)
-	if err != nil {
-		return nil, createVariantOut{}, toolErr(err)
-	}
-	for _, v := range existing {
-		before[v.ID] = true
-	}
-
 	res, err := s.variantCreator().Create(ctx, claims.WorkspaceID, in.AssetID, vtype, params)
 	if err != nil {
 		return nil, createVariantOut{}, toolErr(err)
 	}
 
 	out := createVariantOut{Status: "pending", JobID: res.JobID}
-	v, status := s.waitForVariant(ctx, claims.WorkspaceID, asset, res.Type, before)
+	v, status, jobErr := s.waitForVariant(ctx, claims.WorkspaceID, res)
 	switch {
 	case v != nil && status == variantStatusReady:
 		out.Status = variantStatusReady
 		view := s.variantToView(asset.ID, v)
 		out.Variant = &view
-	case v != nil && status == variantStatusFail:
+	case status == variantStatusFail:
 		out.Status = variantStatusFail
-		out.Guidance = "The transform job failed. Check the parameters, or inspect get_activity for details."
+		out.Guidance = "The transform job failed" + jobErr + ". Check the parameters and try again."
 	default:
-		out.Guidance = "The job is still running. Call get_asset for this asset in a bit and look for the new " +
-			"variant with status ready."
+		out.Guidance = "The job is still running. Call get_asset for this asset in a bit and look for variant " +
+			res.VariantID + " with status ready."
 	}
 	return nil, out, nil
 }
@@ -297,34 +290,41 @@ func (s *Server) resolveVariantRequest(ctx context.Context, workspaceID string, 
 	return in.Type, raw, nil
 }
 
-// waitForVariant polls until a variant created after `before` of the given
-// type is ready or failed, the budget runs out, or the request is cancelled.
+// waitForVariant polls the variant this call's job was told to create (by ID,
+// so concurrent calls never see each other's results) until it is ready, the
+// job fails, the budget runs out, or the request is cancelled. On failure the
+// returned string is ": <job error>" (or empty).
 func (s *Server) waitForVariant(
-	ctx context.Context, workspaceID string, asset *service.AssetDTO, vtype string, before map[string]bool,
-) (*service.VariantDTO, string) {
+	ctx context.Context, workspaceID string, res *variantjob.Result,
+) (*service.VariantDTO, string, string) {
 	deadline := time.NewTimer(variantPollWait)
 	defer deadline.Stop()
 	tick := time.NewTicker(variantPollEvery)
 	defer tick.Stop()
 	for {
+		if v, err := s.d.Variants.Get(ctx, workspaceID, res.VariantID); err == nil && v != nil {
+			switch v.Status {
+			case variantStatusReady:
+				return v, variantStatusReady, ""
+			case variantStatusFail:
+				return v, variantStatusFail, ""
+			}
+		}
+		if s.d.JobStatus != nil {
+			if status, msg, err := s.d.JobStatus(ctx, workspaceID, res.JobID); err == nil && status == jobStatusFailed {
+				if msg != "" {
+					msg = ": " + msg
+				}
+				return nil, variantStatusFail, msg
+			}
+		}
+
 		select {
 		case <-ctx.Done():
-			return nil, ""
+			return nil, "", ""
 		case <-deadline.C:
-			return nil, ""
+			return nil, "", ""
 		case <-tick.C:
-		}
-		vars, err := s.listVariants(ctx, workspaceID, asset)
-		if err != nil {
-			continue
-		}
-		for _, v := range vars {
-			if before[v.ID] || v.Type != vtype {
-				continue
-			}
-			if v.Status == variantStatusReady || v.Status == variantStatusFail {
-				return v, v.Status
-			}
 		}
 	}
 }

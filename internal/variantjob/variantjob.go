@@ -15,6 +15,7 @@ import (
 	"damask/server/internal/service"
 	apptelemetry "damask/server/internal/telemetry"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -43,7 +44,9 @@ type Creator struct {
 // Result describes an enqueued variant job.
 type Result struct {
 	JobID string
-	Type  string
+	// VariantID is the ID the job will give the resulting variant row.
+	VariantID string
+	Type      string
 }
 
 // Create validates the request and enqueues a variant job for the asset's
@@ -92,11 +95,13 @@ func (c *Creator) Create(
 		return nil, err
 	}
 
+	variantID := uuid.NewString()
 	payload, _ := json.Marshal(jobspec.VariantJobPayload{
 		AssetID:     asset.ID,
 		WorkspaceID: asset.WorkspaceID,
 		VersionID:   currentVer.ID,
 		VersionNum:  currentVer.VersionNum,
+		VariantID:   variantID,
 		StorageKey:  currentVer.StorageKey,
 		MimeType:    currentVer.MimeType,
 		Type:        prepared.Type,
@@ -115,5 +120,5 @@ func (c *Creator) Create(
 	}
 
 	c.Variants.WriteVariantQueued(ctx, workspaceID, assetID, prepared.Type)
-	return &Result{JobID: job.ID, Type: prepared.Type}, nil
+	return &Result{JobID: job.ID, VariantID: variantID, Type: prepared.Type}, nil
 }

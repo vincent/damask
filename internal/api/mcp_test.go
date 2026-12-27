@@ -8,11 +8,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"damask/server/internal/ai"
+	"damask/server/internal/api"
 	"damask/server/internal/auth"
+	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/mcp"
+	"damask/server/internal/queue"
 	"damask/server/internal/service"
 	"damask/server/internal/testutil"
 )
@@ -216,5 +221,88 @@ func TestMCP_FieldFiltersCannotBeCombined(t *testing.T) {
 		callToolBody("search_assets", `{"q":"x","fields":[{"key":"status","value":"published"}]}`))
 	if !strings.Contains(string(body), `"isError":true`) {
 		t.Fatalf("expected tool error, got %s", body)
+	}
+}
+
+type recordingQueue struct {
+	mu       sync.Mutex
+	payloads map[string]string // job ID -> payload
+}
+
+func (q *recordingQueue) Register(string, queue.HandlerFunc) {}
+func (q *recordingQueue) Start(context.Context)              {}
+func (q *recordingQueue) Stop()                              {}
+
+func (q *recordingQueue) Enqueue(_ context.Context, ws, typ, payload string) (dbgen.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	id := "job_" + strconv.Itoa(len(q.payloads)+1)
+	q.payloads[id] = payload
+	return dbgen.Job{ID: id, WorkspaceID: ws, Type: typ, Payload: payload}, nil
+}
+
+// Two concurrent create_variant calls of the same type on one asset must each
+// get back the variant their own job was assigned, never the other call's.
+func TestMCP_CreateVariantAttributesResultByVariantID(t *testing.T) {
+	q := &recordingQueue{payloads: map[string]string{}}
+	env := testutil.NewTestEnv(t, func(c *api.TestServerConfig) { c.Queue = q })
+	env.Workspace.GetFn = func(_ context.Context, id string) (*service.WorkspaceDTO, error) {
+		return &service.WorkspaceDTO{ID: id, MCPEnabled: true}, nil
+	}
+	token := env.MintToken(t, "usr_1", "ws_1")
+	ver := "ver_1"
+	env.Assets.GetFn = func(_ context.Context, _, _ string) (*service.AssetDTO, error) {
+		return &service.AssetDTO{ID: "ast_1", WorkspaceID: "ws_1", MimeType: "image/png", CurrentVersionID: &ver}, nil
+	}
+	env.Versions.GetCurrentByAssetFn = func(context.Context, string) (*service.VersionDTO, error) {
+		return &service.VersionDTO{ID: ver, AssetID: "ast_1", VersionNum: 1}, nil
+	}
+	env.Workspace.GetAIProviderKeyStatusFn = func(context.Context, string, string) (*ai.KeyStatus, error) {
+		return &ai.KeyStatus{}, nil
+	}
+	// Every variant "exists" as soon as it is asked for, and is ready.
+	env.Variants.GetFn = func(_ context.Context, _, id string) (*service.VariantDTO, error) {
+		return &service.VariantDTO{ID: id, Type: "image_resize", Status: "ready"}, nil
+	}
+
+	const calls = 2
+	var wg sync.WaitGroup
+	results := make([]string, calls)
+	for i := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, body := mcpCall(t, env, token,
+				callToolBody("create_variant", `{"asset_id":"ast_1","type":"image_resize","params":{"width":100}}`))
+			var rpc struct {
+				Result struct {
+					StructuredContent struct {
+						JobID   string `json:"job_id"`
+						Variant struct {
+							ID string `json:"id"`
+						} `json:"variant"`
+					} `json:"structuredContent"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(body, &rpc); err != nil {
+				t.Errorf("decode %s: %v", body, err)
+				return
+			}
+			sc := rpc.Result.StructuredContent
+			var payload struct {
+				VariantID string `json:"variant_id"`
+			}
+			q.mu.Lock()
+			_ = json.Unmarshal([]byte(q.payloads[sc.JobID]), &payload)
+			q.mu.Unlock()
+			if payload.VariantID == "" || sc.Variant.ID != payload.VariantID {
+				t.Errorf("call %d got variant %q, its job was assigned %q", i, sc.Variant.ID, payload.VariantID)
+			}
+			results[i] = sc.Variant.ID
+		}()
+	}
+	wg.Wait()
+	if results[0] == results[1] {
+		t.Fatalf("both calls returned the same variant %q", results[0])
 	}
 }

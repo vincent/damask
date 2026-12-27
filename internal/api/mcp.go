@@ -1,6 +1,9 @@
 package api
 
 import (
+	"context"
+	"errors"
+
 	"damask/server/internal/auth"
 	"damask/server/internal/mcp"
 
@@ -11,7 +14,7 @@ import (
 // same Bearer authentication as /api/v1 (session JWT or dmk_ API token) but
 // never accepts the session cookie.
 func (s *Server) mountMCP(app *fiber.App, tokenMaker *auth.Maker) {
-	srv := mcp.New(mcp.Deps{
+	deps := mcp.Deps{
 		Config:           s.cfg,
 		Storage:          s.storage,
 		Queue:            s.queue,
@@ -33,6 +36,20 @@ func (s *Server) mountMCP(app *fiber.App, tokenMaker *auth.Maker) {
 		Workspace:        s.workspace,
 		StorageSvc:       s.storageSvc,
 		VisualSimilarity: s.visualSimilaritySvc,
-	})
+	}
+	if s.readQueries != nil {
+		deps.JobStatus = func(ctx context.Context, workspaceID, jobID string) (string, string, error) {
+			job, err := s.readQueries.GetJobByID(ctx, jobID)
+			if err != nil || job.WorkspaceID != workspaceID {
+				return "", "", errors.New("job not found")
+			}
+			msg := ""
+			if job.Error != nil {
+				msg = *job.Error
+			}
+			return job.Status, msg, nil
+		}
+	}
+	srv := mcp.New(deps)
 	app.All("/mcp", mcp.BearerOnly(), auth.RequireAuth(tokenMaker), srv.Handler())
 }
