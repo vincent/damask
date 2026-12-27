@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"damask/server/internal/db"
 	dbgen "damask/server/internal/db/gen"
 	"damask/server/internal/telemetry"
 	"damask/server/internal/transform"
@@ -148,7 +148,7 @@ func (s *JobServer) resolveOneRef(
 			WorkspaceID: workspaceID,
 		})
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, db.ErrNoRows) {
 				return "", fmt.Errorf("referenced asset %q not found in this workspace", ref.ID)
 			}
 			return "", fmt.Errorf("resolveOneRef: get asset %q: %w", ref.ID, err)
@@ -161,7 +161,7 @@ func (s *JobServer) resolveOneRef(
 			WorkspaceID: workspaceID,
 		})
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			if errors.Is(err, db.ErrNoRows) {
 				return "", fmt.Errorf("referenced variant %q not found in this workspace", ref.ID)
 			}
 			return "", fmt.Errorf("resolveOneRef: get variant %q: %w", ref.ID, err)

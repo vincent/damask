@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/audit"
 	"damask/server/internal/auth"
+	"damask/server/internal/db"
 	"damask/server/internal/jobspec"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
@@ -90,7 +90,7 @@ type swapVariantDBParams struct {
 }
 
 type sqlVariantActionsStore struct {
-	db *sql.DB
+	d *db.DB
 }
 
 type variantSourceVersion struct {
@@ -100,15 +100,17 @@ type variantSourceVersion struct {
 	ContentHash string
 }
 
-func NewSQLVariantActionsStore(db *sql.DB) VariantActionsStore {
-	return &sqlVariantActionsStore{db: db}
+// NewSQLVariantActionsStore returns a store whose transactions and statements
+// all run on d.Writer.
+func NewSQLVariantActionsStore(d *db.DB) VariantActionsStore {
+	return &sqlVariantActionsStore{d: d}
 }
 
 func (s *sqlVariantActionsStore) Promote(
 	ctx context.Context,
 	p promoteVariantDBParams,
 ) (promoteVariantDBResult, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.d.Writer.BeginTx(ctx, nil)
 	if err != nil {
 		return promoteVariantDBResult{}, err
 	}
@@ -186,7 +188,7 @@ func (s *sqlVariantActionsStore) Promote(
 }
 
 func (s *sqlVariantActionsStore) SetAsThumbnail(ctx context.Context, p setVariantThumbnailDBParams) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.d.Writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -216,7 +218,7 @@ func (s *sqlVariantActionsStore) SetAsThumbnail(ctx context.Context, p setVarian
 // SwapAsVersion appends a new version whose file is the variant's output and
 // makes it current. Existing variants are left untouched.
 func (s *sqlVariantActionsStore) SwapAsVersion(ctx context.Context, p swapVariantDBParams) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.d.Writer.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -264,7 +266,7 @@ func (s *sqlVariantActionsStore) MarkVariantPending(
 	workspaceID, variantID string,
 	transformParams *string,
 ) error {
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.d.Writer.ExecContext(ctx, `
 		UPDATE variants
 		SET storage_key = '',
 		    transform_params = ?,
@@ -280,18 +282,18 @@ func (s *sqlVariantActionsStore) MarkVariantPending(
 
 func (s *sqlVariantActionsStore) GetVersion(ctx context.Context, versionID string) (variantSourceVersion, error) {
 	var version variantSourceVersion
-	var hash sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT version_num, storage_key, mime_type, content_hash FROM asset_versions WHERE id = ?`, versionID).
+	var hash db.NullString
+	err := s.d.Writer.QueryRowContext(ctx, `SELECT version_num, storage_key, mime_type, content_hash FROM asset_versions WHERE id = ?`, versionID).
 		Scan(&version.VersionNum, &version.StorageKey, &version.MimeType, &hash)
 	version.ContentHash = hash.String
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, db.ErrNoRows) {
 		return variantSourceVersion{}, apperr.ErrNotFound
 	}
 	return version, err
 }
 
 func (s *sqlVariantActionsStore) SetVariantStatus(ctx context.Context, variantID, workspaceID, status string) error {
-	_, err := s.db.ExecContext(
+	_, err := s.d.Writer.ExecContext(
 		ctx,
 		`UPDATE variants SET status = ? WHERE id = ? AND workspace_id = ?`,
 		status,
