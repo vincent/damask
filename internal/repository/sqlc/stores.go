@@ -29,7 +29,7 @@ type Stores struct {
 	APIToken        *APITokenRepo
 	Publish         *PublishRepo
 	Recipe          *RecipeRepo
-	Ingress         repository.IngressRepository
+	Ingress         *IngressRepo
 	TextTrack       *TextTrackRepo
 	AuditLog        *AuditLogRepo
 	AutoTagSug      *AutoTagSuggestionRepo

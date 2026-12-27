@@ -9,6 +9,7 @@ import (
 	"damask/server/internal/db"
 	"damask/server/internal/mail"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/service"
 	"damask/server/internal/testdb/fx"
 	"damask/server/internal/testdb/stores"
@@ -22,7 +23,7 @@ const testAppSecret = "test-app-secret-for-tests!!"
 // an existing workspace and user for ingress tests.
 type ingressTestEnv struct {
 	d           *db.DB
-	repo        repository.IngressRepository
+	repo        *reposqlc.IngressRepo
 	svc         service.IngressService
 	workspaceID string
 	userID      string
