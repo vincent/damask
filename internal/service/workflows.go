@@ -11,6 +11,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/workflow"
 
 	"github.com/google/uuid"
@@ -32,7 +33,7 @@ const (
 type workflowService struct {
 	workflows repository.WorkflowRepository
 	runs      repository.WorkflowRunRepository
-	webhooks  repository.WorkflowWebhookRepository
+	webhooks  *reposqlc.WorkflowWebhookRepo
 	assets    repository.AssetRepository
 	variants  repository.VariantRepository
 	versions  repository.VersionRepository
@@ -48,7 +49,7 @@ type WorkflowServiceDeps struct {
 func NewWorkflowService(
 	workflows repository.WorkflowRepository,
 	runs repository.WorkflowRunRepository,
-	webhooks repository.WorkflowWebhookRepository,
+	webhooks *reposqlc.WorkflowWebhookRepo,
 	queue queue.JobQueue,
 	deps WorkflowServiceDeps,
 ) WorkflowService {

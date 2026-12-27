@@ -399,13 +399,6 @@ type WorkflowRunRepository interface {
 	IncrementStepAttempt(ctx context.Context, id string) error
 }
 
-// WorkflowWebhookRepository handles persistence for inbound webhook secrets.
-type WorkflowWebhookRepository interface {
-	GetTokenHash(ctx context.Context, workflowID string) (string, error)
-	Upsert(ctx context.Context, workflowID, tokenHash string) error
-	Delete(ctx context.Context, workflowID string) error
-}
-
 // ExportConfigRepository handles persistence for export_configs rows.
 type ExportConfigRepository interface {
 	Create(ctx context.Context, p ExportConfig) (ExportConfig, error)

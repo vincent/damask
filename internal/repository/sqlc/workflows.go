@@ -458,16 +458,18 @@ func (r *workflowRunRepo) IncrementStepAttempt(ctx context.Context, id string) e
 	return requireRowsAffected(res)
 }
 
-type workflowWebhookRepo struct {
+// WorkflowWebhookRepo handles persistence for inbound webhook secrets.
+type WorkflowWebhookRepo struct {
 	writerDB rawDB
 	readerDB rawDB
 }
 
-func NewWorkflowWebhookRepo(d *db.DB) repository.WorkflowWebhookRepository {
-	return &workflowWebhookRepo{writerDB: d.W(), readerDB: d.R()}
+// NewWorkflowWebhookRepo returns a WorkflowWebhookRepo over d.
+func NewWorkflowWebhookRepo(d *db.DB) *WorkflowWebhookRepo {
+	return &WorkflowWebhookRepo{writerDB: d.W(), readerDB: d.R()}
 }
 
-func (r *workflowWebhookRepo) GetTokenHash(ctx context.Context, workflowID string) (string, error) {
+func (r *WorkflowWebhookRepo) GetTokenHash(ctx context.Context, workflowID string) (string, error) {
 	var tokenHash string
 	err := r.readerDB.QueryRowContext(ctx, `SELECT token_hash FROM workflow_webhook_tokens WHERE workflow_id = ?`, workflowID).
 		Scan(&tokenHash)
@@ -480,7 +482,7 @@ func (r *workflowWebhookRepo) GetTokenHash(ctx context.Context, workflowID strin
 	return tokenHash, nil
 }
 
-func (r *workflowWebhookRepo) Upsert(ctx context.Context, workflowID, tokenHash string) error {
+func (r *WorkflowWebhookRepo) Upsert(ctx context.Context, workflowID, tokenHash string) error {
 	_, err := r.writerDB.ExecContext(
 		ctx,
 		`INSERT INTO workflow_webhook_tokens (workflow_id, token_hash) VALUES (?, ?) ON CONFLICT(workflow_id) DO UPDATE SET token_hash = excluded.token_hash`,
@@ -490,7 +492,7 @@ func (r *workflowWebhookRepo) Upsert(ctx context.Context, workflowID, tokenHash 
 	return err
 }
 
-func (r *workflowWebhookRepo) Delete(ctx context.Context, workflowID string) error {
+func (r *WorkflowWebhookRepo) Delete(ctx context.Context, workflowID string) error {
 	_, err := r.writerDB.ExecContext(ctx, `DELETE FROM workflow_webhook_tokens WHERE workflow_id = ?`, workflowID)
 	return err
 }

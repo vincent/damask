@@ -15,6 +15,7 @@ import (
 	"damask/server/internal/apperr"
 	"damask/server/internal/auth"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	apptelemetry "damask/server/internal/telemetry"
 	"damask/server/internal/transform"
@@ -100,7 +101,7 @@ type userService struct {
 	users      repository.UserRepository
 	workspaces repository.WorkspaceRepository
 	stor       storage.Storage
-	tx         repository.Transactor
+	tx         Transactor
 }
 
 // NewUserService returns a UserService.
@@ -108,7 +109,7 @@ func NewUserService(
 	users repository.UserRepository,
 	workspaces repository.WorkspaceRepository,
 	stor storage.Storage,
-	tx repository.Transactor,
+	tx Transactor,
 ) UserService {
 	return &userService{users: users, workspaces: workspaces, stor: stor, tx: tx}
 }
@@ -123,7 +124,7 @@ func (s *userService) Register(ctx context.Context, p RegisterUserParams) (*Regi
 	err := withTx(
 		ctx,
 		s.tx,
-		func(tx repository.Stores) error {
+		func(tx reposqlc.Stores) error {
 			txUsers, txWorkspaces := tx.User, tx.Workspace
 			u, createErr := txUsers.Create(ctx, repository.User{
 				ID:           p.UserID,
@@ -464,7 +465,7 @@ func (s *userService) DeleteAccount(ctx context.Context, userID, password string
 	return withTx(
 		ctx,
 		s.tx,
-		func(tx repository.Stores) error {
+		func(tx reposqlc.Stores) error {
 			txUsers, txWorkspaces := tx.User, tx.Workspace
 			if !hardDelete {
 				if softErr := txUsers.SoftDelete(ctx, userID); softErr != nil {
@@ -512,7 +513,7 @@ func (s *userService) checkSoleOwnerWorkspaces(ctx context.Context, workspaces [
 func (s *userService) CreateWorkspace(ctx context.Context, userID, name string) (*WorkspaceDTO, error) {
 	workspaceID := uuid.New().String()
 
-	err := withTx(ctx, s.tx, func(tx repository.Stores) error {
+	err := withTx(ctx, s.tx, func(tx reposqlc.Stores) error {
 		txWS := tx.Workspace
 		ws, err := txWS.Create(ctx, repository.Workspace{
 			ID:   workspaceID,
@@ -677,7 +678,7 @@ func (s *userService) createOAuthUser(
 	err := withTx(
 		ctx,
 		s.tx,
-		func(tx repository.Stores) error {
+		func(tx reposqlc.Stores) error {
 			txUsers, txWorkspaces := tx.User, tx.Workspace
 			var uErr error
 			created, uErr = prov.createUser(ctx, txUsers, newUser)

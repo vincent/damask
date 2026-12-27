@@ -14,6 +14,7 @@ import (
 	"damask/server/internal/media/ingest"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	"damask/server/internal/storage"
 	"damask/server/internal/telemetry"
 	"damask/server/internal/transform"
@@ -36,7 +37,7 @@ type AssetIngester interface {
 type ingesterImpl struct {
 	assets     repository.AssetRepository
 	versions   repository.VersionRepository
-	tx         repository.Transactor
+	tx         Transactor
 	stor       storage.Storage
 	q          queue.JobQueue
 	media      *ingest.Registry
@@ -48,7 +49,7 @@ type ingesterImpl struct {
 func NewAssetIngester(
 	assets repository.AssetRepository,
 	versions repository.VersionRepository,
-	tx repository.Transactor,
+	tx Transactor,
 	stor storage.Storage,
 	q queue.JobQueue,
 	media *ingest.Registry,
@@ -424,7 +425,7 @@ func (s *ingesterImpl) createInitialVersion(
 		createdByPtr = &userID
 	}
 
-	if err = withTx(ctx, s.tx, func(txs repository.Stores) error {
+	if err = withTx(ctx, s.tx, func(txs reposqlc.Stores) error {
 		tx := txs.Version
 		if _, createErr := tx.Create(ctx, repository.AssetVersion{
 			ID:          versionID,
