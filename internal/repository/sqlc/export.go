@@ -145,16 +145,17 @@ func (r *ExportConfigRepo) ListDue(ctx context.Context) ([]repository.ExportConf
 
 // ---- ExportRun repo ----
 
-type exportRunRepo struct {
+// ExportRunRepo handles persistence for export_runs rows.
+type ExportRunRepo struct {
 	d *db.DB
 }
 
-// NewExportRunRepo creates a new sqlc-backed ExportRunRepository.
-func NewExportRunRepo(d *db.DB) repository.ExportRunRepository {
-	return &exportRunRepo{d: d}
+// NewExportRunRepo creates a new sqlc-backed ExportRunRepo.
+func NewExportRunRepo(d *db.DB) *ExportRunRepo {
+	return &ExportRunRepo{d: d}
 }
 
-func (r *exportRunRepo) Create(ctx context.Context, p repository.ExportRun) (repository.ExportRun, error) {
+func (r *ExportRunRepo) Create(ctx context.Context, p repository.ExportRun) (repository.ExportRun, error) {
 	row, err := r.d.WQ.CreateExportRun(ctx, dbgen.CreateExportRunParams{
 		ID:             p.ID,
 		ExportConfigID: p.ExportConfigID,
@@ -167,7 +168,7 @@ func (r *exportRunRepo) Create(ctx context.Context, p repository.ExportRun) (rep
 	return mapExportRun(row), nil
 }
 
-func (r *exportRunRepo) Get(ctx context.Context, workspaceID, id string) (repository.ExportRun, error) {
+func (r *ExportRunRepo) Get(ctx context.Context, workspaceID, id string) (repository.ExportRun, error) {
 	row, err := r.d.RQ.GetExportRun(ctx, dbgen.GetExportRunParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -178,7 +179,7 @@ func (r *exportRunRepo) Get(ctx context.Context, workspaceID, id string) (reposi
 	return mapExportRun(row), nil
 }
 
-func (r *exportRunRepo) List(ctx context.Context, configID string, limit, offset int) ([]repository.ExportRun, error) {
+func (r *ExportRunRepo) List(ctx context.Context, configID string, limit, offset int) ([]repository.ExportRun, error) {
 	rows, err := r.d.RQ.ListExportRuns(ctx, dbgen.ListExportRunsParams{
 		ExportConfigID: configID,
 		Limit:          int64(limit),
@@ -194,11 +195,11 @@ func (r *exportRunRepo) List(ctx context.Context, configID string, limit, offset
 	return out, nil
 }
 
-func (r *exportRunRepo) Start(ctx context.Context, id string) error {
+func (r *ExportRunRepo) Start(ctx context.Context, id string) error {
 	return r.d.WQ.StartExportRun(ctx, id)
 }
 
-func (r *exportRunRepo) UpdateProgress(ctx context.Context, id string, p repository.ExportProgress) error {
+func (r *ExportRunRepo) UpdateProgress(ctx context.Context, id string, p repository.ExportProgress) error {
 	return r.d.WQ.UpdateExportRunProgress(ctx, dbgen.UpdateExportRunProgressParams{
 		ID:             id,
 		AssetsExported: int64(p.AssetsExported),
@@ -207,7 +208,7 @@ func (r *exportRunRepo) UpdateProgress(ctx context.Context, id string, p reposit
 	})
 }
 
-func (r *exportRunRepo) Finish(ctx context.Context, id string, p repository.ExportFinish) error {
+func (r *ExportRunRepo) Finish(ctx context.Context, id string, p repository.ExportFinish) error {
 	return r.d.WQ.FinishExportRun(ctx, dbgen.FinishExportRunParams{
 		ID:             id,
 		Status:         p.Status,
