@@ -30,7 +30,7 @@ type exportService struct {
 	storage    storage.Storage
 	appSecret  string
 	q          queue.JobQueue
-	configRepo repository.ExportConfigRepository
+	configRepo *reposqlc.ExportConfigRepo
 	runRepo    repository.ExportRunRepository
 	projects   repository.ProjectRepository
 }
@@ -62,7 +62,7 @@ func NewExportServiceWithRepos(
 	stor storage.Storage,
 	appSecret string,
 	q queue.JobQueue,
-	configRepo repository.ExportConfigRepository,
+	configRepo *reposqlc.ExportConfigRepo,
 	runRepo repository.ExportRunRepository,
 	projects repository.ProjectRepository,
 ) ExportService {

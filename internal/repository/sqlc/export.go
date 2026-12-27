@@ -14,16 +14,17 @@ import (
 
 // ---- ExportConfig repo ----
 
-type exportConfigRepo struct {
+// ExportConfigRepo handles persistence for export_configs rows.
+type ExportConfigRepo struct {
 	d *db.DB
 }
 
 // NewExportConfigRepo creates a new sqlc-backed ExportConfigRepository.
-func NewExportConfigRepo(d *db.DB) repository.ExportConfigRepository {
-	return &exportConfigRepo{d: d}
+func NewExportConfigRepo(d *db.DB) *ExportConfigRepo {
+	return &ExportConfigRepo{d: d}
 }
 
-func (r *exportConfigRepo) Create(ctx context.Context, p repository.ExportConfig) (repository.ExportConfig, error) {
+func (r *ExportConfigRepo) Create(ctx context.Context, p repository.ExportConfig) (repository.ExportConfig, error) {
 	var quietMinutes *int64
 	if p.QuietMinutes != nil {
 		v := int64(*p.QuietMinutes)
@@ -49,7 +50,7 @@ func (r *exportConfigRepo) Create(ctx context.Context, p repository.ExportConfig
 	return mapExportConfig(row), nil
 }
 
-func (r *exportConfigRepo) Get(ctx context.Context, workspaceID, id string) (repository.ExportConfig, error) {
+func (r *ExportConfigRepo) Get(ctx context.Context, workspaceID, id string) (repository.ExportConfig, error) {
 	row, err := r.d.RQ.GetExportConfig(ctx, dbgen.GetExportConfigParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -60,7 +61,7 @@ func (r *exportConfigRepo) Get(ctx context.Context, workspaceID, id string) (rep
 	return mapExportConfig(row), nil
 }
 
-func (r *exportConfigRepo) List(ctx context.Context, workspaceID string) ([]repository.ExportConfig, error) {
+func (r *ExportConfigRepo) List(ctx context.Context, workspaceID string) ([]repository.ExportConfig, error) {
 	rows, err := r.d.RQ.ListExportConfigs(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -72,7 +73,7 @@ func (r *exportConfigRepo) List(ctx context.Context, workspaceID string) ([]repo
 	return out, nil
 }
 
-func (r *exportConfigRepo) ListByProject(
+func (r *ExportConfigRepo) ListByProject(
 	ctx context.Context,
 	workspaceID, projectID string,
 ) ([]repository.ExportConfig, error) {
@@ -90,7 +91,7 @@ func (r *exportConfigRepo) ListByProject(
 	return out, nil
 }
 
-func (r *exportConfigRepo) Update(ctx context.Context, p repository.ExportConfig) (repository.ExportConfig, error) {
+func (r *ExportConfigRepo) Update(ctx context.Context, p repository.ExportConfig) (repository.ExportConfig, error) {
 	var quietMinutes *int64
 	if p.QuietMinutes != nil {
 		v := int64(*p.QuietMinutes)
@@ -117,11 +118,11 @@ func (r *exportConfigRepo) Update(ctx context.Context, p repository.ExportConfig
 	return mapExportConfig(row), nil
 }
 
-func (r *exportConfigRepo) Delete(ctx context.Context, workspaceID, id string) error {
+func (r *ExportConfigRepo) Delete(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteExportConfig(ctx, dbgen.DeleteExportConfigParams{ID: id, WorkspaceID: workspaceID})
 }
 
-func (r *exportConfigRepo) SetLastRun(ctx context.Context, id string, p repository.ExportRunResult) error {
+func (r *ExportConfigRepo) SetLastRun(ctx context.Context, id string, p repository.ExportRunResult) error {
 	return r.d.WQ.SetExportConfigLastRun(ctx, dbgen.SetExportConfigLastRunParams{
 		ID:            id,
 		LastRunAt:     &p.LastRunAt,
@@ -130,7 +131,7 @@ func (r *exportConfigRepo) SetLastRun(ctx context.Context, id string, p reposito
 	})
 }
 
-func (r *exportConfigRepo) ListDue(ctx context.Context) ([]repository.ExportConfig, error) {
+func (r *ExportConfigRepo) ListDue(ctx context.Context) ([]repository.ExportConfig, error) {
 	rows, err := r.d.RQ.ListDueExportConfigs(ctx)
 	if err != nil {
 		return nil, err
