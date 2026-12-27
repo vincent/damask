@@ -11,16 +11,19 @@ import (
 	"damask/server/internal/repository"
 )
 
-type ingressRepo struct {
+// IngressRepo handles persistence for ingress sources, rules, and log entries.
+// Every method is workspace-scoped: rule and log-entry methods enforce this via a join
+// through their parent source rather than trusting the caller to have already checked it.
+type IngressRepo struct {
 	d *db.DB
 }
 
-// NewIngressRepo returns a repository.IngressRepository backed by sqlc-generated queries.
-func NewIngressRepo(d *db.DB) repository.IngressRepository {
-	return &ingressRepo{d: d}
+// NewIngressRepo returns an IngressRepo backed by sqlc-generated queries.
+func NewIngressRepo(d *db.DB) *IngressRepo {
+	return &IngressRepo{d: d}
 }
 
-func (r *ingressRepo) ListSources(ctx context.Context, workspaceID string) ([]repository.IngressSource, error) {
+func (r *IngressRepo) ListSources(ctx context.Context, workspaceID string) ([]repository.IngressSource, error) {
 	rows, err := r.d.RQ.ListIngressSources(ctx, workspaceID)
 	if err != nil {
 		return nil, err
@@ -32,7 +35,7 @@ func (r *ingressRepo) ListSources(ctx context.Context, workspaceID string) ([]re
 	return out, nil
 }
 
-func (r *ingressRepo) GetSource(ctx context.Context, workspaceID, id string) (repository.IngressSource, error) {
+func (r *IngressRepo) GetSource(ctx context.Context, workspaceID, id string) (repository.IngressSource, error) {
 	row, err := r.d.RQ.GetIngressSource(ctx, dbgen.GetIngressSourceParams{ID: id, WorkspaceID: workspaceID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -43,7 +46,7 @@ func (r *ingressRepo) GetSource(ctx context.Context, workspaceID, id string) (re
 	return toIngressSource(row), nil
 }
 
-func (r *ingressRepo) CreateSource(
+func (r *IngressRepo) CreateSource(
 	ctx context.Context,
 	params repository.CreateIngressSourceParams,
 ) (repository.IngressSource, error) {
@@ -66,7 +69,7 @@ func (r *ingressRepo) CreateSource(
 	return toIngressSource(row), nil
 }
 
-func (r *ingressRepo) UpdateSource(
+func (r *IngressRepo) UpdateSource(
 	ctx context.Context,
 	params repository.UpdateIngressSourceParams,
 ) (repository.IngressSource, error) {
@@ -89,11 +92,11 @@ func (r *ingressRepo) UpdateSource(
 	return toIngressSource(row), nil
 }
 
-func (r *ingressRepo) DeleteSource(ctx context.Context, workspaceID, id string) error {
+func (r *IngressRepo) DeleteSource(ctx context.Context, workspaceID, id string) error {
 	return r.d.WQ.DeleteIngressSource(ctx, dbgen.DeleteIngressSourceParams{ID: id, WorkspaceID: workspaceID})
 }
 
-func (r *ingressRepo) ListRules(ctx context.Context, workspaceID, sourceID string) ([]repository.IngressRule, error) {
+func (r *IngressRepo) ListRules(ctx context.Context, workspaceID, sourceID string) ([]repository.IngressRule, error) {
 	rows, err := r.d.RQ.ListIngressRulesForWorkspace(ctx, dbgen.ListIngressRulesForWorkspaceParams{
 		SourceID:    sourceID,
 		WorkspaceID: workspaceID,
@@ -108,7 +111,7 @@ func (r *ingressRepo) ListRules(ctx context.Context, workspaceID, sourceID strin
 	return out, nil
 }
 
-func (r *ingressRepo) GetRule(ctx context.Context, workspaceID, id string) (repository.IngressRule, error) {
+func (r *IngressRepo) GetRule(ctx context.Context, workspaceID, id string) (repository.IngressRule, error) {
 	row, err := r.d.RQ.GetIngressRuleForWorkspace(ctx, dbgen.GetIngressRuleForWorkspaceParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -122,7 +125,7 @@ func (r *ingressRepo) GetRule(ctx context.Context, workspaceID, id string) (repo
 	return toIngressRule(row), nil
 }
 
-func (r *ingressRepo) CreateRule(
+func (r *IngressRepo) CreateRule(
 	ctx context.Context,
 	params repository.CreateIngressRuleParams,
 ) (repository.IngressRule, error) {
@@ -145,7 +148,7 @@ func (r *ingressRepo) CreateRule(
 	return toIngressRule(row), nil
 }
 
-func (r *ingressRepo) UpdateRule(
+func (r *IngressRepo) UpdateRule(
 	ctx context.Context,
 	workspaceID string,
 	params repository.UpdateIngressRuleParams,
@@ -168,7 +171,7 @@ func (r *ingressRepo) UpdateRule(
 	return toIngressRule(row), nil
 }
 
-func (r *ingressRepo) DeleteRule(ctx context.Context, workspaceID, id string) error {
+func (r *IngressRepo) DeleteRule(ctx context.Context, workspaceID, id string) error {
 	rows, err := r.d.WQ.DeleteIngressRuleForWorkspace(ctx, dbgen.DeleteIngressRuleForWorkspaceParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -182,7 +185,7 @@ func (r *ingressRepo) DeleteRule(ctx context.Context, workspaceID, id string) er
 	return nil
 }
 
-func (r *ingressRepo) ListSourceLog(
+func (r *IngressRepo) ListSourceLog(
 	ctx context.Context,
 	workspaceID, sourceID string,
 	limit, offset int64,
@@ -203,7 +206,7 @@ func (r *ingressRepo) ListSourceLog(
 	return out, nil
 }
 
-func (r *ingressRepo) ListWorkspaceLog(
+func (r *IngressRepo) ListWorkspaceLog(
 	ctx context.Context,
 	workspaceID, status string,
 	limit, offset int64,
@@ -228,7 +231,7 @@ func (r *ingressRepo) ListWorkspaceLog(
 	return out, nil
 }
 
-func (r *ingressRepo) GetLogEntry(ctx context.Context, workspaceID, id string) (repository.IngressLogEntry, error) {
+func (r *IngressRepo) GetLogEntry(ctx context.Context, workspaceID, id string) (repository.IngressLogEntry, error) {
 	row, err := r.d.RQ.GetIngressLogEntryForWorkspace(ctx, dbgen.GetIngressLogEntryForWorkspaceParams{
 		ID:          id,
 		WorkspaceID: workspaceID,
@@ -242,7 +245,7 @@ func (r *ingressRepo) GetLogEntry(ctx context.Context, workspaceID, id string) (
 	return toIngressLogEntry(row), nil
 }
 
-func (r *ingressRepo) UpdateLogEntry(
+func (r *IngressRepo) UpdateLogEntry(
 	ctx context.Context,
 	workspaceID string,
 	params repository.UpdateIngressLogEntryParams,
@@ -263,7 +266,7 @@ func (r *ingressRepo) UpdateLogEntry(
 	return nil
 }
 
-func (r *ingressRepo) DeleteLogEntry(ctx context.Context, workspaceID, id string) error {
+func (r *IngressRepo) DeleteLogEntry(ctx context.Context, workspaceID, id string) error {
 	rows, err := r.d.WQ.DeleteIngressLogEntryForWorkspace(ctx, dbgen.DeleteIngressLogEntryForWorkspaceParams{
 		ID:          id,
 		WorkspaceID: workspaceID,

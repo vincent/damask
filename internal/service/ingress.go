@@ -14,6 +14,7 @@ import (
 	"damask/server/internal/mail"
 	"damask/server/internal/queue"
 	"damask/server/internal/repository"
+	reposqlc "damask/server/internal/repository/sqlc"
 	apptelemetry "damask/server/internal/telemetry"
 
 	"github.com/google/uuid"
@@ -115,7 +116,7 @@ type ReorderRuleEntry struct {
 }
 
 type ingressService struct {
-	repo      repository.IngressRepository
+	repo      *reposqlc.IngressRepo
 	users     repository.UserRepository
 	appSecret string
 	q         queue.JobQueue
@@ -124,7 +125,7 @@ type ingressService struct {
 
 // NewIngressService returns an IngressService.
 func NewIngressService(
-	repo repository.IngressRepository,
+	repo *reposqlc.IngressRepo,
 	users repository.UserRepository,
 	appSecret string,
 	q queue.JobQueue,

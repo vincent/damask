@@ -381,29 +381,6 @@ type UpdateRecipeParams struct {
 	Recipe      string
 }
 
-// IngressRepository handles persistence for ingress sources, rules, and log entries.
-// Every method is workspace-scoped: rule and log-entry methods enforce this via a join
-// through their parent source rather than trusting the caller to have already checked it.
-type IngressRepository interface {
-	ListSources(ctx context.Context, workspaceID string) ([]IngressSource, error)
-	GetSource(ctx context.Context, workspaceID, id string) (IngressSource, error)
-	CreateSource(ctx context.Context, params CreateIngressSourceParams) (IngressSource, error)
-	UpdateSource(ctx context.Context, params UpdateIngressSourceParams) (IngressSource, error)
-	DeleteSource(ctx context.Context, workspaceID, id string) error
-
-	ListRules(ctx context.Context, workspaceID, sourceID string) ([]IngressRule, error)
-	GetRule(ctx context.Context, workspaceID, id string) (IngressRule, error)
-	CreateRule(ctx context.Context, params CreateIngressRuleParams) (IngressRule, error)
-	UpdateRule(ctx context.Context, workspaceID string, params UpdateIngressRuleParams) (IngressRule, error)
-	DeleteRule(ctx context.Context, workspaceID, id string) error
-
-	ListSourceLog(ctx context.Context, workspaceID, sourceID string, limit, offset int64) ([]IngressLogEntry, error)
-	ListWorkspaceLog(ctx context.Context, workspaceID, status string, limit, offset int64) ([]IngressLogEntry, error)
-	GetLogEntry(ctx context.Context, workspaceID, id string) (IngressLogEntry, error)
-	UpdateLogEntry(ctx context.Context, workspaceID string, params UpdateIngressLogEntryParams) error
-	DeleteLogEntry(ctx context.Context, workspaceID, id string) error
-}
-
 // IngressSource is the domain representation of an ingress_sources row.
 // Config remains the encrypted ciphertext blob; encryption/decryption stays in internal/ingress.
 type IngressSource struct {
