@@ -19,7 +19,7 @@ type ExportConfigRepo struct {
 	d *db.DB
 }
 
-// NewExportConfigRepo creates a new sqlc-backed ExportConfigRepository.
+// NewExportConfigRepo creates a new sqlc-backed ExportConfigRepo.
 func NewExportConfigRepo(d *db.DB) *ExportConfigRepo {
 	return &ExportConfigRepo{d: d}
 }
